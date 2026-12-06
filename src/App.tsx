@@ -65,6 +65,7 @@ export type Profile = {
   display_name: string
   role: 'consumer' | 'coach' | 'admin'
   admin_enabled?: boolean
+  admin_owner?: boolean
   email?: string | null
   city?: string | null
   avatar_url?: string | null
@@ -238,6 +239,7 @@ type AdminUser = {
   email?: string | null
   role: Profile['role']
   admin_enabled: boolean
+  admin_owner: boolean
   account_confirmed: boolean
   created_at?: string | null
   last_sign_in_at?: string | null
@@ -4059,7 +4061,7 @@ function AdminRoute() {
   const { user, loading } = useAuth()
   const { search } = useLocation()
   const userId = user?.id
-  const [access, setAccess] = useState<{ userId: string; allowed: boolean } | null>(null)
+  const [access, setAccess] = useState<{ userId: string; allowed: boolean; owner: boolean } | null>(null)
   useEffect(() => {
     if (!userId) return
     let controller: AbortController
@@ -4068,8 +4070,8 @@ function AdminRoute() {
       const request = new AbortController()
       controller = request
       api<Profile>('/api/v1/me', { signal: request.signal, cache: 'no-store' })
-        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, allowed: profile.admin_enabled === true }) })
-        .catch(() => { if (!request.signal.aborted) setAccess({ userId, allowed: false }) })
+        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, allowed: profile.admin_enabled === true, owner: profile.admin_owner === true }) })
+        .catch(() => { if (!request.signal.aborted) setAccess({ userId, allowed: false, owner: false }) })
     }
     check()
     window.addEventListener('focus', check)
@@ -4080,10 +4082,10 @@ function AdminRoute() {
   }, [userId, search])
   if (loading || (userId && access?.userId !== userId)) return <LoadingPage />
   if (!userId || !access?.allowed) return <Navigate to="/" replace />
-  return <Admin key={userId} userId={userId} />
+  return <Admin key={userId} userId={userId} isOwner={access.owner} />
 }
 
-function Admin({ userId }: { userId: string }) {
+function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
   const [reports, setReports] = useState<any[]>([])
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
@@ -4151,7 +4153,7 @@ function Admin({ userId }: { userId: string }) {
     }
   }
   const setUserPermission = async () => {
-    if (!permissionTarget) return
+    if (!isOwner || !permissionTarget || permissionTarget.admin_owner) return
     setPermissionBusy(true)
     try {
       const updated = await api<{ id: string; admin_enabled: boolean }>(`/api/v1/admin/users/${permissionTarget.id}/permission`, {
@@ -4295,12 +4297,12 @@ function Admin({ userId }: { userId: string }) {
           </Link>
         ))}
       </nav>
-      {permissionTarget && <ConfirmDialog
+      {isOwner && permissionTarget && <ConfirmDialog
         kind="decision"
         title={permissionTarget.admin_enabled ? '¿Retirar el permiso de administración?' : '¿Conceder el permiso de administración?'}
         copy={permissionTarget.admin_enabled
           ? `${permissionTarget.display_name} perderá el acceso al panel de administración.`
-          : `${permissionTarget.display_name} podrá revisar archivos privados, moderar cuentas y gestionar permisos de administración.`}
+          : `${permissionTarget.display_name} podrá revisar archivos privados y moderar cuentas.`}
         confirmLabel={permissionTarget.admin_enabled ? 'Retirar permiso' : 'Conceder permiso'}
         busy={permissionBusy}
         onCancel={() => setPermissionTarget(null)}
@@ -4373,20 +4375,22 @@ function Admin({ userId }: { userId: string }) {
                 </div>
                 <div className="admin-user-badges">
                   <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : 'Cliente'}</span>
-                  {item.admin_enabled && <span className="role-badge role-admin">Administrador</span>}
+                  {item.admin_enabled && <span className="role-badge role-admin">{item.admin_owner ? 'Cuenta propietaria' : 'Administrador'}</span>}
                   <span className={`access-badge ${item.access_enabled ? 'active' : 'revoked'}`}>{item.access_enabled ? 'Acceso activo' : 'Acceso revocado'}</span>
                   {item.coach && <span className={`status-pill status-${item.coach.verification_status}`}>{verificationLabels[item.coach.verification_status] || item.coach.verification_status}</span>}
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
                   {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
-                  {item.id !== userId && (item.admin_enabled || (item.access_enabled && item.account_confirmed)) && (
+                  {isOwner && !item.admin_owner && item.id !== userId && (item.admin_enabled || (item.access_enabled && item.account_confirmed)) && (
                     <button onClick={() => setPermissionTarget(item)}>{item.admin_enabled ? 'Retirar permiso de administración' : 'Hacer administrador'}</button>
                   )}
                   {item.coach && <button onClick={() => setCoachStatus(item.id, item.coach?.verification_status === 'verified' ? 'suspended' : 'verified', item.coach?.verification_status === 'verified' ? 'Validez retirada por administración' : 'Validez concedida por administración')}>{item.coach.verification_status === 'verified' ? 'Retirar validez' : 'Dar validez'}</button>}
-                  <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.admin_enabled && item.access_enabled} title={item.admin_enabled && item.access_enabled ? 'Retira el permiso de administración antes de revocar el acceso' : undefined} onClick={() => setUserAccess(item)}>
-                    {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
-                  </button>
+                  {(!item.admin_owner || !item.access_enabled) && (
+                    <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.admin_enabled && item.access_enabled} title={item.admin_enabled && item.access_enabled ? 'Retira el permiso de administración antes de revocar el acceso' : undefined} onClick={() => setUserAccess(item)}>
+                      {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}

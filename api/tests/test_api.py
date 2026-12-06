@@ -483,6 +483,28 @@ def test_admin_routes_are_omitted_from_openapi_and_require_a_permission(monkeypa
     assert error.value.status_code == 403
 
 
+def test_only_owner_can_manage_administrators(monkeypatch) -> None:
+    class PermissionDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            assert table == "admin_permissions"
+            return [{"user_id": filters["user_id"][3:], "is_owner": filters["user_id"] == "eq.owner-1"}]
+
+        async def rpc(self, function: str, payload: dict):
+            assert function == "set_admin_permission"
+            assert payload["actor_id"] == "owner-1"
+            return {"id": payload["target_id"], "admin_enabled": payload["enabled"]}
+
+    monkeypatch.setattr(main_module, "db", PermissionDatabase())
+    target = main_module.UUID("00000000-0000-4000-8000-000000000022")
+    request = main_module.UserAccessRequest(enabled=True)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id="admin-1")))
+    assert error.value.status_code == 403
+    assert asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id="owner-1"))) == {
+        "id": str(target), "admin_enabled": True,
+    }
+
+
 def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeypatch) -> None:
     class AdminDatabase:
         def __init__(self) -> None:
@@ -511,7 +533,7 @@ def test_admin_user_directory_combines_auth_access_and_coach_validity(monkeypatc
     class AdminDatabase:
         async def select(self, table: str, select: str = "*", **filters):
             if table == "admin_permissions":
-                return [{"user_id": "admin-1"}, {"user_id": "coach-1"}] if not filters else [{"user_id": "admin-1"}]
+                return [{"user_id": "admin-1"}, {"user_id": "coach-1", "is_owner": True}] if not filters else [{"user_id": "admin-1"}]
             if table == "profiles":
                 return [{"id": "coach-1", "display_name": "Marta", "role": "coach", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}]
             if table == "coach_profiles":
@@ -528,6 +550,7 @@ def test_admin_user_directory_combines_auth_access_and_coach_validity(monkeypatc
 
     assert rows[0]["email"] == "marta@example.com"
     assert rows[0]["role"] == "coach" and rows[0]["admin_enabled"] is True
+    assert rows[0]["admin_owner"] is True
     assert rows[0]["access_enabled"] is False
     assert rows[0]["coach"]["verification_status"] == "verified"
 

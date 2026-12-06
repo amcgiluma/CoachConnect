@@ -168,13 +168,17 @@ async def assert_not_blocked(first_user_id: str, second_user_id: str) -> None:
         raise HTTPException(403, "No puedes contactar con este usuario")
 
 
-async def has_admin_permission(user_id: str) -> bool:
-    return bool(await db.select("admin_permissions", select="user_id", user_id=f"eq.{user_id}"))
+async def admin_permission(user_id: str) -> dict[str, Any] | None:
+    rows = await db.select("admin_permissions", select="user_id,is_owner", user_id=f"eq.{user_id}")
+    return rows[0] if rows else None
 
 
-async def assert_admin(user_id: str) -> None:
-    if not await has_admin_permission(user_id):
+async def assert_admin(user_id: str, *, owner_only: bool = False) -> None:
+    permission = await admin_permission(user_id)
+    if not permission:
         raise HTTPException(403, "Acceso reservado al equipo de CoachConnect")
+    if owner_only and not permission.get("is_owner"):
+        raise HTTPException(403, "Solo la cuenta propietaria puede gestionar administradores")
 
 
 @app.post("/api/v1/product-feedback", tags=["feedback"])
@@ -486,15 +490,18 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
 
 @app.get("/api/v1/me", tags=["account"])
 async def me(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
-    rows, admin_enabled = await asyncio.gather(
-        db.select("profiles", id=f"eq.{user.id}"), has_admin_permission(user.id),
+    rows, permission = await asyncio.gather(
+        db.select("profiles", id=f"eq.{user.id}"), admin_permission(user.id),
     )
     profile = rows[0] if rows else {
         "id": user.id,
         "display_name": (user.email or "Usuario").split("@")[0],
         "role": "consumer",
     }
-    return {**profile, "email": user.email, "admin_enabled": admin_enabled}
+    return {
+        **profile, "email": user.email, "admin_enabled": bool(permission),
+        "admin_owner": bool(permission and permission.get("is_owner")),
+    }
 
 
 @app.patch("/api/v1/me", tags=["account"])
@@ -524,7 +531,11 @@ async def update_me(payload: ProfileUpdateRequest, user: AuthUser = Depends(curr
             {"city": profile_payload["city"], "updated_at": updated_at},
             user_id=f"eq.{user.id}",
         )
-    return {**rows[0], "email": user.email, "admin_enabled": await has_admin_permission(user.id)}
+    permission = await admin_permission(user.id)
+    return {
+        **rows[0], "email": user.email, "admin_enabled": bool(permission),
+        "admin_owner": bool(permission and permission.get("is_owner")),
+    }
 
 
 @app.post("/api/v1/coach/onboarding", tags=["coach"])
@@ -2224,9 +2235,9 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
             starts_at=f"lte.{now_iso}", expires_at=f"gt.{now_iso}", revoked_at="is.null",
             order="expires_at.asc",
         ),
-        db.select("admin_permissions", select="user_id"),
+        db.select("admin_permissions", select="user_id,is_owner"),
     )
-    admin_ids = {item["user_id"] for item in permissions}
+    permissions_by_user = {item["user_id"]: item for item in permissions}
     profiles_by_id = {item["id"]: item for item in profiles}
     coaches_by_id = {item["user_id"]: item for item in coaches}
     auth_by_id = {item["id"]: item for item in auth_users}
@@ -2251,7 +2262,8 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
             "display_name": profile.get("display_name") or auth_user.get("email") or "Usuario",
             "email": auth_user.get("email"),
             "role": profile.get("role", "consumer"),
-            "admin_enabled": user_id in admin_ids,
+            "admin_enabled": user_id in permissions_by_user,
+            "admin_owner": bool(permissions_by_user.get(user_id, {}).get("is_owner")),
             "account_confirmed": bool(auth_user.get("confirmed_at") or auth_user.get("email_confirmed_at") or auth_user.get("phone_confirmed_at")),
             "created_at": profile.get("created_at") or auth_user.get("created_at"),
             "last_sign_in_at": auth_user.get("last_sign_in_at"),
@@ -2268,7 +2280,7 @@ async def admin_user_permission(
     payload: UserAccessRequest,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
-    await assert_admin(user.id)
+    await assert_admin(user.id, owner_only=True)
     return await db.rpc("set_admin_permission", {
         "actor_id": user.id, "target_id": str(target_user_id), "enabled": payload.enabled,
     })
@@ -2281,7 +2293,7 @@ async def admin_user_access(
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
-    if not payload.enabled and (target_user_id == user.id or await has_admin_permission(target_user_id)):
+    if not payload.enabled and (target_user_id == user.id or await admin_permission(target_user_id)):
         raise HTTPException(409, "Retira el permiso de administración antes de revocar el acceso")
     profiles = await db.select("profiles", select="id", id=f"eq.{target_user_id}")
     if not profiles:
@@ -2416,7 +2428,7 @@ async def admin_create_sanction(
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
-    if payload.kind == "account" and (payload.user_id == user.id or await has_admin_permission(payload.user_id)):
+    if payload.kind == "account" and (payload.user_id == user.id or await admin_permission(payload.user_id)):
         raise HTTPException(409, "Retira el permiso de administración antes de suspender el acceso")
     profiles = await db.select("profiles", select="id,display_name", id=f"eq.{payload.user_id}")
     if not profiles:

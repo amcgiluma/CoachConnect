@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import App, { Account, ProPortal } from './App'
@@ -83,6 +83,25 @@ describe('profile loading transitions', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/'))
     expect(screen.queryByRole('link', { name: 'Administración' })).not.toBeInTheDocument()
     expect(apiMock.mock.calls.every(([path]) => !path.startsWith('/api/v1/admin/'))).toBe(true)
+  })
+
+  it.each([true, false])('only shows permission actions to the owner (%s)', async (isOwner) => {
+    window.history.replaceState(null, '', '/admin?tab=users')
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me') return { id: 'coach-1', role: 'coach', admin_enabled: true, admin_owner: isOwner }
+      if (path === '/api/v1/admin/users') return [
+        { id: isOwner ? 'coach-1' : 'owner-1', display_name: 'Juanma', role: 'consumer', admin_enabled: true, admin_owner: true, access_enabled: true, account_confirmed: true },
+        { id: 'client-1', display_name: 'Lucía Cliente', role: 'consumer', admin_enabled: false, admin_owner: false, access_enabled: true, account_confirmed: true },
+      ]
+      if (path === '/api/v1/feedback/pending') return { items: [] }
+      return []
+    })
+    render(<App />)
+    const owner = within((await screen.findByText('Juanma')).closest('article')!)
+    expect(owner.getByText('Cuenta propietaria')).toBeInTheDocument()
+    expect(owner.queryByRole('button', { name: /retirar permiso|revocar acceso/i })).not.toBeInTheDocument()
+    if (isOwner) expect(screen.getByRole('button', { name: 'Hacer administrador' })).toBeInTheDocument()
+    else expect(screen.queryByRole('button', { name: 'Hacer administrador' })).not.toBeInTheDocument()
   })
 
   it('mounts the professional portal only after all overview data is ready', async () => {
