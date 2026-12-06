@@ -2016,16 +2016,7 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
 export function SessionCalendar({ bookings, perspective, onSelect }: { bookings: BookingRecord[]; perspective: 'coach' | 'consumer'; onSelect: (booking: BookingRecord) => void }) {
   const calendarBookings = bookings.filter((item) => !Number.isNaN(new Date(item.starts_at).getTime()))
   const [view, setView] = useState<'week' | 'month'>('week')
-  const [anchor, setAnchor] = useState(() => {
-    const today = startOfDay(new Date())
-    const hasSessionsThisMonth = calendarBookings.some((item) => {
-      const startsAt = new Date(item.starts_at)
-      return startsAt.getFullYear() === today.getFullYear() && startsAt.getMonth() === today.getMonth()
-    })
-    if (hasSessionsThisMonth || !calendarBookings.length) return today
-    const mostRecent = [...calendarBookings].sort((left, right) => new Date(right.starts_at).getTime() - new Date(left.starts_at).getTime())[0]
-    return startOfDay(new Date(mostRecent.starts_at))
-  })
+  const [anchor, setAnchor] = useState(() => startOfDay(new Date()))
   const visibleDays = calendarDaysFor(view, anchor)
   const move = (direction: number) => setAnchor((current) => view === 'month' ? addMonths(current, direction) : addDays(current, direction * 7))
   const statusLabels: Record<string, string> = { pending_payment: 'Pago pendiente', confirmed: 'Confirmada', completed: 'Completada', cancelled: 'Cancelada', disputed: 'En revisión', refunded: 'Reembolsada' }

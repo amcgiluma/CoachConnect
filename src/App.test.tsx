@@ -34,6 +34,8 @@ describe('CoachConnect', () => {
   })
 
   it('keeps completed and cancelled sessions visible on their calendar days', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-08-13T12:00:00+02:00'))
     const bookings = [
       {
         id: 'completed-1', starts_at: '2026-08-13T16:00:00+02:00', ends_at: '2026-08-13T17:00:00+02:00', status: 'completed', amount_cents: 3500,
@@ -49,6 +51,31 @@ describe('CoachConnect', () => {
 
     expect(screen.getByRole('button', { name: /ver detalles de sesión completada con ana cliente/i })).toHaveTextContent('Completada')
     expect(screen.getByRole('button', { name: /ver detalles de sesión cancelada con luis cliente/i })).toHaveTextContent('Cancelada')
+  })
+
+  it.each([
+    ['2026-09-01', '2026-08-26', 'Periodo anterior'],
+    ['2026-08-26', '2026-09-02', 'Periodo siguiente'],
+  ])('opens on %s even if the only booking is on %s', (today, bookingDate, navigation) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${today}T12:00:00+02:00`))
+    const booking = {
+      id: 'outside-current-week',
+      starts_at: `${bookingDate}T16:00:00+02:00`,
+      ends_at: `${bookingDate}T17:00:00+02:00`,
+      status: 'confirmed',
+      amount_cents: 3500,
+      coach_services: { name: 'Fuerza', duration_minutes: 60, mode: 'online' as const },
+    }
+
+    render(<SessionCalendar bookings={[booking]} perspective="consumer" onSelect={vi.fn()} />)
+
+    expect(screen.getAllByText('Sin sesiones')).toHaveLength(7)
+    fireEvent.click(screen.getByRole('button', { name: navigation }))
+    expect(screen.getByRole('button', { name: /ver detalles de fuerza/i })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hoy' }))
+    expect(screen.getAllByText('Sin sesiones')).toHaveLength(7)
   })
 
   it('provides real navigation between profile, messages and professional profile', () => {
