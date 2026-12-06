@@ -5,6 +5,42 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
+test('envía feedback desde la cabecera sin sesión y conserva el mensaje si falla', async ({ page }) => {
+  const submissions: unknown[] = []
+  await page.route('**/api/v1/product-feedback', async (route) => {
+    expect(route.request().headers().authorization).toBeUndefined()
+    submissions.push(route.request().postDataJSON())
+    await route.fulfill(submissions.length === 1
+      ? { status: 503, json: { detail: 'No disponible' } }
+      : { json: { received: true } })
+  })
+
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible()
+  const help = page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Ayuda' })
+  await expect(help).toBeInViewport({ ratio: 1 })
+  await help.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Ayuda con CoachConnect' })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(help).toBeFocused()
+  await help.press('Enter')
+
+  const message = 'No puedo entrar en mi cuenta.'
+  await dialog.getByLabel('Mensaje', { exact: true }).fill(message)
+  await dialog.getByRole('button', { name: 'Enviar mensaje' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('No se pudo enviar')
+  await expect(dialog.getByLabel('Mensaje', { exact: true })).toHaveValue(message)
+  await dialog.getByRole('button', { name: 'Reintentar envío' }).click()
+  await expect(dialog.getByRole('status')).toContainText('Hemos recibido tu mensaje')
+  expect(submissions).toEqual([
+    { submission_id: expect.any(String), kind: 'problem', message, contact_email: null },
+    submissions[0],
+  ])
+  await dialog.getByRole('button', { name: 'Cerrar' }).click()
+  await expect(dialog).toBeHidden()
+})
+
 test('completa el cuestionario y llega a resultados', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeVisible()
   await page.getByRole('button', { name: /fitness & fuerza/i }).click()

@@ -55,6 +55,9 @@ from .schemas import (
     PackageCheckoutRequest,
     PackageCheckoutResponse,
     PackageBookingRequest,
+    ProductFeedbackCreateRequest,
+    ProductFeedbackStatus,
+    ProductFeedbackUpdateRequest,
     ProfileUpdateRequest,
     ReportCreateRequest,
     RespondsNowRequest,
@@ -168,6 +171,18 @@ async def assert_admin(user_id: str) -> None:
     rows = await db.select("profiles", id=f"eq.{user_id}", role="eq.admin")
     if not rows:
         raise HTTPException(403, "Acceso reservado al equipo de CoachConnect")
+
+
+@app.post("/api/v1/product-feedback", tags=["feedback"])
+async def submit_product_feedback(payload: ProductFeedbackCreateRequest) -> dict[str, bool]:
+    await db.request(
+        "POST",
+        "product_feedback",
+        params={"on_conflict": "submission_id"},
+        json=payload.model_dump(mode="json"),
+        prefer="resolution=ignore-duplicates,return=minimal",
+    )
+    return {"received": True}
 
 
 @app.get("/api/v1/categories", response_model=list[Category], tags=["catalog"])
@@ -2282,6 +2297,37 @@ async def admin_archive_category(category_id: str, user: AuthUser = Depends(curr
         raise HTTPException(404, "Categoría no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.archived", "entity_type": "category", "entity_id": category_id})
     return rows[0]
+
+
+@app.get("/api/v1/admin/product-feedback", tags=["admin"])
+async def admin_product_feedback(
+    user: AuthUser = Depends(current_user),
+    status: ProductFeedbackStatus | None = None,
+    before: int | None = Query(default=None, ge=1),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    page_size = 30
+    filters = {"order": "id.desc", "limit": str(page_size + 1)}
+    if status is not None:
+        filters["status"] = f"eq.{status}"
+    if before is not None:
+        filters["id"] = f"lt.{before}"
+    rows = await db.select("product_feedback", select="id,kind,message,contact_email,status,created_at", **filters)
+    items = rows[:page_size]
+    return {"items": items, "next_before": items[-1]["id"] if len(rows) > page_size else None}
+
+
+@app.patch("/api/v1/admin/product-feedback/{feedback_id}", tags=["admin"])
+async def update_product_feedback(
+    feedback_id: int,
+    payload: ProductFeedbackUpdateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, str]:
+    await assert_admin(user.id)
+    rows = await db.update("product_feedback", {"status": payload.status}, id=f"eq.{feedback_id}")
+    if not rows:
+        raise HTTPException(404, "Mensaje no encontrado")
+    return {"status": rows[0]["status"]}
 
 
 @app.get("/api/v1/admin/reports", tags=["admin"])
