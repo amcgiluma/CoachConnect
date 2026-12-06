@@ -7,7 +7,7 @@ import {
   ArrowLeft, ArrowRight, BadgeCheck, Ban, Bell, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Eye, FileCheck2, Globe2, Languages,
   Dumbbell, Flag, LayoutDashboard, LoaderCircle, LogOut, MapPin, MessageCircle,
-  MessageSquareOff, Paperclip, Pencil, Plus, Send, Settings2, ShieldAlert, ShieldCheck,
+  MessageSquareOff, Paperclip, Pencil, Plus, Send, Settings2, ShieldAlert, ShieldCheck, SunMoon,
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
@@ -20,6 +20,7 @@ import { getCategoryIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
 import { getCategoryVisual } from './lib/media'
+import { useTheme, type ThemePreference } from './lib/theme'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, isRemoteCoach, type Category, type Coach, type CoachService, type Mode } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
@@ -441,11 +442,12 @@ function App() {
 
 function CoachConnect() {
   const [authOpen, setAuthOpen] = useState(false)
+  const [theme, setTheme] = useTheme()
   const location = useLocation()
   const isHomeRoute = location.pathname === '/'
   return (
     <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
-      <Header onAuth={() => setAuthOpen(true)} />
+      <Header onAuth={() => setAuthOpen(true)} theme={theme} onThemeChange={setTheme} />
       <FeedbackReminderBanner />
       <main>
         <Routes>
@@ -463,7 +465,7 @@ function CoachConnect() {
       </main>
       {!isHomeRoute && <Footer />}
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
-      <Toaster position="bottom-center" richColors closeButton />
+      <Toaster position="bottom-center" theme={theme} richColors closeButton />
     </div>
   )
 }
@@ -502,7 +504,11 @@ function FeedbackReminderBanner() {
   </aside>
 }
 
-function Header({ onAuth }: { onAuth: () => void }) {
+function Header({ onAuth, theme, onThemeChange }: {
+  onAuth: () => void
+  theme: ThemePreference
+  onThemeChange: (theme: ThemePreference) => void
+}) {
   const { user, signOut } = useAuth()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
@@ -533,6 +539,21 @@ function Header({ onAuth }: { onAuth: () => void }) {
           </span>
         </Link>
         <nav className="top-actions" aria-label="Navegación principal">
+          <label className="theme-select">
+            <SunMoon aria-hidden="true" />
+            <select
+              aria-label={t('nav.appearance')}
+              value={theme}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                if (value === 'system' || value === 'light' || value === 'dark') onThemeChange(value)
+              }}
+            >
+              <option value="system">{t('nav.themeSystem')}</option>
+              <option value="light">{t('nav.themeLight')}</option>
+              <option value="dark">{t('nav.themeDark')}</option>
+            </select>
+          </label>
           <button className="language-toggle" onClick={toggleLanguage}>
             {currentLanguage.startsWith('es') ? 'EN' : 'ES'}
           </button>
@@ -769,25 +790,11 @@ function Home() {
   )
 }
 
-const questionAccentColors: Record<string, string> = {
-  lime: '#c8ff20',
-  coral: '#ff927d',
-  blue: '#9ed8ff',
-  gold: '#f3d47a',
-  violet: '#c9c0ff',
-  pink: '#ffbed8',
-  mint: '#a9efd6',
-  sand: '#dfc6a2',
-}
-
 function QuestionnaireContext({ category, answers, step, total, onChange }: { category: Category; answers: Record<string, string>; step: number; total: number; onChange: () => void }) {
   const visual = getCategoryVisual(category.id)
   const CategoryIcon = getCategoryIcon(category.id)
-  const style = {
-    '--question-accent': questionAccentColors[category.accent] || questionAccentColors.lime,
-  } as CSSProperties
   return (
-    <aside className="question-category-card" style={style} aria-label={`Especialidad elegida: ${category.label}`}>
+    <aside className={`question-category-card accent-${category.accent}`} aria-label={`Especialidad elegida: ${category.label}`}>
       <picture className="question-category-photo" aria-hidden="true">
         <source srcSet={visual.avif} type="image/avif" />
         <img src={visual.webp} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
@@ -1085,7 +1092,7 @@ function Results() {
               ['presencial', 'Presencial'],
             ] as const
           ).map(([value, text]) => (
-            <button key={value} className={mode === value ? 'active' : ''} onClick={() => setMode(value)}>
+            <button key={value} className={mode === value ? 'active' : ''} aria-pressed={mode === value} onClick={() => setMode(value)}>
               {text}
             </button>
           ))}
@@ -1419,8 +1426,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             </div>
             <div className="service-list">
               {coach.services.map((item, index) => (
-                <button className={`service-row ${service === index ? 'selected' : ''}`} onClick={() => setService(index)} key={item.name}>
-                  <span className="service-radio">{service === index && <Check />}</span>
+                <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => setService(index)} key={item.name}>
+                  <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
                   <span>
                     <strong>{item.name}</strong>
                     <small>

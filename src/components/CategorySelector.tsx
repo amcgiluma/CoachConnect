@@ -110,7 +110,7 @@ export const CategorySelector = forwardRef<HTMLElement, CategorySelectorProps>(f
               type="button"
               key={item.id}
               data-category-id={item.id}
-              className={`category-tile tile-${item.accent} ${isActive ? 'is-previewed' : ''}`}
+              className={`category-tile accent-${item.accent} ${isActive ? 'is-previewed' : ''}`}
               style={{ '--guide-index': categories.indexOf(item) } as CSSProperties}
               onMouseEnter={() => onActiveChange(item.id)}
               onFocus={() => onActiveChange(item.id)}

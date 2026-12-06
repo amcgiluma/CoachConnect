@@ -1,0 +1,129 @@
+:root {
+  color-scheme: light;
+
+  /* Shared brand colors and surfaces that sit behind photography. */
+  --acid: #c8ff20;
+  --acid-hover: #d6ff56;
+  --on-acid: #11120f;
+  --brand-panel: #11120f;
+  --on-brand-panel: #ffffff;
+  --brand-panel-muted: #b9bdb2;
+  --brand-panel-control: #ffffff0f;
+  --brand-panel-border: #777b70;
+  --photo-overlay: #090a08;
+  --tier-bronze: #e8c19e;
+  --tier-silver: #dfe4e6;
+  --tier-gold: #f4d777;
+
+  /* Page, card, elevated surface and text. */
+  --bg: #f7f7f2;
+  --surface: #ffffff;
+  --surface-muted: #f0f1eb;
+  --surface-raised: #ffffff;
+  --surface-hover: #e9ebe2;
+  --ink: #11120f;
+  --muted: #565b50;
+  --line: #dedfd6;
+  --control-border: #777d71;
+  --control-fill: var(--surface);
+  --focus: #426000;
+  --focus-halo: #ffffff;
+  --action-surface: #11120f;
+  --action-hover: #30312c;
+  --on-action: #ffffff;
+  --acid-deep: #526e00;
+  --scrim: #11120f99;
+  --shadow-color: #11120f;
+
+  /* Landing page and its photo-backed category tiles. */
+  --home-bg: #f1efe9;
+  --hero-start: #e7e3da;
+  --hero-middle: #f7f6f2;
+  --hero-end: #ebe7df;
+  --category-dock-bg: #e2ded5;
+  --category-dock-highlight: #eeebe5;
+  --category-photo-scrim: #ffffffb0;
+  --category-photo-cover: #ffffffe8;
+  --question-photo-scrim: #ffffff40;
+  --category-icon-ink: #11120f;
+  --category-accent-strength: 36%;
+
+  /* Status colors. Use the foreground and border with their matching surface. */
+  --success-surface: #eef6d0;
+  --success-ink: #425d08;
+  --success-line: #75873f;
+  --warning-surface: #fff0bd;
+  --warning-ink: #654908;
+  --warning-line: #947228;
+  --danger-surface: #fff0ee;
+  --danger-ink: #8d332c;
+  --danger-line: #b96c63;
+  --info-surface: #dcebf8;
+  --info-ink: #315d7d;
+  --info-line: #527a99;
+  --violet-surface: #e6e1ff;
+  --rating: #856100;
+  --map-surface: #e8ebdf;
+  --map-line: #d1d6cb;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #131712;
+  --surface: #1d241c;
+  --surface-muted: #232b21;
+  --surface-raised: #2a3227;
+  --surface-hover: #30392c;
+  --ink: #f2f3ec;
+  --muted: #b8bdb0;
+  --line: #3a4437;
+  --control-border: #77806f;
+  --control-fill: #181e17;
+  --focus: #c8ff20;
+  --focus-halo: #11120f;
+  --action-surface: #303a2b;
+  --action-hover: #414d3a;
+  --on-action: #f2f3ec;
+  --acid-deep: #b4e83b;
+  --scrim: #060805c7;
+  --shadow-color: #050704;
+
+  --home-bg: #131712;
+  --hero-start: #171d16;
+  --hero-middle: #20271e;
+  --hero-end: #151a14;
+  --category-dock-bg: #20271e;
+  --category-dock-highlight: #272f24;
+  --category-photo-scrim: #1d241cc4;
+  --category-photo-cover: #1d241cef;
+  --question-photo-scrim: #13171240;
+  --category-icon-ink: #f2f3ec;
+  --category-accent-strength: 76%;
+
+  --success-surface: #2b391c;
+  --success-ink: #d2e99b;
+  --success-line: #869c51;
+  --warning-surface: #3b2e17;
+  --warning-ink: #f5d686;
+  --warning-line: #a78740;
+  --danger-surface: #392722;
+  --danger-ink: #ffa38f;
+  --danger-line: #c37d6e;
+  --info-surface: #223340;
+  --info-ink: #a9d8f6;
+  --info-line: #719ab8;
+  --violet-surface: #373047;
+  --rating: #f3cf75;
+  --map-surface: #232c22;
+  --map-line: #3d483a;
+}
+
+.accent-lime { --category-accent: var(--acid); }
+.accent-coral { --category-accent: #ff927d; }
+.accent-blue { --category-accent: #9ed8ff; }
+.accent-gold { --category-accent: #f3d47a; }
+.accent-violet { --category-accent: #c9c0ff; }
+.accent-pink { --category-accent: #ffbed8; }
+.accent-mint { --category-accent: #a9efd6; }
+.accent-sand { --category-accent: #dfc6a2; }

@@ -17,7 +17,7 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
       {coaches.map((coach, index) => {
         const base = cityCoordinates[coach.city] || center
         const position: [number, number] = [base[0] + index * .012, base[1] - index * .01]
-        return <CircleMarker key={coach.id} center={position} radius={13} pathOptions={{ color: '#11120f', fillColor: '#c8ff20', fillOpacity: 1, weight: 3 }}>
+        return <CircleMarker key={coach.id} center={position} radius={13} pathOptions={{ color: 'var(--on-acid)', fillColor: 'var(--acid)', fillOpacity: 1, weight: 3 }}>
           <Popup><button className="map-popup" onClick={() => onCoach(coach)}><strong>{coach.name}</strong><span>{coach.specialty} · {coach.price} €</span></button></Popup>
         </CircleMarker>
       })}
