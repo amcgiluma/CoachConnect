@@ -24,17 +24,6 @@ type HomeMatchStageProps = {
   }
 }
 
-const accentColors: Record<string, string> = {
-  lime: '#c8ff20',
-  coral: '#ff927d',
-  blue: '#9ed8ff',
-  gold: '#f3d47a',
-  violet: '#c9c0ff',
-  pink: '#ffbed8',
-  mint: '#a9efd6',
-  sand: '#dfc6a2',
-}
-
 export function HomeMatchStage({
   category,
   categoryIndex,
@@ -45,12 +34,11 @@ export function HomeMatchStage({
 }: HomeMatchStageProps) {
   const visual = getCategoryVisual(category.id)
   const style = {
-    '--stage-accent': accentColors[category.accent] || accentColors.lime,
     '--marker-rotation': `${categoryIndex * (360 / Math.max(1, categoryCount))}deg`,
   } as CSSProperties
 
   return (
-    <aside className="match-stage" style={style} aria-label={`${labels.eyebrow}: ${category.label}`}>
+    <aside className={`match-stage accent-${category.accent}`} style={style} aria-label={`${labels.eyebrow}: ${category.label}`}>
       <header className="match-stage-header">
         <span><Crosshair aria-hidden="true" /> {labels.eyebrow}</span>
         <strong><i /> {labels.status}</strong>

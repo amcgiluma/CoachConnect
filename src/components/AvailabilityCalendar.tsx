@@ -69,7 +69,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
   if (!slots.length) return <p className="booking-note">No hay huecos publicados para los próximos días.</p>
 
   if (!days.length) {
-    return <div className="slot-grid">{slots.map((slot) => <button key={slot.starts_at} type="button" className={selectedValues.includes(slot.starts_at) ? 'selected' : ''} onClick={() => onChange(slot.starts_at)}>{slot.label || slot.starts_at}</button>)}</div>
+    return <div className="slot-grid">{slots.map((slot) => <button key={slot.starts_at} type="button" className={selectedValues.includes(slot.starts_at) ? 'selected' : ''} aria-pressed={selectedValues.includes(slot.starts_at)} onClick={() => onChange(slot.starts_at)}>{slot.label || slot.starts_at}</button>)}</div>
   }
 
   const weekStart = startOfWeek(periodAnchor)
@@ -142,7 +142,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
       </button>) : <p className="period-empty">No hay huecos esta semana. Avanza a la siguiente o cambia a vista mensual.</p>}
     </div> : <div className="availability-month" role="grid" aria-label="Disponibilidad mensual">
       {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((label, index) => <span className="month-weekday" key={`${label}-${index}`}>{label}</span>)}
-      {monthCells.map((day, index) => day ? <button type="button" key={day.key} disabled={!day.slots.length} className={day.key === activeDayKey ? 'active' : ''} aria-label={`${day.date.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}: ${day.slots.length} huecos`} onClick={() => chooseDay(day.key, day.date, Boolean(day.slots.length))}>
+      {monthCells.map((day, index) => day ? <button type="button" key={day.key} disabled={!day.slots.length} className={day.key === activeDayKey ? 'active' : ''} aria-pressed={day.key === activeDayKey} aria-label={`${day.date.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}: ${day.slots.length} huecos`} onClick={() => chooseDay(day.key, day.date, Boolean(day.slots.length))}>
         <strong>{day.date.getDate()}</strong><small>{day.slots.length || ''}</small>
       </button> : <span key={`empty-${index}`} />)}
     </div>}

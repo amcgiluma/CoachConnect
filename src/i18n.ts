@@ -10,6 +10,10 @@ const resources = {
         account: 'Mi cuenta',
         login: 'Entrar',
         notifications: 'Notificaciones',
+        appearance: 'Apariencia',
+        themeSystem: 'Sistema',
+        themeLight: 'Claro',
+        themeDark: 'Oscuro',
       },
       home: {
         eyebrow: 'Entrenadores verificados, cerca o online',
@@ -71,6 +75,10 @@ const resources = {
         account: 'My account',
         login: 'Log in',
         notifications: 'Notifications',
+        appearance: 'Appearance',
+        themeSystem: 'System',
+        themeLight: 'Light',
+        themeDark: 'Dark',
       },
       home: {
         eyebrow: 'Verified coaches, nearby or online',
