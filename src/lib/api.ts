@@ -13,11 +13,13 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const { data } = await supabase.auth.getSession()
-  const headers = new Headers(init?.headers)
+export async function api<T>(path: string, { authenticated = true, ...init }: RequestInit & { authenticated?: boolean } = {}): Promise<T> {
+  const headers = new Headers(init.headers)
   headers.set('Content-Type', 'application/json')
-  if (data.session?.access_token) headers.set('Authorization', `Bearer ${data.session.access_token}`)
+  if (authenticated) {
+    const { data } = await supabase.auth.getSession()
+    if (data.session?.access_token) headers.set('Authorization', `Bearer ${data.session.access_token}`)
+  }
   const response = await fetch(`${API_URL}${path}`, { ...init, headers })
   if (!response.ok) {
     let message = 'No se pudo completar la operación.'

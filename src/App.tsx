@@ -15,6 +15,8 @@ import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
+import { FeedbackInbox } from './components/FeedbackInbox'
+import { HelpDialog } from './components/HelpDialog'
 import { HomeMatchStage } from './components/HomeMatchStage'
 import { getCategoryIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
@@ -441,11 +443,12 @@ function App() {
 
 function CoachConnect() {
   const [authOpen, setAuthOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const location = useLocation()
   const isHomeRoute = location.pathname === '/'
   return (
     <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
-      <Header onAuth={() => setAuthOpen(true)} />
+      <Header onAuth={() => setAuthOpen(true)} onHelp={() => setHelpOpen(true)} />
       <FeedbackReminderBanner />
       <main>
         <Routes>
@@ -461,8 +464,9 @@ function CoachConnect() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      {!isHomeRoute && <Footer />}
+      {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
+      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       <Toaster position="bottom-center" richColors closeButton />
     </div>
   )
@@ -502,7 +506,7 @@ function FeedbackReminderBanner() {
   </aside>
 }
 
-function Header({ onAuth }: { onAuth: () => void }) {
+function Header({ onAuth, onHelp }: { onAuth: () => void; onHelp: () => void }) {
   const { user, signOut } = useAuth()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
@@ -535,6 +539,9 @@ function Header({ onAuth }: { onAuth: () => void }) {
         <nav className="top-actions" aria-label="Navegación principal">
           <button className="language-toggle" onClick={toggleLanguage}>
             {currentLanguage.startsWith('es') ? 'EN' : 'ES'}
+          </button>
+          <button type="button" className="header-help" aria-haspopup="dialog" onClick={onHelp}>
+            {t('help.label')}
           </button>
           <Link className="text-button subtle coach-nav-link" to="/profesional" aria-label={t('nav.coach')}>
             <Zap />
@@ -4255,6 +4262,7 @@ function Admin() {
           ['users', 'Usuarios'],
           ['moderation', 'Moderación'],
           ['sessions', 'Incidencias'],
+          ['feedback', 'Feedback'],
           ['catalog', 'Taxonomía'],
           ['matching', 'Matching'],
           ['business', 'Reservas y pagos'],
@@ -4264,6 +4272,7 @@ function Admin() {
           </button>
         ))}
       </div>
+      {tab === 'feedback' && <FeedbackInbox key={user.id} />}
       {tab === 'validation' && (
         <>
           <h2>Documentación profesional</h2>
@@ -4577,7 +4586,8 @@ function NotFound() {
   )
 }
 
-function Footer() {
+function Footer({ onHelp }: { onHelp: () => void }) {
+  const { t } = useTranslation()
   return (
     <footer className="footer">
       <span>© 2026 CoachConnect</span>
@@ -4585,7 +4595,7 @@ function Footer() {
         <Link to="/profesional">Entrenadores</Link>
         <Link to="/admin">Administración</Link>
         <button onClick={() => toast.info('Legal y privacidad estarán disponibles antes del lanzamiento público.')}>Privacidad</button>
-        <button onClick={() => toast.info('Escríbenos a soporte@coachconnect.es')}>Ayuda</button>
+        <button type="button" aria-haspopup="dialog" onClick={onHelp}>{t('help.label')}</button>
       </div>
       <span>Hecho para entrenar, no para hacer scroll.</span>
     </footer>

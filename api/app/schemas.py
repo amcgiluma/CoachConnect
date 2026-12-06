@@ -1,8 +1,8 @@
 from datetime import datetime, time
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import UUID4, BaseModel, Field, StringConstraints, model_validator
 
 
 class ServiceMode(StrEnum):
@@ -54,6 +54,22 @@ class MatchResponse(BaseModel):
 class AuthUser(BaseModel):
     id: str
     email: str | None = None
+
+
+ProductFeedbackStatus = Literal["new", "reviewing", "closed"]
+
+
+class ProductFeedbackCreateRequest(BaseModel):
+    submission_id: UUID4
+    kind: Literal["problem", "suggestion"]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    contact_email: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+    ] | None = None
+
+
+class ProductFeedbackUpdateRequest(BaseModel):
+    status: ProductFeedbackStatus
 
 
 class ProfileUpdateRequest(BaseModel):
