@@ -443,8 +443,41 @@ a { color: inherit; text-decoration: none; }
 .admin-list article > div:nth-child(2) { flex: 1; display: grid; gap: 4px; }.admin-list span { color: var(--muted); font-size: 9px; }.admin-list button { border: 1px solid var(--line); background: none; padding: 8px 11px; margin-left: 5px; font-size: 10px; }
 .admin-screen > h2 { font: 700 24px var(--display); letter-spacing: -.06em; margin-top: 40px; }
 .admin-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 40px 0; border-bottom: 1px solid var(--line); }
-.admin-tabs button { border: 0; background: none; padding: 12px 14px; color: var(--muted); }
-.admin-tabs button.active { color: var(--ink); border-bottom: 2px solid var(--ink); font-weight: 800; }
+.admin-tabs a { padding: 12px 14px; color: var(--muted); }
+.admin-tabs a:hover, .admin-tabs a[aria-current="page"] { color: var(--ink); }
+.admin-tabs a[aria-current="page"] { border-bottom: 2px solid var(--ink); font-weight: 800; }
+.account-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.admin-validation { display: grid; gap: 20px; }
+.admin-validation-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; }
+.admin-validation-heading h2 { font: 700 25px var(--display); letter-spacing: -.05em; overflow-wrap: anywhere; }
+.admin-validation-heading p, .admin-validation-empty { color: var(--muted); }
+.admin-validation .status-pill { font-size: 11px; }
+.admin-validation ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.admin-validation-queue > li, .admin-submission { border: 1px solid var(--line); background: var(--surface); padding: 16px; }
+.admin-validation-queue > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 24px; }
+.admin-validation-queue > li > div { min-width: 0; overflow-wrap: anywhere; }
+.admin-validation-queue a, .admin-validation-back { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.admin-validation-queue a:hover, .admin-validation-back:hover { text-decoration: underline; }
+.admin-validation-queue a svg, .admin-validation-back svg { width: 16px; height: 16px; flex: none; }
+.admin-validation-back { justify-self: start; min-height: 36px; }
+.admin-validation-queue p, .admin-submission p { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.admin-validation-queue p { margin-top: 5px; }
+.admin-validation-badges, .admin-validation-pagination, .admin-submission-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-validation-pagination button { min-width: 90px; }
+.admin-validation-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 22px; }
+.admin-validation-files section { display: grid; align-content: start; gap: 10px; }
+.admin-validation-files h3 { font: 700 19px var(--display); }
+.admin-submission { display: grid; gap: 8px; align-content: start; }
+.admin-submission-header, .admin-submission-header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-submission-header { justify-content: space-between; }
+.admin-submission-header strong { overflow-wrap: anywhere; min-width: 0; }
+.admin-submission-header svg { width: 17px; height: 17px; }
+.admin-submission-actions { margin-top: 6px; }
+.admin-review-form, .admin-review-form label { display: grid; gap: 8px; }
+.admin-review-form { padding-top: 10px; }
+.admin-review-form textarea { width: 100%; padding: 8px; resize: vertical; color: var(--ink); background: var(--control-fill); border: 1px solid var(--control-border); }
+.admin-validation-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--danger-ink); }
 .feedback-inbox > header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
 .feedback-inbox h2 { margin: 0; font: 700 24px var(--display); letter-spacing: -.06em; }
 .feedback-inbox label { display: grid; gap: 5px; font-size: 12px; font-weight: 700; }
@@ -470,7 +503,7 @@ a { color: inherit; text-decoration: none; }
 .admin-user-filters label { display: grid; gap: 6px; color: var(--muted); font-size: 9px; }
 .admin-user-filters input, .admin-user-filters select { width: 100%; min-height: 41px; padding: 0 11px; border: 1px solid var(--control-border); background: var(--control-fill); color: var(--ink); font-size: 10px; }
 .admin-user-list { display: grid; gap: 8px; }
-.admin-user-list > article { display: grid; grid-template-columns: auto minmax(180px, 1fr) minmax(180px, auto) auto; align-items: center; gap: 15px; padding: 16px; border: 1px solid var(--line); background: var(--surface); }
+.admin-user-list > article { display: grid; grid-template-columns: auto minmax(160px, 1fr) minmax(150px, auto) minmax(0, 1.4fr); align-items: center; gap: 15px; padding: 16px; border: 1px solid var(--line); background: var(--surface); }
 .admin-user-list > article.access-revoked { background: var(--surface-muted); opacity: .82; }
 .admin-user-avatar { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: var(--acid); color: var(--on-acid); font: 800 11px var(--display); }
 .admin-user-identity { min-width: 0; display: grid; gap: 3px; }
@@ -480,8 +513,9 @@ a { color: inherit; text-decoration: none; }
 .role-badge, .access-badge { display: inline-flex; padding: 5px 7px; background: var(--surface-muted); font: 8px var(--mono); text-transform: uppercase; }
 .role-badge.role-coach { background: var(--success-surface); }.role-badge.role-admin { background: var(--violet-surface); }
 .access-badge.active { color: var(--success-ink); }.access-badge.revoked { color: var(--danger-ink); background: var(--danger-surface); }
-.admin-user-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.admin-user-actions button { white-space: nowrap; border: 1px solid var(--line); background: none; padding: 8px 10px; font-size: 9px; }
+.admin-user-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.admin-user-actions button, .admin-user-actions a { display: inline-flex; align-items: center; min-height: 32px; border: 1px solid var(--line); background: none; padding: 8px 10px; font-size: 10px; }
+.admin-user-actions a:hover, .admin-user-actions button:not(:disabled):hover { border-color: var(--ink); }
 .admin-user-actions button:disabled { opacity: .4; cursor: not-allowed; }
 .admin-user-actions .danger-action { color: var(--danger-ink); border-color: var(--danger-line); }
 .sanction-badge { display: inline-flex; padding: 5px 7px; font: 8px var(--mono); text-transform: uppercase; }

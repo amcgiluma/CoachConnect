@@ -12,6 +12,7 @@ import logging
 import re
 import unicodedata
 from typing import Any, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import stripe
@@ -167,9 +168,12 @@ async def assert_not_blocked(first_user_id: str, second_user_id: str) -> None:
         raise HTTPException(403, "No puedes contactar con este usuario")
 
 
+async def has_admin_permission(user_id: str) -> bool:
+    return bool(await db.select("admin_permissions", select="user_id", user_id=f"eq.{user_id}"))
+
+
 async def assert_admin(user_id: str) -> None:
-    rows = await db.select("profiles", id=f"eq.{user_id}", role="eq.admin")
-    if not rows:
+    if not await has_admin_permission(user_id):
         raise HTTPException(403, "Acceso reservado al equipo de CoachConnect")
 
 
@@ -482,13 +486,15 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
 
 @app.get("/api/v1/me", tags=["account"])
 async def me(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
-    rows = await db.select("profiles", id=f"eq.{user.id}")
+    rows, admin_enabled = await asyncio.gather(
+        db.select("profiles", id=f"eq.{user.id}"), has_admin_permission(user.id),
+    )
     profile = rows[0] if rows else {
         "id": user.id,
         "display_name": (user.email or "Usuario").split("@")[0],
         "role": "consumer",
     }
-    return {**profile, "email": user.email}
+    return {**profile, "email": user.email, "admin_enabled": admin_enabled}
 
 
 @app.patch("/api/v1/me", tags=["account"])
@@ -518,7 +524,7 @@ async def update_me(payload: ProfileUpdateRequest, user: AuthUser = Depends(curr
             {"city": profile_payload["city"], "updated_at": updated_at},
             user_id=f"eq.{user.id}",
         )
-    return {**rows[0], "email": user.email}
+    return {**rows[0], "email": user.email, "admin_enabled": await has_admin_permission(user.id)}
 
 
 @app.post("/api/v1/coach/onboarding", tags=["coach"])
@@ -734,47 +740,17 @@ async def update_booking_settings(payload: BookingSettingsRequest, user: AuthUse
 async def record_credential(payload: CredentialCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     if not payload.storage_path.startswith(f"{user.id}/"):
         raise HTTPException(422, "La ruta del documento no pertenece al usuario")
-    profiles = await db.select("coach_profiles", select="verification_status", user_id=f"eq.{user.id}")
-    if not profiles:
-        raise HTTPException(404, "Completa primero tu perfil profesional")
-    current_status = profiles[0]["verification_status"]
-    if current_status == "suspended":
-        raise HTTPException(409, "El equipo de CoachConnect debe revisar un perfil suspendido")
-    await db.update(
-        "credential_documents",
-        {
-            "status": "rejected",
-            "review_note": "Sustituido por un nuevo documento enviado por el entrenador",
-            "reviewed_at": datetime.now(timezone.utc).isoformat(),
-        },
-        coach_id=f"eq.{user.id}",
-        status="eq.pending",
-    )
-    row = await db.insert("credential_documents", {"coach_id": user.id, **payload.model_dump()})
-    await db.update(
-        "coach_profiles",
-        {
-            "verification_status": "credentials_submitted",
-            "verification_note": None,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        },
-        user_id=f"eq.{user.id}",
-    )
-    return row
+    return await db.rpc("register_coach_credential", {
+        "coach_id": user.id, "document_title": payload.title, "document_kind": payload.kind,
+        "object_path": payload.storage_path,
+    })
 
 
 @app.post("/api/v1/coach/video", tags=["coach"])
 async def record_coach_video(payload: CoachVideoRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     if not payload.storage_path.startswith(f"{user.id}/"):
         raise HTTPException(422, "La ruta del vídeo no pertenece al usuario")
-    rows = await db.update(
-        "coach_profiles",
-        {"video_path": payload.storage_path, "video_status": "pending", "video_review_note": None},
-        user_id=f"eq.{user.id}",
-    )
-    if not rows:
-        raise HTTPException(404, "Completa primero tu perfil profesional")
-    return rows[0]
+    return await db.rpc("register_coach_video", {"coach_id": user.id, "object_path": payload.storage_path})
 
 
 @app.get("/api/v1/coach/credentials/status", tags=["coach"])
@@ -2094,7 +2070,64 @@ async def resend_webhook(request: Request) -> dict[str, bool]:
     return {"received": True}
 
 
-@app.get("/api/v1/admin/credentials", tags=["admin"])
+@app.get("/api/v1/admin/validations", tags=["admin"], include_in_schema=False)
+async def admin_validation_queue(
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await db.rpc("admin_validation_queue", {"page_limit": limit, "page_offset": offset})
+
+
+@app.get("/api/v1/admin/coaches/{coach_id}/validation", tags=["admin"], include_in_schema=False)
+async def admin_coach_validation(coach_id: UUID, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    coach_filter = f"eq.{coach_id}"
+    submissions = "id,status,created_at,reviewed_at,review_note,reviewer:profiles!reviewed_by(display_name)"
+    coaches, credentials, videos = await asyncio.gather(
+        db.select(
+            "coach_profiles", select="verification_status,verification_note,video_path,profiles(display_name)",
+            user_id=coach_filter,
+        ),
+        db.select(
+            "credential_documents", select=f"{submissions},title",
+            coach_id=coach_filter, order="created_at.desc,id.desc",
+        ),
+        db.select(
+            "coach_video_submissions", select=f"{submissions},storage_path",
+            coach_id=coach_filter, order="created_at.desc.nullslast,id.desc",
+        ),
+    )
+    if not coaches:
+        raise HTTPException(404, "Entrenador no encontrado")
+
+    coach = coaches[0]
+    return {
+        "display_name": (coach.get("profiles") or {}).get("display_name", "Entrenador"),
+        "verification_status": coach["verification_status"],
+        "verification_note": coach.get("verification_note"),
+        "credentials": credentials,
+        "videos": [
+            {
+                **{key: value for key, value in item.items() if key != "storage_path"},
+                "current": item["storage_path"] == coach.get("video_path"),
+            }
+            for item in videos
+        ],
+    }
+
+
+@app.get("/api/v1/admin/video-submissions/{submission_id}/download", tags=["admin"], include_in_schema=False)
+async def admin_video_submission_download(submission_id: UUID, user: AuthUser = Depends(current_user)) -> dict[str, str]:
+    await assert_admin(user.id)
+    rows = await db.select("coach_video_submissions", select="storage_path", id=f"eq.{submission_id}")
+    if not rows:
+        raise HTTPException(404, "Vídeo no encontrado")
+    return {"url": await storage_signed_url("coach-videos", rows[0]["storage_path"])}
+
+
+@app.get("/api/v1/admin/credentials", tags=["admin"], include_in_schema=False)
 async def admin_credentials(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     documents = await db.select("credential_documents", status="eq.pending", order="created_at.asc")
@@ -2108,7 +2141,7 @@ async def admin_credentials(user: AuthUser = Depends(current_user)) -> list[dict
     return [{**item, "profile": profiles_by_id.get(item["coach_id"])} for item in documents]
 
 
-@app.get("/api/v1/admin/credentials/{document_id}/download", tags=["admin"])
+@app.get("/api/v1/admin/credentials/{document_id}/download", tags=["admin"], include_in_schema=False)
 async def admin_credential_download(document_id: str, user: AuthUser = Depends(current_user)) -> dict[str, str]:
     await assert_admin(user.id)
     rows = await db.select("credential_documents", id=f"eq.{document_id}")
@@ -2117,7 +2150,7 @@ async def admin_credential_download(document_id: str, user: AuthUser = Depends(c
     return {"url": await storage_signed_url("credentials", rows[0]["storage_path"])}
 
 
-@app.get("/api/v1/admin/videos", tags=["admin"])
+@app.get("/api/v1/admin/videos", tags=["admin"], include_in_schema=False)
 async def admin_videos(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     return await db.select(
@@ -2127,7 +2160,7 @@ async def admin_videos(user: AuthUser = Depends(current_user)) -> list[dict[str,
     )
 
 
-@app.get("/api/v1/admin/videos/{coach_id}/download", tags=["admin"])
+@app.get("/api/v1/admin/videos/{coach_id}/download", tags=["admin"], include_in_schema=False)
 async def admin_video_download(coach_id: str, user: AuthUser = Depends(current_user)) -> dict[str, str]:
     await assert_admin(user.id)
     rows = await db.select("coach_profiles", user_id=f"eq.{coach_id}")
@@ -2136,66 +2169,52 @@ async def admin_video_download(coach_id: str, user: AuthUser = Depends(current_u
     return {"url": await storage_signed_url("coach-videos", rows[0]["video_path"])}
 
 
-@app.patch("/api/v1/admin/videos/{coach_id}", tags=["admin"])
+@app.patch("/api/v1/admin/videos/{coach_id}", tags=["admin"], include_in_schema=False)
 async def admin_review_video(
     coach_id: str,
     payload: VideoReviewRequest,
+    background: BackgroundTasks,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
     if payload.status not in {"approved", "rejected"}:
         raise HTTPException(422, "Estado de vídeo no válido")
-    rows = await db.update(
-        "coach_profiles",
-        {"video_status": payload.status, "video_review_note": payload.note},
-        user_id=f"eq.{coach_id}",
-    )
-    if not rows:
-        raise HTTPException(404, "Entrenador no encontrado")
-    await db.insert("audit_logs", {"actor_id": user.id, "action": "coach.video.reviewed", "entity_type": "coach_profile", "entity_id": coach_id, "metadata": {"status": payload.status}})
-    await publish_event(
-        "coach.verification", "coach", coach_id,
-        f"coach.video:{coach_id}:{payload.status}:{datetime.now(timezone.utc).isoformat()}", actor_id=user.id,
-        payload={"recipient_ids": [coach_id], "body": payload.note or f"El vídeo ha quedado {payload.status}.", "action_url": "/profesional?tab=validation"},
-    )
-    await process_communication_queue()
-    return rows[0]
+    note = payload.note.strip()
+    if payload.submission_id and payload.status == "rejected" and not note:
+        raise HTTPException(422, "Indica qué debe corregir el entrenador")
+    row = await db.rpc("review_coach_video", {
+        "actor_id": user.id, "coach_id": coach_id, "decision": payload.status, "note": note,
+        "submission_id": str(payload.submission_id) if payload.submission_id else None,
+        "notification_body": note or ("Tu vídeo promocional se ha aprobado." if payload.status == "approved" else "Revisa y vuelve a enviar tu vídeo promocional."),
+    })
+    background.add_task(process_communication_queue)
+    return row
 
 
-@app.patch("/api/v1/admin/coaches/{coach_id}/verification", tags=["admin"])
-async def verify_coach(coach_id: str, payload: VerificationRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+@app.patch("/api/v1/admin/coaches/{coach_id}/verification", tags=["admin"], include_in_schema=False)
+async def verify_coach(
+    coach_id: str, payload: VerificationRequest, background: BackgroundTasks, user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
     await assert_admin(user.id)
     if payload.status not in {"under_review", "verified", "rejected", "suspended"}:
         raise HTTPException(422, "Estado de verificación no válido")
-    rows = await db.update("coach_profiles", {"verification_status": payload.status, "verification_note": payload.note, "updated_at": datetime.now(timezone.utc).isoformat()}, user_id=f"eq.{coach_id}")
-    if not rows:
-        raise HTTPException(404, "Entrenador no encontrado")
-    if payload.status in {"verified", "rejected"}:
-        await db.update(
-            "credential_documents",
-            {
-                "status": "approved" if payload.status == "verified" else "rejected",
-                "review_note": payload.note,
-                "reviewed_at": datetime.now(timezone.utc).isoformat(),
-            },
-            coach_id=f"eq.{coach_id}",
-            status="eq.pending",
-        )
-    await db.insert("audit_logs", {"actor_id": user.id, "action": "coach.verification.updated", "entity_type": "coach_profile", "entity_id": coach_id, "metadata": {"status": payload.status}})
-    await publish_event(
-        "coach.verification", "coach", coach_id,
-        f"coach.verification:{coach_id}:{payload.status}:{rows[0].get('updated_at')}", actor_id=user.id,
-        payload={"recipient_ids": [coach_id], "body": payload.note or f"Tu validación profesional ha cambiado a {payload.status}.", "action_url": "/profesional?tab=validation"},
-    )
-    await process_communication_queue()
-    return rows[0]
+    note = payload.note.strip()
+    if payload.submission_id and payload.status == "rejected" and not note:
+        raise HTTPException(422, "Indica qué debe corregir el entrenador")
+    row = await db.rpc("review_coach_credential", {
+        "actor_id": user.id, "coach_id": coach_id, "decision": payload.status, "note": note,
+        "submission_id": str(payload.submission_id) if payload.submission_id else None,
+        "notification_body": note or ("Tu acreditación profesional se ha aprobado." if payload.status == "verified" else "Ha cambiado el estado de tu validación profesional."),
+    })
+    background.add_task(process_communication_queue)
+    return row
 
 
-@app.get("/api/v1/admin/users", tags=["admin"])
+@app.get("/api/v1/admin/users", tags=["admin"], include_in_schema=False)
 async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     now_iso = datetime.now(timezone.utc).isoformat()
-    profiles, coaches, auth_users, active_sanctions = await asyncio.gather(
+    profiles, coaches, auth_users, active_sanctions, permissions = await asyncio.gather(
         db.select("profiles", select="id,display_name,avatar_url,role,created_at,updated_at", order="created_at.desc"),
         db.select("coach_profiles", select="user_id,verification_status,verification_note"),
         auth_admin_list_users(),
@@ -2205,7 +2224,9 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
             starts_at=f"lte.{now_iso}", expires_at=f"gt.{now_iso}", revoked_at="is.null",
             order="expires_at.asc",
         ),
+        db.select("admin_permissions", select="user_id"),
     )
+    admin_ids = {item["user_id"] for item in permissions}
     profiles_by_id = {item["id"]: item for item in profiles}
     coaches_by_id = {item["user_id"]: item for item in coaches}
     auth_by_id = {item["id"]: item for item in auth_users}
@@ -2230,6 +2251,8 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
             "display_name": profile.get("display_name") or auth_user.get("email") or "Usuario",
             "email": auth_user.get("email"),
             "role": profile.get("role", "consumer"),
+            "admin_enabled": user_id in admin_ids,
+            "account_confirmed": bool(auth_user.get("confirmed_at") or auth_user.get("email_confirmed_at") or auth_user.get("phone_confirmed_at")),
             "created_at": profile.get("created_at") or auth_user.get("created_at"),
             "last_sign_in_at": auth_user.get("last_sign_in_at"),
             "access_enabled": access_enabled and not any(item["kind"] == "account" for item in sanctions_by_user.get(user_id, [])),
@@ -2239,15 +2262,27 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
     return result
 
 
-@app.patch("/api/v1/admin/users/{target_user_id}/access", tags=["admin"])
+@app.patch("/api/v1/admin/users/{target_user_id}/permission", tags=["admin"], include_in_schema=False)
+async def admin_user_permission(
+    target_user_id: UUID,
+    payload: UserAccessRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await db.rpc("set_admin_permission", {
+        "actor_id": user.id, "target_id": str(target_user_id), "enabled": payload.enabled,
+    })
+
+
+@app.patch("/api/v1/admin/users/{target_user_id}/access", tags=["admin"], include_in_schema=False)
 async def admin_user_access(
     target_user_id: str,
     payload: UserAccessRequest,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
-    if target_user_id == user.id and not payload.enabled:
-        raise HTTPException(409, "No puedes revocar tu propia cuenta administradora")
+    if not payload.enabled and (target_user_id == user.id or await has_admin_permission(target_user_id)):
+        raise HTTPException(409, "Retira el permiso de administración antes de revocar el acceso")
     profiles = await db.select("profiles", select="id", id=f"eq.{target_user_id}")
     if not profiles:
         raise HTTPException(404, "Usuario no encontrado")
@@ -2261,7 +2296,7 @@ async def admin_user_access(
     return {"id": target_user_id, "access_enabled": payload.enabled}
 
 
-@app.post("/api/v1/admin/categories", tags=["admin"])
+@app.post("/api/v1/admin/categories", tags=["admin"], include_in_schema=False)
 async def admin_create_category(payload: CategoryWriteRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     await assert_admin(user.id)
     row = await db.insert("categories", payload.model_dump())
@@ -2269,13 +2304,13 @@ async def admin_create_category(payload: CategoryWriteRequest, user: AuthUser = 
     return row
 
 
-@app.get("/api/v1/admin/categories", tags=["admin"])
+@app.get("/api/v1/admin/categories", tags=["admin"], include_in_schema=False)
 async def admin_categories(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     return await db.select("categories", order="sort_order.asc")
 
 
-@app.put("/api/v1/admin/categories/{category_id}", tags=["admin"])
+@app.put("/api/v1/admin/categories/{category_id}", tags=["admin"], include_in_schema=False)
 async def admin_update_category(
     category_id: str,
     payload: CategoryWriteRequest,
@@ -2289,7 +2324,7 @@ async def admin_update_category(
     return rows[0]
 
 
-@app.delete("/api/v1/admin/categories/{category_id}", tags=["admin"])
+@app.delete("/api/v1/admin/categories/{category_id}", tags=["admin"], include_in_schema=False)
 async def admin_archive_category(category_id: str, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     await assert_admin(user.id)
     rows = await db.update("categories", {"active": False}, id=f"eq.{category_id}")
@@ -2299,7 +2334,7 @@ async def admin_archive_category(category_id: str, user: AuthUser = Depends(curr
     return rows[0]
 
 
-@app.get("/api/v1/admin/product-feedback", tags=["admin"])
+@app.get("/api/v1/admin/product-feedback", tags=["admin"], include_in_schema=False)
 async def admin_product_feedback(
     user: AuthUser = Depends(current_user),
     status: ProductFeedbackStatus | None = None,
@@ -2317,7 +2352,7 @@ async def admin_product_feedback(
     return {"items": items, "next_before": items[-1]["id"] if len(rows) > page_size else None}
 
 
-@app.patch("/api/v1/admin/product-feedback/{feedback_id}", tags=["admin"])
+@app.patch("/api/v1/admin/product-feedback/{feedback_id}", tags=["admin"], include_in_schema=False)
 async def update_product_feedback(
     feedback_id: int,
     payload: ProductFeedbackUpdateRequest,
@@ -2330,7 +2365,7 @@ async def update_product_feedback(
     return {"status": rows[0]["status"]}
 
 
-@app.get("/api/v1/admin/reports", tags=["admin"])
+@app.get("/api/v1/admin/reports", tags=["admin"], include_in_schema=False)
 async def admin_reports(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     reports = await db.select("reports", order="created_at.desc")
@@ -2363,7 +2398,7 @@ async def admin_reports(user: AuthUser = Depends(current_user)) -> list[dict[str
     ]
 
 
-@app.get("/api/v1/admin/sanctions", tags=["admin"])
+@app.get("/api/v1/admin/sanctions", tags=["admin"], include_in_schema=False)
 async def admin_sanctions(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     rows = await db.select("moderation_sanctions", order="created_at.desc")
@@ -2375,14 +2410,14 @@ async def admin_sanctions(user: AuthUser = Depends(current_user)) -> list[dict[s
     return [{**item, "profile": profiles_by_id.get(item["user_id"])} for item in rows]
 
 
-@app.post("/api/v1/admin/sanctions", tags=["admin"])
+@app.post("/api/v1/admin/sanctions", tags=["admin"], include_in_schema=False)
 async def admin_create_sanction(
     payload: AdminSanctionCreateRequest,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
-    if payload.user_id == user.id and payload.kind == "account":
-        raise HTTPException(409, "No puedes suspender tu propia cuenta administradora")
+    if payload.kind == "account" and (payload.user_id == user.id or await has_admin_permission(payload.user_id)):
+        raise HTTPException(409, "Retira el permiso de administración antes de suspender el acceso")
     profiles = await db.select("profiles", select="id,display_name", id=f"eq.{payload.user_id}")
     if not profiles:
         raise HTTPException(404, "Usuario no encontrado")
@@ -2443,7 +2478,7 @@ async def admin_create_sanction(
     return {**row, "profile": profiles[0]}
 
 
-@app.patch("/api/v1/admin/sanctions/{sanction_id}/revoke", tags=["admin"])
+@app.patch("/api/v1/admin/sanctions/{sanction_id}/revoke", tags=["admin"], include_in_schema=False)
 async def admin_revoke_sanction(
     sanction_id: str,
     payload: AdminSanctionRevokeRequest,
@@ -2474,7 +2509,7 @@ async def admin_revoke_sanction(
     return updated[0]
 
 
-@app.get("/api/v1/admin/session-disputes", tags=["admin"])
+@app.get("/api/v1/admin/session-disputes", tags=["admin"], include_in_schema=False)
 async def admin_session_disputes(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     await advance_training_lifecycle()
@@ -2497,7 +2532,7 @@ async def admin_session_disputes(user: AuthUser = Depends(current_user)) -> list
     ]
 
 
-@app.patch("/api/v1/admin/session-disputes/{booking_id}", tags=["admin"])
+@app.patch("/api/v1/admin/session-disputes/{booking_id}", tags=["admin"], include_in_schema=False)
 async def admin_resolve_session_dispute(
     booking_id: str,
     payload: AdminOutcomeResolutionRequest,
@@ -2561,19 +2596,19 @@ async def admin_resolve_session_dispute(
     return {**resolved[0], "credit_restored": restore_credit and bool(credits), "refund_id": refund_id}
 
 
-@app.get("/api/v1/admin/bookings", tags=["admin"])
+@app.get("/api/v1/admin/bookings", tags=["admin"], include_in_schema=False)
 async def admin_bookings(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     return await db.select("bookings", select="*,coach_services(name)", order="created_at.desc")
 
 
-@app.get("/api/v1/admin/payments", tags=["admin"])
+@app.get("/api/v1/admin/payments", tags=["admin"], include_in_schema=False)
 async def admin_payments(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     return await db.select("payments", order="created_at.desc")
 
 
-@app.patch("/api/v1/admin/reports/{report_id}", tags=["admin"])
+@app.patch("/api/v1/admin/reports/{report_id}", tags=["admin"], include_in_schema=False)
 async def admin_resolve_report(
     report_id: str,
     payload: AdminReportUpdateRequest,

@@ -11,6 +11,7 @@ import {
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
+import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
@@ -63,6 +64,7 @@ export type Profile = {
   id: string
   display_name: string
   role: 'consumer' | 'coach' | 'admin'
+  admin_enabled?: boolean
   email?: string | null
   city?: string | null
   avatar_url?: string | null
@@ -235,6 +237,8 @@ type AdminUser = {
   display_name: string
   email?: string | null
   role: Profile['role']
+  admin_enabled: boolean
+  account_confirmed: boolean
   created_at?: string | null
   last_sign_in_at?: string | null
   access_enabled: boolean
@@ -467,7 +471,7 @@ function CoachConnect() {
           <Route path="/mensajes" element={<Messages onAuth={() => setAuthOpen(true)} />} />
           <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthOpen(true)} />} />
           <Route path="/profesional" element={<ProPortal onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin" element={<AdminRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
@@ -2171,7 +2175,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
   const refresh = async () => {
     if (!user) return
     const [nextProfile, nextRemote, nextPackages] = await Promise.all([
-      api<Profile>('/api/v1/me').catch(() => null),
+      api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
       api<any[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
       api<any[]>('/api/v1/packages').catch(() => []),
     ])
@@ -2185,7 +2189,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
     if (!user) return
     let current = true
     Promise.all([
-      api<Profile>('/api/v1/me').catch(() => null),
+      api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
       api<any[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
       api<any[]>('/api/v1/packages').catch(() => []),
     ]).then(([nextProfile, nextRemote, nextPackages]) => {
@@ -2240,11 +2244,14 @@ export function Account({ onAuth }: { onAuth: () => void }) {
           <p className="eyebrow">Área personal</p>
           <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
         </div>
-        {profile?.role === 'coach' && (
-          <Link className="login-button" to="/profesional">
-            <LayoutDashboard /> Panel profesional
-          </Link>
-        )}
+        {(profile?.admin_enabled || profile?.role === 'coach') && <div className="account-panel-actions">
+          {profile?.role === 'coach' && <Link className="login-button" to="/profesional">
+            <LayoutDashboard aria-hidden="true" /> Panel profesional
+          </Link>}
+          {profile?.admin_enabled && <Link className="login-button" to="/admin">
+            <ShieldCheck aria-hidden="true" /> Administración
+          </Link>}
+        </div>}
       </div>
       <AccountNavigation active="profile" />
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
@@ -3839,7 +3846,7 @@ function CredentialForm({ userId }: { userId: string }) {
   if (!loaded) return <LoadingBlock label="Consultando tu validación" />
   const hasCredential = Boolean(status?.credential)
   const hasVideo = Boolean(status?.video_path)
-  const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending' || status?.video_status === 'pending'
+  const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending'
   const progress = status?.verification_status === 'verified' ? 100 : status?.verification_status === 'under_review' ? 85 : Math.min(75, 15 + (hasCredential ? 35 : 0) + (hasVideo ? 25 : 0))
   const videoName = status?.video_path
     ?.split('/')
@@ -3872,7 +3879,7 @@ function CredentialForm({ userId }: { userId: string }) {
           </div>
           {waiting && (
             <p>
-              <Clock3 /> Tu título y tu vídeo están en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
+              <Clock3 /> Tu acreditación está en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
             </p>
           )}
           {status.verification_status === 'verified' && (
@@ -3904,7 +3911,7 @@ function CredentialForm({ userId }: { userId: string }) {
           <strong>{busy ? 'Subiendo…' : hasCredential ? 'Cambiar título o acreditación' : 'Subir título o acreditación'}</strong>
           {hasCredential ? (
             <span>
-              <b>{status?.credential?.title}</b> · {status?.credential?.status === 'pending' ? 'Pendiente de revisión' : status?.credential?.status}
+              <b>{status?.credential?.title}</b> · {status?.credential?.status === 'pending' ? 'Pendiente de revisión' : status?.credential?.status === 'approved' ? 'Aprobada' : 'Cambios solicitados'}
             </span>
           ) : (
             <span>PDF, JPG o PNG · máximo 10 MB</span>
@@ -3917,7 +3924,7 @@ function CredentialForm({ userId }: { userId: string }) {
           <strong>{videoBusy ? 'Subiendo vídeo…' : hasVideo ? 'Cambiar vídeo' : 'Añadir vídeo promocional'}</strong>
           {hasVideo ? (
             <span>
-              <b>{videoName || 'Vídeo enviado'}</b> · {status?.video_status === 'pending' ? 'Pendiente de revisión' : status?.video_status}
+              <b>{videoName || 'Vídeo enviado'}</b> · {status?.video_status === 'pending' ? 'Pendiente de revisión' : status?.video_status === 'approved' ? 'Aprobado' : 'Cambios solicitados'}
             </span>
           ) : (
             <span>MP4 o WebM · máximo 100 MB</span>
@@ -3926,6 +3933,9 @@ function CredentialForm({ userId }: { userId: string }) {
           <input type="file" accept="video/mp4,video/webm" onChange={uploadVideo} disabled={videoBusy || status?.verification_status === 'suspended'} />
         </label>
       </div>
+      {status?.video_status === 'rejected' && status.video_review_note && (
+        <p className="form-error"><strong>Cambios solicitados en el vídeo.</strong> {status.video_review_note}</p>
+      )}
     </section>
   )
 }
@@ -4045,11 +4055,35 @@ function ProForm({ title, intro, onSubmit, children }: { title: string; intro: s
   )
 }
 
-function Admin() {
-  const { user } = useAuth()
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [docs, setDocs] = useState<any[]>([])
-  const [videos, setVideos] = useState<any[]>([])
+function AdminRoute() {
+  const { user, loading } = useAuth()
+  const { search } = useLocation()
+  const userId = user?.id
+  const [access, setAccess] = useState<{ userId: string; allowed: boolean } | null>(null)
+  useEffect(() => {
+    if (!userId) return
+    let controller: AbortController
+    const check = () => {
+      controller?.abort()
+      const request = new AbortController()
+      controller = request
+      api<Profile>('/api/v1/me', { signal: request.signal, cache: 'no-store' })
+        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, allowed: profile.admin_enabled === true }) })
+        .catch(() => { if (!request.signal.aborted) setAccess({ userId, allowed: false }) })
+    }
+    check()
+    window.addEventListener('focus', check)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', check)
+    }
+  }, [userId, search])
+  if (loading || (userId && access?.userId !== userId)) return <LoadingPage />
+  if (!userId || !access?.allowed) return <Navigate to="/" replace />
+  return <Admin key={userId} userId={userId} />
+}
+
+function Admin({ userId }: { userId: string }) {
   const [reports, setReports] = useState<any[]>([])
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
@@ -4063,81 +4097,74 @@ function Admin() {
   const [accessFilter, setAccessFilter] = useState('all')
   const [verificationFilter, setVerificationFilter] = useState('all')
   const [adminError, setAdminError] = useState('')
-  const [tab, setTab] = useState('validation')
+  const [params, setParams] = useSearchParams()
+  const [permissionTarget, setPermissionTarget] = useState<AdminUser | null>(null)
+  const [permissionBusy, setPermissionBusy] = useState(false)
+  const coachId = params.get('coach')
+  const tab = coachId ? 'validation' : params.get('tab') || 'validation'
+  const requestedPage = Number(params.get('page'))
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000 ? requestedPage : 1
+
   useEffect(() => {
-    if (!user) return
-    api<Profile>('/api/v1/me')
-      .then((item) => {
-        setProfile(item)
-        if (item.role !== 'admin') return
-        void Promise.all([api<any[]>('/api/v1/admin/credentials').then(setDocs), api<any[]>('/api/v1/admin/videos').then(setVideos), api<any[]>('/api/v1/admin/reports').then(setReports), api<ModerationSanction[]>('/api/v1/admin/sanctions').then(setSanctions), api<any[]>('/api/v1/admin/session-disputes').then(setSessionDisputes), api<any[]>('/api/v1/admin/categories').then(setCatalog), api<any[]>('/api/v1/admin/bookings').then(setBookings), api<any[]>('/api/v1/admin/payments').then(setPayments), api<AdminUser[]>('/api/v1/admin/users').then(setUsers)]).catch((error) => setAdminError(error instanceof Error ? error.message : 'No se pudo cargar el panel'))
-      })
-      .catch(() => undefined)
-  }, [user])
+    const controller = new AbortController()
+    const options = { signal: controller.signal, cache: 'no-store' } as const
+    void Promise.all([
+      api<any[]>('/api/v1/admin/reports', options).then(setReports),
+      api<ModerationSanction[]>('/api/v1/admin/sanctions', options).then(setSanctions),
+      api<any[]>('/api/v1/admin/session-disputes', options).then(setSessionDisputes),
+      api<any[]>('/api/v1/admin/categories', options).then(setCatalog),
+      api<any[]>('/api/v1/admin/bookings', options).then(setBookings),
+      api<any[]>('/api/v1/admin/payments', options).then(setPayments),
+      api<AdminUser[]>('/api/v1/admin/users', options).then(setUsers),
+    ]).catch((error) => {
+      if (!controller.signal.aborted) setAdminError(error instanceof Error ? error.message : 'No se pudo cargar el panel')
+    })
+    return () => controller.abort()
+  }, [userId])
   const filteredUsers = useMemo(
     () =>
       users.filter((item) => {
         const query = userQuery.trim().toLocaleLowerCase('es')
         const matchesQuery = !query || item.display_name.toLocaleLowerCase('es').includes(query) || item.email?.toLocaleLowerCase('es').includes(query)
-        const matchesRole = roleFilter === 'all' || item.role === roleFilter
+        const matchesRole = roleFilter === 'all' || (roleFilter === 'admin' ? item.admin_enabled : item.role === roleFilter)
         const matchesAccess = accessFilter === 'all' || (accessFilter === 'active' ? item.access_enabled : !item.access_enabled)
         const matchesVerification = verificationFilter === 'all' || (verificationFilter === 'not_coach' ? !item.coach : item.coach?.verification_status === verificationFilter)
         return matchesQuery && matchesRole && matchesAccess && matchesVerification
       }),
     [users, userQuery, roleFilter, accessFilter, verificationFilter],
   )
-  if (!user || profile?.role !== 'admin')
-    return (
-      <section className="access-denied">
-        <ShieldCheck />
-        <h1>Área de operaciones.</h1>
-        <p>Solo las cuentas administradoras pueden revisar títulos y validar entrenadores.</p>
-      </section>
-    )
-  const openPrivate = async (path: string) => {
-    try {
-      const result = await api<{ url: string }>(path)
-      window.open(result.url, '_blank', 'noopener,noreferrer')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo abrir')
-    }
+  const updateVerification = (coachId: string, status: string, note: string | null) => {
+    setUsers((items) => items.map((item) => item.id === coachId && item.coach
+      ? { ...item, coach: { ...item.coach, verification_status: status, verification_note: note } }
+      : item))
   }
-  const setCoachStatus = async (coachId: string, status: 'verified' | 'rejected' | 'suspended', note: string) => {
+  const setCoachStatus = async (coachId: string, status: 'verified' | 'suspended', note: string) => {
     try {
       await api(`/api/v1/admin/coaches/${coachId}/verification`, {
         method: 'PATCH',
         body: JSON.stringify({ status, note }),
       })
-      setUsers((items) =>
-        items.map((item) =>
-          item.id === coachId && item.coach
-            ? {
-                ...item,
-                coach: {
-                  ...item.coach,
-                  verification_status: status,
-                  verification_note: note,
-                },
-              }
-            : item,
-        ),
-      )
-      if (status === 'verified' || status === 'rejected') setDocs((items) => items.filter((item) => item.coach_id !== coachId))
-      toast.success(status === 'verified' ? 'Entrenador validado' : status === 'suspended' ? 'Validez profesional retirada' : 'Documentación rechazada')
+      updateVerification(coachId, status, note)
+      toast.success(status === 'verified' ? 'Entrenador validado' : 'Validez profesional retirada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar la validación')
     }
   }
-  const reviewVideo = async (coachId: string, status: 'approved' | 'rejected') => {
+  const setUserPermission = async () => {
+    if (!permissionTarget) return
+    setPermissionBusy(true)
     try {
-      await api(`/api/v1/admin/videos/${coachId}`, {
+      const updated = await api<{ id: string; admin_enabled: boolean }>(`/api/v1/admin/users/${permissionTarget.id}/permission`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, note: '' }),
+        body: JSON.stringify({ enabled: !permissionTarget.admin_enabled }),
       })
-      setVideos((items) => items.filter((item) => item.user_id !== coachId))
-      toast.success(status === 'approved' ? 'Vídeo aprobado' : 'Vídeo rechazado')
+      setUsers((items) => items.map((item) => item.id === updated.id ? { ...item, admin_enabled: updated.admin_enabled } : item))
+      setPermissionTarget(null)
+      toast.success(updated.admin_enabled ? 'Permiso de administración concedido' : 'Permiso de administración retirado')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo revisar el vídeo')
+      toast.error(error instanceof Error ? error.message : 'No se pudo cambiar el permiso')
+    } finally {
+      setPermissionBusy(false)
     }
   }
   const setUserAccess = async (item: AdminUser) => {
@@ -4237,14 +4264,6 @@ function Admin() {
       toast.error(error instanceof Error ? error.message : 'No se pudo crear')
     }
   }
-  const verificationLabels: Record<string, string> = {
-    draft: 'Sin enviar',
-    credentials_submitted: 'Pendiente',
-    under_review: 'En revisión',
-    verified: 'Válido',
-    rejected: 'Rechazado',
-    suspended: 'Suspendido',
-  }
   const sanctionLabels: Record<ModerationSanction['kind'], string> = {
     account: 'Cuenta suspendida',
     messaging: 'Sin mensajería',
@@ -4260,7 +4279,7 @@ function Admin() {
           {adminError}
         </p>
       )}
-      <div className="admin-tabs">
+      <nav className="admin-tabs" aria-label="Secciones de administración">
         {[
           ['validation', 'Validación'],
           ['users', 'Usuarios'],
@@ -4271,53 +4290,32 @@ function Admin() {
           ['matching', 'Matching'],
           ['business', 'Reservas y pagos'],
         ].map(([key, label]) => (
-          <button className={tab === key ? 'active' : ''} onClick={() => setTab(key)} key={key}>
+          <Link to={key === 'validation' ? '/admin' : `/admin?tab=${key}`} aria-current={tab === key ? 'page' : undefined} key={key}>
             {label}
-          </button>
+          </Link>
         ))}
-      </div>
-      {tab === 'feedback' && <FeedbackInbox key={user.id} />}
-      {tab === 'validation' && (
-        <>
-          <h2>Documentación profesional</h2>
-          <div className="admin-list">
-            {docs.map((item) => (
-              <article key={item.id}>
-                <FileCheck2 />
-                <div>
-                  <strong>{item.profile?.display_name || 'Entrenador sin nombre'}</strong>
-                  <span>
-                    {item.title} · enviado el {new Date(item.created_at).toLocaleDateString('es-ES')} · ID {item.coach_id.slice(0, 8)}
-                  </span>
-                </div>
-                <div>
-                  <button onClick={() => openPrivate(`/api/v1/admin/credentials/${item.id}/download`)}>Abrir</button>
-                  <button onClick={() => setCoachStatus(item.coach_id, 'verified', 'Documentación revisada')}>Aprobar</button>
-                  <button onClick={() => setCoachStatus(item.coach_id, 'rejected', 'Revisa y vuelve a enviar tu documentación')}>Rechazar</button>
-                </div>
-              </article>
-            ))}
-            {!docs.length && <Empty title="Sin títulos pendientes." copy="Las nuevas acreditaciones aparecerán aquí con el nombre del entrenador." />}
-          </div>
-          <h2>Vídeos pendientes</h2>
-          <div className="admin-list">
-            {videos.map((item) => (
-              <article key={item.user_id}>
-                <Video />
-                <div>
-                  <strong>{item.profiles?.display_name || 'Entrenador sin nombre'}</strong>
-                  <span>Vídeo promocional pendiente · ID {item.user_id.slice(0, 8)}</span>
-                </div>
-                <div>
-                  <button onClick={() => openPrivate(`/api/v1/admin/videos/${item.user_id}/download`)}>Abrir</button>
-                  <button onClick={() => reviewVideo(item.user_id, 'approved')}>Aprobar</button>
-                  <button onClick={() => reviewVideo(item.user_id, 'rejected')}>Rechazar</button>
-                </div>
-              </article>
-            ))}
-            {!videos.length && <Empty title="Sin vídeos pendientes." copy="Los vídeos enviados para revisión aparecerán aquí." />}
-          </div>
-        </>
+      </nav>
+      {permissionTarget && <ConfirmDialog
+        kind="decision"
+        title={permissionTarget.admin_enabled ? '¿Retirar el permiso de administración?' : '¿Conceder el permiso de administración?'}
+        copy={permissionTarget.admin_enabled
+          ? `${permissionTarget.display_name} perderá el acceso al panel de administración.`
+          : `${permissionTarget.display_name} podrá revisar archivos privados, moderar cuentas y gestionar permisos de administración.`}
+        confirmLabel={permissionTarget.admin_enabled ? 'Retirar permiso' : 'Conceder permiso'}
+        busy={permissionBusy}
+        onCancel={() => setPermissionTarget(null)}
+        onConfirm={() => void setUserPermission()}
+      />}
+      {tab === 'feedback' && <FeedbackInbox key={userId} />}
+      {tab === 'validation' && (coachId
+        ? <AdminCoachValidation
+            key={coachId}
+            coachId={coachId}
+            backTo={params.get('tab') === 'users' ? '/admin?tab=users' : `/admin?page=${page}`}
+            fromUsers={params.get('tab') === 'users'}
+            onVerificationChange={updateVerification}
+          />
+        : <AdminValidationQueue page={page} onPageChange={(nextPage) => setParams({ page: String(nextPage) })} />
       )}
       {tab === 'users' && (
         <>
@@ -4358,7 +4356,7 @@ function Admin() {
                 <option value="verified">Válidos</option>
                 <option value="credentials_submitted">Pendientes</option>
                 <option value="under_review">En revisión</option>
-                <option value="rejected">Rechazados</option>
+                <option value="rejected">Cambios solicitados</option>
                 <option value="suspended">Suspendidos</option>
                 <option value="not_coach">No entrenadores</option>
               </select>
@@ -4374,14 +4372,19 @@ function Admin() {
                   <small>Alta: {item.created_at ? new Date(item.created_at).toLocaleDateString('es-ES') : 'sin fecha'}</small>
                 </div>
                 <div className="admin-user-badges">
-                  <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : item.role === 'admin' ? 'Administrador' : 'Cliente'}</span>
+                  <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : 'Cliente'}</span>
+                  {item.admin_enabled && <span className="role-badge role-admin">Administrador</span>}
                   <span className={`access-badge ${item.access_enabled ? 'active' : 'revoked'}`}>{item.access_enabled ? 'Acceso activo' : 'Acceso revocado'}</span>
                   {item.coach && <span className={`status-pill status-${item.coach.verification_status}`}>{verificationLabels[item.coach.verification_status] || item.coach.verification_status}</span>}
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
+                  {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
+                  {item.id !== userId && (item.admin_enabled || (item.access_enabled && item.account_confirmed)) && (
+                    <button onClick={() => setPermissionTarget(item)}>{item.admin_enabled ? 'Retirar permiso de administración' : 'Hacer administrador'}</button>
+                  )}
                   {item.coach && <button onClick={() => setCoachStatus(item.id, item.coach?.verification_status === 'verified' ? 'suspended' : 'verified', item.coach?.verification_status === 'verified' ? 'Validez retirada por administración' : 'Validez concedida por administración')}>{item.coach.verification_status === 'verified' ? 'Retirar validez' : 'Dar validez'}</button>}
-                  <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.id === user.id && item.access_enabled} title={item.id === user.id && item.access_enabled ? 'No puedes revocar tu propia cuenta' : undefined} onClick={() => setUserAccess(item)}>
+                  <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.admin_enabled && item.access_enabled} title={item.admin_enabled && item.access_enabled ? 'Retira el permiso de administración antes de revocar el acceso' : undefined} onClick={() => setUserAccess(item)}>
                     {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
                   </button>
                 </div>
@@ -4422,7 +4425,7 @@ function Admin() {
                   {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
                     <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
                       <div><p className="eyebrow">Aplicar medida manual</p><strong>Restringir temporalmente</strong></div>
-                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account">Suspender cuenta</option></select></label>
+                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
                       <label>Duración<select name="duration_hours" defaultValue="168"><option value="24">24 horas</option><option value="72">3 días</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option></select></label>
                       <label className="sanction-reason">Justificación<input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} /></label>
                       <Button type="submit">Aplicar medida</Button>
@@ -4597,7 +4600,6 @@ function Footer({ onHelp }: { onHelp: () => void }) {
       <span>© 2026 CoachConnect</span>
       <div className="footer-links">
         <Link to="/profesional">Entrenadores</Link>
-        <Link to="/admin">Administración</Link>
         <button onClick={() => toast.info('Legal y privacidad estarán disponibles antes del lanzamiento público.')}>Privacidad</button>
         <button type="button" aria-haspopup="dialog" onClick={onHelp}>{t('help.label')}</button>
       </div>

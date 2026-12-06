@@ -1,6 +1,7 @@
 from datetime import datetime, time
 from enum import StrEnum
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import UUID4, BaseModel, Field, StringConstraints, model_validator
 
@@ -376,11 +377,13 @@ class CustomVideoLinkRequest(BaseModel):
 class VideoReviewRequest(BaseModel):
     status: str
     note: str = Field(default="", max_length=1000)
+    submission_id: UUID | None = None
 
 
 class VerificationRequest(BaseModel):
     status: str
     note: str = Field(default="", max_length=1000)
+    submission_id: UUID | None = None
 
 
 class UserAccessRequest(BaseModel):

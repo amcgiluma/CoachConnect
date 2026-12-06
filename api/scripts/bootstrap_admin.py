@@ -37,15 +37,12 @@ async def main(email: str) -> None:
         if len(matches) != 1:
             raise SystemExit(f"Se esperaba un usuario exacto para {email}; encontrados: {len(matches)}")
 
-        profile_response = await client.patch(
-            f"{settings.supabase_url.rstrip('/')}/rest/v1/profiles",
-            headers={**headers, "Prefer": "return=representation"},
-            params={"id": f"eq.{matches[0]['id']}"},
-            json={"role": "admin"},
+        permission_response = await client.post(
+            f"{settings.supabase_url.rstrip('/')}/rest/v1/rpc/set_admin_permission",
+            headers=headers,
+            json={"actor_id": None, "target_id": matches[0]["id"], "enabled": True},
         )
-        profile_response.raise_for_status()
-        if len(profile_response.json()) != 1:
-            raise SystemExit("No se actualizó exactamente un perfil")
+        permission_response.raise_for_status()
         print(f"Administrador creado: {email}")
 
 

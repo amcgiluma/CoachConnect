@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { Account, ProPortal } from './App'
+import App, { Account, ProPortal } from './App'
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => cleanup())
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
 
 async function resolveRequest(path: string, value: unknown) {
   await waitFor(() => expect(pending.has(path)).toBe(true))
@@ -48,12 +48,14 @@ describe('profile loading transitions', () => {
     expect(screen.getByText('Preparando tu espacio')).toBeInTheDocument()
     expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
 
-    await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', email: 'correo@example.com', city: 'Madrid' })
+    await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', admin_enabled: true, email: 'correo@example.com', city: 'Madrid' })
     expect(screen.getByText('Preparando tu espacio')).toBeInTheDocument()
     await resolveRequest('/api/v1/bookings?perspective=consumer', [])
     await resolveRequest('/api/v1/packages', [])
 
     expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Administración' })).toHaveAttribute('href', '/admin')
+    expect(screen.getByRole('link', { name: 'Panel profesional' })).toHaveAttribute('href', '/profesional')
     expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
 
     await resolveRequest('/api/v1/feedback/pending?perspective=consumer', {
@@ -72,6 +74,15 @@ describe('profile loading transitions', () => {
     expect(await screen.findByRole('heading', { name: /termina de cerrar tus entrenamientos/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /confirmar resultado/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /valorar entrenador/i })).toBeInTheDocument()
+  })
+
+  it('uses the unknown-route redirect for a signed-in user without administration permission', async () => {
+    window.history.replaceState(null, '', '/admin')
+    render(<App />)
+    await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta', role: 'coach', admin_enabled: false })
+    await waitFor(() => expect(window.location.pathname).toBe('/'))
+    expect(screen.queryByRole('link', { name: 'Administración' })).not.toBeInTheDocument()
+    expect(apiMock.mock.calls.every(([path]) => !path.startsWith('/api/v1/admin/'))).toBe(true)
   })
 
   it('mounts the professional portal only after all overview data is ready', async () => {
