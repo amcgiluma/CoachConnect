@@ -17,7 +17,6 @@ import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
-import { HomeMatchStage } from './components/HomeMatchStage'
 import { getCategoryIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
@@ -645,10 +644,7 @@ function Home() {
   const { t } = useTranslation()
   const [step, setStep] = useState(0)
   const [category, setCategory] = useState<Category | null>(null)
-  const [previewId, setPreviewId] = useState(categories[0].id)
   const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [guideActive, setGuideActive] = useState(false)
-  const categorySelectorRef = useRef<HTMLElement>(null)
   const begin = (item: Category) => {
     setCategory(item)
     setAnswers({ category: item.id })
@@ -679,101 +675,13 @@ function Home() {
       }),
     ),
   }))
-  const previewIndex = Math.max(
-    0,
-    categories.findIndex((item) => item.id === previewId),
-  )
-  const previewCategory = displayCategories[previewIndex]
-  const verifiedCoaches = coaches.filter((item) => item.verified)
-  const focusCategorySelector = () => {
-    const selector = categorySelectorRef.current
-    if (!selector) return
-    setGuideActive(false)
-    selector.scrollIntoView({
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      block: 'center',
-    })
-    selector.querySelector<HTMLButtonElement>(`[data-category-id="${previewId}"]`)?.focus({ preventScroll: true })
-    window.requestAnimationFrame(() => {
-      setGuideActive(true)
-    })
-  }
   if (step === 0)
     return (
-      <section className="hero-screen" aria-labelledby="home-title">
-        <div className="hero-grid" />
-        <div className="hero-copy">
-          <p className="eyebrow">
-            <span className="live-dot" /> {t('home.eyebrow')}
-          </p>
-          <h1 id="home-title">
-            {t('home.titleBefore')}
-            <br />
-            <em>{t('home.titleAccent')}</em>
-            <br />
-            {t('home.titleAfter')}
-          </h1>
-          <p className="hero-deck">{t('home.description')}</p>
-          <div className="hero-cta-row">
-            <Button className="hero-selector-cta" size="lg" onClick={focusCategorySelector}>
-              {t('home.action')} <ArrowRight aria-hidden="true" />
-            </Button>
-            {verifiedCoaches.length > 0 && (
-              <div className="coach-proof">
-                <span className="coach-proof-avatars">
-                  {verifiedCoaches.slice(0, 4).map((coach) => (
-                    <CoachAvatar coach={coach} className="proof-avatar" key={coach.id} eager title={`${coach.name} · ${coach.specialty}`} />
-                  ))}
-                </span>
-                <span>
-                  <strong>
-                    <ShieldCheck aria-hidden="true" /> {t('home.verified')}
-                  </strong>
-                  <small>{t('home.proofRating')}</small>
-                  <small>{t('home.proofDetail')}</small>
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-        <HomeMatchStage
-          category={previewCategory}
-          categoryIndex={previewIndex}
-          categoryCount={displayCategories.length}
-          categoryIcon={getCategoryIcon(previewCategory.id)}
-          onGuide={focusCategorySelector}
-          labels={{
-            eyebrow: t('home.stage.eyebrow'),
-            status: t('home.stage.status'),
-            specialty: t('home.stage.specialty'),
-            criteria: t('home.stage.criteria'),
-            location: t('home.stage.location'),
-            rating: t('home.stage.rating'),
-            response: t('home.stage.response'),
-            ready: t('home.stage.ready'),
-            action: t('home.stage.action'),
-          }}
-        />
-        <div className="hero-number" aria-hidden="true">
-          01<span>/04</span>
-        </div>
-        <CategorySelector
-          ref={categorySelectorRef}
-          categories={displayCategories}
-          activeCategoryId={previewId}
-          guideActive={guideActive}
-          onActiveChange={setPreviewId}
-          onSelect={(item) => begin(categories.find((categoryItem) => categoryItem.id === item.id) || item)}
-          labels={{
-            question: t('home.question'),
-            help: t('home.questionHelp'),
-            previous: t('home.categoriesPrevious'),
-            next: t('home.categoriesNext'),
-            region: t('home.categoriesRegion'),
-            active: t('home.categoryActive'),
-          }}
-        />
-      </section>
+      <CategorySelector
+        categories={displayCategories}
+        initialCategoryId={category?.id}
+        onSelect={(item) => begin(categories.find((categoryItem) => categoryItem.id === item.id) || item)}
+      />
     )
   if (!category) return null
   const steps = getQuestionnaireSteps(category, answers)
