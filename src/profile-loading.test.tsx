@@ -109,7 +109,12 @@ describe('profile loading transitions', () => {
     expect(normal.getByText('Administrador')).toHaveClass('role-admin')
     expect(owner.queryByRole('button', { name: /retirar permiso|revocar acceso/i })).not.toBeInTheDocument()
     if (role === 'normal') expect(normal.queryByRole('button', { name: 'Hacer administrador máximo' })).not.toBeInTheDocument()
-    else expect(normal.getByRole('button', { name: 'Hacer administrador máximo' })).toBeInTheDocument()
+    else {
+      const promote = normal.getByRole('button', { name: 'Hacer administrador máximo' })
+      expect(promote).toHaveClass('role-maximum')
+      fireEvent.click(promote)
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hacer administrador máximo' })).toHaveClass('role-maximum')
+    }
     if (role === 'owner') expect(maximum.getByRole('button', { name: 'Quitar nivel máximo' })).toBeInTheDocument()
     else expect(maximum.queryByRole('button', { name: 'Quitar nivel máximo' })).not.toBeInTheDocument()
   })

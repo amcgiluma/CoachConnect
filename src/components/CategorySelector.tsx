@@ -103,7 +103,7 @@ export const CategorySelector = forwardRef<HTMLElement, CategorySelectorProps>(f
       >
         {categories.map((item) => {
           const CategoryIcon = getCategoryIcon(item.id)
-          const visual = getCategoryVisual(item.id)
+          const visual = getCategoryVisual(item.id, item.imageUrl, item.imageHidden)
           const isActive = activeCategoryId === item.id
           return (
             <button
@@ -116,10 +116,10 @@ export const CategorySelector = forwardRef<HTMLElement, CategorySelectorProps>(f
               onFocus={() => onActiveChange(item.id)}
               onClick={() => onSelect(item)}
             >
-              <picture className="category-photo" aria-hidden="true">
-                <source srcSet={visual.avif} type="image/avif" />
+              {visual && <picture className="category-photo" aria-hidden="true">
+                {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
                 <img
-                  src={visual.webp}
+                  src={visual.src}
                   alt=""
                   width="800"
                   height="600"
@@ -127,7 +127,7 @@ export const CategorySelector = forwardRef<HTMLElement, CategorySelectorProps>(f
                   decoding="async"
                   style={{ objectPosition: visual.objectPosition }}
                 />
-              </picture>
+              </picture>}
               <CategoryIcon className="category-icon" aria-hidden="true" />
               <span className="tile-kicker">{item.kicker}</span>
               <strong>{item.label}</strong>

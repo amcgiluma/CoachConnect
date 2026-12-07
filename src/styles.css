@@ -515,14 +515,23 @@ a { color: inherit; text-decoration: none; }
 .admin-user-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .role-badge, .access-badge, .admin-user-badges .status-pill { display: inline-flex; padding: 5px 8px; border-radius: 4px; background: var(--surface-muted); font: 600 12px/1.35 var(--mono); white-space: normal; }
 .role-badge.role-coach, .admin-user-badges .status-verified { background: var(--success-surface); }
-.role-badge.role-admin { background: var(--admin-normal-surface); color: var(--admin-normal-ink); }
-.role-badge.role-maximum { background: var(--admin-maximum-surface); color: var(--admin-maximum-ink); }
+.role-admin { --role-surface: var(--admin-normal-surface); --role-ink: var(--admin-normal-ink); }
+.role-maximum { --role-surface: var(--admin-maximum-surface); --role-ink: var(--admin-maximum-ink); }
+.role-badge:is(.role-admin, .role-maximum) { background: var(--role-surface); color: var(--role-ink); }
 .access-badge.active { color: var(--success-ink); }
 .access-badge.revoked, .admin-user-badges .status-suspended, .admin-user-badges .status-rejected { color: var(--danger-ink); background: var(--danger-surface); }
 .admin-user-badges .sanction-badge { font-size: 12px; }
 .admin-user-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .admin-user-actions button, .admin-user-actions a { display: inline-flex; align-items: center; min-height: 44px; border: 1px solid var(--control-border); background: var(--control-fill); color: var(--ink); padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
 .admin-user-actions a:hover, .admin-user-actions button:not(:disabled):hover { border-color: var(--ink); }
+.admin-user-actions button:is(.role-admin, .role-maximum), .confirm-actions > button:is(.role-admin, .role-maximum) {
+  background: var(--role-surface); color: var(--role-ink);
+  border: 1px solid color-mix(in srgb, var(--role-ink) 44%, var(--control-border));
+}
+.admin-user-actions button:is(.role-admin, .role-maximum):not(:disabled):hover,
+.confirm-actions > button:is(.role-admin, .role-maximum):not(:disabled):hover {
+  background: color-mix(in srgb, var(--role-ink) 9%, var(--role-surface)); border-color: var(--role-ink);
+}
 .admin-user-actions button:disabled { opacity: .4; cursor: not-allowed; }
 .admin-user-actions .danger-action { color: var(--danger-ink); border-color: var(--danger-line); }
 .admin-catalog { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr); gap: 28px; }
@@ -535,6 +544,18 @@ a { color: inherit; text-decoration: none; }
 .admin-category-actions .button { min-height: 36px; }
 .admin-category-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--control-border); background: var(--surface-muted); }
 .admin-category-confirm p { font-size: 13px; overflow-wrap: anywhere; }
+.admin-category-details strong svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: text-bottom; }
+.admin-category-media, .admin-category-icons { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.admin-category-media img { display: block; width: min(100%, 160px); height: auto; aspect-ratio: 16 / 9; object-fit: cover; margin-top: 10px; }
+.admin-category-icons summary { font-size: 14px; cursor: pointer; }
+.admin-category-icons summary span { color: var(--muted); margin-left: 8px; }
+.admin-category-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; max-height: 270px; overflow: auto; padding: 6px; margin-top: 10px; }
+.admin-catalog-form .admin-category-icon-label {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 7px; border: 1px solid var(--line); font-size: 12px; cursor: pointer;
+}
+.admin-category-icon-label:has(input:checked) { border-color: var(--focus); background: var(--surface-muted); }
+.admin-catalog-form .admin-category-icon-label input { width: 14px; min-height: 0; padding: 0; margin: 0; accent-color: var(--focus); }
+.admin-category-icon-label svg { width: 17px; height: 17px; }
 .admin-category-subheading { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .admin-category-created { display: flex; align-items: center; gap: 6px; color: var(--success-ink); overflow-wrap: anywhere; }
 .admin-category-created svg { width: 17px; flex: none; }

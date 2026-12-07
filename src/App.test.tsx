@@ -142,13 +142,15 @@ describe('CoachConnect', () => {
       ok: true,
       json: async () => [{
         id: 'martial', name: 'Artes marciales', name_en: 'Martial arts',
-        subcategories: ['Jiu-jitsu'], subcategories_en: ['Jiu-jitsu'],
+        subcategories: ['Jiu-jitsu'], subcategories_en: ['Jiu-jitsu'], subcategory_icons: ['bike'],
+        image_url: 'https://example.org/catalogue.jpg', image_hidden: false,
       }],
     } as Response)
     render(<App />)
     await waitFor(() => expect(screen.queryByRole('button', { name: /running & resistencia/i })).not.toBeInTheDocument())
+    expect(document.querySelector('.match-core-photo img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
     fireEvent.click(screen.getByRole('button', { name: /artes marciales/i }))
-    expect(screen.getByRole('button', { name: /jiu-jitsu/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /jiu-jitsu/i }).querySelector('.lucide-bike')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /muay thai/i })).not.toBeInTheDocument()
   })
 

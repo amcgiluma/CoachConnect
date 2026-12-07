@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUpRight, Check, Crosshair, SlidersHorizontal, type Luci
 import type { Category } from '../data'
 import { getCategoryVisual } from '../lib/media'
 
-type MatchStageCategory = Pick<Category, 'id' | 'label' | 'kicker' | 'examples' | 'accent'>
+type MatchStageCategory = Pick<Category, 'id' | 'label' | 'kicker' | 'examples' | 'accent' | 'imageUrl' | 'imageHidden'>
 
 type HomeMatchStageProps = {
   category: MatchStageCategory
@@ -32,7 +32,7 @@ export function HomeMatchStage({
   onGuide,
   labels,
 }: HomeMatchStageProps) {
-  const visual = getCategoryVisual(category.id)
+  const visual = getCategoryVisual(category.id, category.imageUrl, category.imageHidden)
   const style = {
     '--marker-rotation': `${categoryIndex * (360 / Math.max(1, categoryCount))}deg`,
   } as CSSProperties
@@ -50,17 +50,17 @@ export function HomeMatchStage({
         <div className="match-marker" aria-hidden="true"><span /></div>
 
         <div className="match-core">
-          <picture className="match-core-photo" key={category.id} aria-hidden="true">
-            <source srcSet={visual.avif} type="image/avif" />
+          {visual && <picture className="match-core-photo" key={category.id} aria-hidden="true">
+            {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
             <img
-              src={visual.webp}
+              src={visual.src}
               alt=""
               width="800"
               height="600"
               decoding="async"
               style={{ objectPosition: visual.objectPosition }}
             />
-          </picture>
+          </picture>}
           <div className="match-core-heading">
             <span className="match-core-label"><CategoryIcon aria-hidden="true" /> {labels.specialty}</span>
             <ArrowUpRight aria-hidden="true" />

@@ -630,7 +630,7 @@ function Header({ onAuth, onHelp, theme, onThemeChange }: {
   )
 }
 
-function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, kind = 'logout', onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; confirmClassName?: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) onCancel()
@@ -656,7 +656,7 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
           <button type="button" onClick={onCancel} disabled={busy}>
             Cancelar
           </button>
-          <Button onClick={onConfirm} disabled={busy} autoFocus>
+          <Button className={confirmClassName} onClick={onConfirm} disabled={busy} autoFocus>
             {busy && <LoaderCircle className="spin" />} {confirmLabel}
           </Button>
         </div>
@@ -665,7 +665,10 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
   )
 }
 
-type PublicCategory = { id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[] }
+type PublicCategory = {
+  id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[]
+  image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
+}
 
 function Home() {
   const navigate = useNavigate()
@@ -707,6 +710,7 @@ function Home() {
     return {
       id: row.id, label: row.name, kicker: existing?.kicker ?? '',
       accent: existing?.accent ?? categories[index % categories.length].accent, examples: row.subcategories,
+      imageUrl: row.image_url, imageHidden: row.image_hidden, subcategoryIcons: row.subcategory_icons,
     }
   }) ?? categories
   const isEnglish = i18n.resolvedLanguage?.startsWith('en') ?? false
@@ -847,14 +851,14 @@ function Home() {
 }
 
 function QuestionnaireContext({ category, answers, step, total, onChange }: { category: Category; answers: Record<string, string>; step: number; total: number; onChange: () => void }) {
-  const visual = getCategoryVisual(category.id)
+  const visual = getCategoryVisual(category.id, category.imageUrl, category.imageHidden)
   const CategoryIcon = getCategoryIcon(category.id)
   return (
     <aside className={`question-category-card accent-${category.accent}`} aria-label={`Especialidad elegida: ${category.label}`}>
-      <picture className="question-category-photo" aria-hidden="true">
-        <source srcSet={visual.avif} type="image/avif" />
-        <img src={visual.webp} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
-      </picture>
+      {visual && <picture className="question-category-photo" aria-hidden="true">
+        {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
+        <img src={visual.src} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
+      </picture>}
       <div className="question-category-content">
         <span className="question-category-kicker">
           <CategoryIcon aria-hidden="true" /> Especialidad elegida
@@ -4123,8 +4127,8 @@ function AdminRoute() {
 }
 
 const adminPermissionActions = {
-  grant: { button: 'Hacer administrador', title: '¿Conceder el permiso de administración?', body: 'podrá revisar archivos privados y moderar cuentas.', enabled: true },
-  maximum: { button: 'Hacer administrador máximo', title: '¿Conceder el nivel máximo?', body: 'podrá conceder el nivel máximo y gestionar otros administradores.', enabled: true, maximum: true },
+  grant: { roleClass: 'role-admin', button: 'Hacer administrador', title: '¿Conceder el permiso de administración?', body: 'podrá revisar archivos privados y moderar cuentas.', enabled: true },
+  maximum: { roleClass: 'role-maximum', button: 'Hacer administrador máximo', title: '¿Conceder el nivel máximo?', body: 'podrá conceder el nivel máximo y gestionar otros administradores.', enabled: true, maximum: true },
   downgrade: { button: 'Quitar nivel máximo', title: '¿Retirar el nivel máximo?', body: 'conservará el acceso como administrador normal.', enabled: true, maximum: false },
   revoke: { button: 'Retirar permiso de administración', title: '¿Retirar el permiso de administración?', body: 'perderá el acceso al panel de administración.', enabled: false },
 } as const
@@ -4333,6 +4337,8 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         title={adminPermissionActions[permissionChange.action].title}
         copy={`${permissionChange.target.display_name} ${adminPermissionActions[permissionChange.action].body}`}
         confirmLabel={adminPermissionActions[permissionChange.action].button}
+        confirmClassName={permissionChange.action === 'grant' || permissionChange.action === 'maximum'
+          ? adminPermissionActions[permissionChange.action].roleClass : undefined}
         busy={permissionBusy}
         onCancel={() => setPermissionChange(null)}
         onConfirm={() => void setUserPermission()}
@@ -4421,9 +4427,9 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                       {item.admin_enabled
                         ? <button onClick={() => setPermissionChange({ target: item, action: 'revoke' })}>Retirar permiso de administración</button>
                         : item.access_enabled && item.account_confirmed &&
-                          <button onClick={() => setPermissionChange({ target: item, action: 'grant' })}>Hacer administrador</button>}
+                          <button className={adminPermissionActions.grant.roleClass} onClick={() => setPermissionChange({ target: item, action: 'grant' })}>Hacer administrador</button>}
                       {profile.admin_maximum_available && item.access_enabled && item.account_confirmed &&
-                        <button onClick={() => setPermissionChange({ target: item, action: 'maximum' })}>Hacer administrador máximo</button>}
+                        <button className={adminPermissionActions.maximum.roleClass} onClick={() => setPermissionChange({ target: item, action: 'maximum' })}>Hacer administrador máximo</button>}
                     </>
                   )}
                   {item.coach && <button onClick={() => setCoachStatus(item.id, item.coach?.verification_status === 'verified' ? 'suspended' : 'verified', item.coach?.verification_status === 'verified' ? 'Validez retirada por administración' : 'Validez concedida por administración')}>{item.coach.verification_status === 'verified' ? 'Retirar validez' : 'Dar validez'}</button>}

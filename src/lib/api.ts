@@ -15,7 +15,7 @@ export class ApiError extends Error {
 
 export async function api<T>(path: string, { authenticated = true, ...init }: RequestInit & { authenticated?: boolean } = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set('Content-Type', 'application/json')
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (authenticated) {
     const { data } = await supabase.auth.getSession()
     if (data.session?.access_token) headers.set('Authorization', `Bearer ${data.session.access_token}`)

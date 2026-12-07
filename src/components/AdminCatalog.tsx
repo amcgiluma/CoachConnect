@@ -1,6 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
+import { getCategoryVisual } from '../lib/media'
+import { getTrainingIcon, trainingIconOptions } from './icons/trainingIcons'
 import { Button } from './ui/button'
 
 export type AdminCategory = {
@@ -11,6 +13,9 @@ export type AdminCategory = {
   parent_id: string | null
   sort_order: number
   active: boolean
+  image_url?: string | null
+  image_hidden?: boolean
+  icon_key?: string | null
 }
 
 function categoryIdentifier(name: string) {
@@ -22,8 +27,9 @@ function categoryIdentifier(name: string) {
 }
 
 function CategoryDetails({ item }: { item: AdminCategory }) {
+  const Icon = item.icon_key ? getTrainingIcon(item.name_es, undefined, item.icon_key) : null
   return <div className="admin-category-details">
-    <div><strong>{item.name_es}</strong>{item.name_en !== item.name_es && <span>{item.name_en}</span>}</div>
+    <div><strong>{Icon && <Icon aria-hidden="true" />} {item.name_es}</strong>{item.name_en !== item.name_es && <span>{item.name_en}</span>}</div>
     <dl>
       <div><dt>Identificador</dt><dd><code>{item.slug}</code></dd></div>
       <div><dt>Orden</dt><dd>{item.sort_order}</dd></div>
@@ -45,11 +51,29 @@ export function AdminCatalog({ categories, onSaved }: {
   const [nameEn, setNameEn] = useState('')
   const [customIdentifier, setCustomIdentifier] = useState<string | null>(null)
   const [sortOrder, setSortOrder] = useState('')
+  const [iconKey, setIconKey] = useState('')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [removeImage, setRemoveImage] = useState(false)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview(null)
+      return
+    }
+    const url = URL.createObjectURL(imageFile)
+    setImagePreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [imageFile])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [statusScope, setStatusScope] = useState<'editor' | 'catalog'>('editor')
   const [notice, setNotice] = useState('')
+  const mediaAvailable = categories.some((item) => item.image_hidden !== undefined)
+  const currentImage = editing ? getCategoryVisual(editing.slug, editing.image_url, editing.image_hidden) : null
+  const shownImage = imagePreview ?? (removeImage ? null : currentImage?.src)
+  const selectedIconName = trainingIconOptions.find((item) => item.id === iconKey)?.name ?? 'Automático'
   const roots = categories.filter((item) => item.parent_id === null)
   const parents = roots.filter((item) => item.active)
   const identifier = customIdentifier ?? categoryIdentifier(name)
@@ -78,6 +102,9 @@ export function AdminCatalog({ categories, onSaved }: {
     setNameEn(item?.name_en ?? '')
     setCustomIdentifier(item?.slug ?? null)
     setSortOrder(item ? String(item.sort_order) : '')
+    setIconKey(item?.icon_key ?? '')
+    setImageFile(null)
+    setRemoveImage(false)
     setError('')
   }
 
@@ -99,13 +126,31 @@ export function AdminCatalog({ categories, onSaved }: {
     }
     setBusy(true)
     try {
-      const row = await api<AdminCategory>(editing ? `/api/v1/admin/categories/${editing.id}` : '/api/v1/admin/categories', {
+      let row = await api<AdminCategory>(editing ? `/api/v1/admin/categories/${editing.id}` : '/api/v1/admin/categories', {
         method: editing ? 'PUT' : 'POST',
         body: JSON.stringify({
           slug: identifier, name_es: nameEs, name_en: english, parent_id: subcategory ? parentId : null,
           sort_order: sortOrder === '' ? proposedOrder : Number(sortOrder), active: editing?.active ?? true,
+          ...(mediaAvailable && subcategory ? { icon_key: iconKey || null } : {}),
         }),
       })
+      if (!subcategory && (imageFile || removeImage)) {
+        const imagePath = `/api/v1/admin/categories/${row.id}/image`
+        try {
+          row = await api<AdminCategory>(imagePath, imageFile
+            ? { method: 'PUT', headers: { 'Content-Type': imageFile.type || 'application/octet-stream' }, body: imageFile }
+            : { method: 'DELETE' })
+        } catch (cause) {
+          onSaved(row)
+          setEditing(row)
+          setCustomIdentifier(row.slug)
+          setSortOrder(String(row.sort_order))
+          setError(cause instanceof Error
+            ? `La categoría se guardó. No se pudo actualizar su imagen. ${cause.message}`
+            : 'La categoría se guardó. Vuelve a intentar el cambio de imagen.')
+          return
+        }
+      }
       onSaved(row)
       setNotice(editing ? `Se ha actualizado «${row.name_es}».` : `Se ha creado «${row.name_es}».`)
       setEditor(null, !editing)
@@ -212,6 +257,48 @@ export function AdminCatalog({ categories, onSaved }: {
               <small id="category-order-hint">Los números más bajos salen primero. Si lo dejas vacío, se usará {proposedOrder}.</small>
             </label>
           </div>
+          {mediaAvailable && !subcategory && <div className="admin-category-media">
+            <label>
+              <span>{shownImage ? 'Cambiar imagen principal' : 'Añadir imagen principal'}</span>
+              <input key={editing?.id ?? 'new-image'} type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="category-image-hint" onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.currentTarget.value = ''
+                if (!file) return
+                setStatusScope('editor')
+                setError('')
+                if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+                  setError('Elige una imagen JPG, PNG o WebP de hasta 3 MB.')
+                  return
+                }
+                setImageFile(file)
+                setRemoveImage(false)
+              }} />
+              <small id="category-image-hint">JPG, PNG o WebP de hasta 3 MB. Se verá en el selector de inicio y en el cuestionario.</small>
+            </label>
+            {shownImage && <img src={shownImage} alt="Vista previa de la imagen principal" width="160" height="90" />}
+            {(shownImage || removeImage) && <div className="admin-category-actions">
+              {removeImage
+                ? <Button type="button" size="sm" variant="outline" onClick={() => setRemoveImage(false)}>Conservar imagen</Button>
+                : <Button type="button" size="sm" variant="outline" onClick={() => {
+                  setImageFile(null)
+                  setRemoveImage(Boolean(currentImage))
+                }}>Quitar imagen</Button>}
+            </div>}
+          </div>}
+          {mediaAvailable && subcategory && <details className="admin-category-icons" key={editing?.id ?? 'new-icon'}>
+            <summary>Icono de la subcategoría <span>{selectedIconName}</span></summary>
+            <div className="admin-category-icon-grid" role="group" aria-label="Iconos disponibles">
+              <label className="admin-category-icon-label">
+                <input type="radio" name="category-icon" checked={!iconKey} onChange={() => setIconKey('')} />
+                Automático
+              </label>
+              {trainingIconOptions.map(({ id, name: iconName, icon: Icon }) => <label className="admin-category-icon-label" key={id}>
+                <input type="radio" name="category-icon" checked={iconKey === id} onChange={() => setIconKey(id)} />
+                <Icon aria-hidden="true" />
+                <span>{iconName}</span>
+              </label>)}
+            </div>
+          </details>}
         </fieldset>
         {statusScope === 'editor' && error && <p className="form-error" role="alert">{error}</p>}
         {statusScope === 'editor' && notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}

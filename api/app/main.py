@@ -12,9 +12,10 @@ import logging
 import re
 import unicodedata
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+import httpx
 import stripe
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -93,6 +94,9 @@ from .services import (
     refund_destination_payment,
     snapshot_service_location,
     storage_signed_url,
+    storage_public_url,
+    storage_remove,
+    storage_upload,
     stripe_account_status,
     stripe_receipt_url,
     validate_booking_schedule,
@@ -199,6 +203,15 @@ async def submit_product_feedback(payload: ProductFeedbackCreateRequest) -> dict
     return {"received": True}
 
 
+CATEGORY_IMAGE_BUCKET = "category-images"
+CATEGORY_IMAGE_LIMIT = 3 * 1024 * 1024
+
+
+def category_image_url(row: dict[str, Any]) -> str | None:
+    path = row.get("image_path")
+    return storage_public_url(CATEGORY_IMAGE_BUCKET, path) if path else None
+
+
 @app.get("/api/v1/categories", response_model=list[Category], tags=["catalog"])
 async def list_categories() -> list[Category]:
     if not db.ready:
@@ -213,6 +226,8 @@ async def list_categories() -> list[Category]:
             id=row["slug"], name=row["name_es"], name_en=row["name_en"],
             subcategories=[item["name_es"] for item in children.get(row["id"], [])],
             subcategories_en=[item["name_en"] for item in children.get(row["id"], [])],
+            subcategory_icons=[item.get("icon_key") for item in children.get(row["id"], [])],
+            image_url=category_image_url(row), image_hidden=row.get("image_hidden", False),
         )
         for row in rows if row["parent_id"] is None
     ]
@@ -2322,6 +2337,17 @@ async def admin_user_access(
     return {"id": target_user_id, "access_enabled": payload.enabled}
 
 
+def admin_category_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {**row, "image_url": category_image_url(row)}
+
+
+def category_write_values(payload: CategoryWriteRequest) -> dict[str, Any]:
+    values = payload.model_dump(mode="json")
+    if "icon_key" not in payload.model_fields_set:
+        values.pop("icon_key", None)
+    return values
+
+
 async def assert_main_category(parent_id: UUID) -> None:
     rows = await db.select(
         "categories", select="id", id=f"eq.{parent_id}", parent_id="is.null", active="eq.true",
@@ -2335,15 +2361,16 @@ async def admin_create_category(payload: CategoryWriteRequest, user: AuthUser = 
     await assert_admin(user.id)
     if payload.parent_id:
         await assert_main_category(payload.parent_id)
-    row = await db.insert("categories", payload.model_dump(mode="json"))
+    row = await db.insert("categories", category_write_values(payload))
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.created", "entity_type": "category", "entity_id": row["id"]})
-    return row
+    return admin_category_row(row)
 
 
 @app.get("/api/v1/admin/categories", tags=["admin"], include_in_schema=False)
 async def admin_categories(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
-    return await db.select("categories", order="sort_order.asc,name_es.asc")
+    rows = await db.select("categories", order="sort_order.asc,name_es.asc")
+    return [admin_category_row(row) for row in rows]
 
 
 @app.put("/api/v1/admin/categories/{category_id}", tags=["admin"], include_in_schema=False)
@@ -2356,21 +2383,23 @@ async def admin_update_category(
     if payload.parent_id:
         if str(payload.parent_id) == category_id:
             raise HTTPException(422, "Una categoría no puede depender de sí misma")
-        current = await db.select("categories", select="parent_id,active", id=f"eq.{category_id}")
+        current = await db.select("categories", select="*", id=f"eq.{category_id}")
         if not current:
             raise HTTPException(404, "Categoría no encontrada")
         changing_parent = current[0]["parent_id"] != str(payload.parent_id)
         if changing_parent or (payload.active and not current[0]["active"]):
             await assert_main_category(payload.parent_id)
         if changing_parent:
+            if current[0].get("image_path"):
+                raise HTTPException(422, "Quita la imagen antes de convertir la categoría principal en subcategoría")
             children = await db.select("categories", select="id", parent_id=f"eq.{category_id}", limit="1")
             if children:
                 raise HTTPException(422, "Una categoría con subcategorías no puede pasar a ser una subcategoría")
-    rows = await db.update("categories", payload.model_dump(mode="json"), id=f"eq.{category_id}")
+    rows = await db.update("categories", category_write_values(payload), id=f"eq.{category_id}")
     if not rows:
         raise HTTPException(404, "Categoría no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.updated", "entity_type": "category", "entity_id": category_id})
-    return rows[0]
+    return admin_category_row(rows[0])
 
 
 @app.delete("/api/v1/admin/categories/{category_id}", tags=["admin"], include_in_schema=False)
@@ -2380,7 +2409,7 @@ async def admin_archive_category(category_id: str, user: AuthUser = Depends(curr
     if not rows:
         raise HTTPException(404, "Categoría no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.archived", "entity_type": "category", "entity_id": category_id})
-    return rows[0]
+    return admin_category_row(rows[0])
 
 
 @app.patch("/api/v1/admin/categories/{category_id}/restore", tags=["admin"], include_in_schema=False)
@@ -2397,7 +2426,66 @@ async def admin_restore_category(category_id: UUID, user: AuthUser = Depends(cur
         raise HTTPException(404, "Categoría no encontrada")
     if not categories[0]["active"]:
         await db.insert("audit_logs", {"actor_id": user.id, "action": "category.restored", "entity_type": "category", "entity_id": str(category_id)})
-    return rows[0]
+    return admin_category_row(rows[0])
+
+
+async def remove_category_image_asset(path: str) -> None:
+    try:
+        await storage_remove(CATEGORY_IMAGE_BUCKET, path)
+    except (HTTPException, httpx.HTTPError):
+        logger.warning("No se pudo borrar un objeto del catálogo retirado de la base de datos")
+
+
+async def save_category_image(category_id: UUID, actor_id: str, path: str | None, background: BackgroundTasks) -> dict[str, Any]:
+    result = await db.rpc("set_category_image", {
+        "actor_id": actor_id, "category_id": str(category_id), "object_path": path,
+    })
+    previous = result.get("previous_path")
+    if previous and previous != path:
+        background.add_task(remove_category_image_asset, previous)
+    return admin_category_row(result["category"])
+
+
+@app.put("/api/v1/admin/categories/{category_id}/image", tags=["admin"], include_in_schema=False)
+async def admin_upload_category_image(
+    category_id: UUID, request: Request, background: BackgroundTasks, user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    rows = await db.select("categories", select="id,parent_id", id=f"eq.{category_id}")
+    if not rows:
+        raise HTTPException(404, "Categoría no encontrada")
+    if rows[0]["parent_id"] is not None:
+        raise HTTPException(422, "Solo las categorías principales pueden tener imagen")
+
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > CATEGORY_IMAGE_LIMIT:
+            raise HTTPException(413, "La imagen debe pesar 3 MB como máximo")
+        data.extend(chunk)
+    if data.startswith(b"\xff\xd8\xff"):
+        extension, content_type = "jpg", "image/jpeg"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension, content_type = "png", "image/png"
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        extension, content_type = "webp", "image/webp"
+    else:
+        raise HTTPException(415, "Elige una imagen JPG, PNG o WebP")
+    path = f"{category_id}/{uuid4().hex}.{extension}"
+    await storage_upload(CATEGORY_IMAGE_BUCKET, path, bytes(data), content_type)
+    try:
+        return await save_category_image(category_id, user.id, path, background)
+    except HTTPException as error:
+        if error.status_code < 500:
+            await remove_category_image_asset(path)
+        raise
+
+
+@app.delete("/api/v1/admin/categories/{category_id}/image", tags=["admin"], include_in_schema=False)
+async def admin_remove_category_image(
+    category_id: UUID, background: BackgroundTasks, user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await save_category_image(category_id, user.id, None, background)
 
 
 @app.get("/api/v1/admin/product-feedback", tags=["admin"], include_in_schema=False)

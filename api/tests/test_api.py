@@ -551,7 +551,7 @@ def test_admin_restores_a_category_without_overwriting_its_fields(monkeypatch) -
     monkeypatch.setattr(main_module, "db", CatalogDatabase())
     category_id = main_module.UUID("00000000-0000-4000-8000-000000000022")
     row = asyncio.run(main_module.admin_restore_category(category_id, AuthUser(id="admin-1")))
-    assert row == {"name_es": "Artes marciales", "active": True}
+    assert row == {"name_es": "Artes marciales", "active": True, "image_url": None}
 
 
 def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeypatch) -> None:

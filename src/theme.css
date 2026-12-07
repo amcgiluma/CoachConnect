@@ -62,10 +62,10 @@
   --info-ink: #315d7d;
   --info-line: #527a99;
   --violet-surface: #e6e1ff;
-  --admin-normal-surface: #e6e1ff;
-  --admin-normal-ink: #3e226b;
-  --admin-maximum-surface: #512780;
-  --admin-maximum-ink: #fff;
+  --admin-normal-surface: color-mix(in srgb, #9877c6 12%, var(--surface));
+  --admin-normal-ink: #593983;
+  --admin-maximum-surface: color-mix(in srgb, #613887 25%, var(--surface));
+  --admin-maximum-ink: #482867;
   --rating: #856100;
   --map-surface: #e8ebdf;
   --map-line: #d1d6cb;
@@ -118,6 +118,10 @@
   --info-ink: #a9d8f6;
   --info-line: #719ab8;
   --violet-surface: #373047;
+  --admin-normal-surface: color-mix(in srgb, #bba2dc 19%, var(--surface));
+  --admin-normal-ink: #e1cff9;
+  --admin-maximum-surface: color-mix(in srgb, #503075 46%, var(--surface));
+  --admin-maximum-ink: #eddefd;
   --rating: #f3cf75;
   --map-surface: #232c22;
   --map-line: #3d483a;

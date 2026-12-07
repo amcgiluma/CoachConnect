@@ -41,7 +41,7 @@ export function getQuestionnaireSteps(category: Category, answers: Record<string
     steps.unshift({
       title: disciplineTitles[category.id] || disciplineTitles.fitness,
       key: 'subcategory',
-      options: category.examples.map((label) => ({ label, icon: getTrainingIcon(label, category.id) })),
+      options: category.examples.map((label, index) => ({ label, icon: getTrainingIcon(label, category.id, category.subcategoryIcons?.[index]) })),
     })
   }
 

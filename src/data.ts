@@ -1,6 +1,9 @@
 export type Mode = 'online' | 'presencial' | 'hibrido'
 
-export type Category = { id: string; label: string; kicker: string; examples: string[]; accent: string }
+export type Category = {
+  id: string; label: string; kicker: string; examples: string[]; accent: string
+  imageUrl?: string | null; imageHidden?: boolean; subcategoryIcons?: (string | null)[]
+}
 export type CoachService = {
   id?: string; name: string; detail: string; price: number; duration?: number; packageSize?: number
   offerType?: 'single' | 'flex_pack' | 'recurring_plan'; bookingMode?: 'instant' | 'request'; recurringScheduleMode?: 'fixed' | 'flexible'

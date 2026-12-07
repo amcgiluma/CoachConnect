@@ -8,7 +8,7 @@ vi.mock('../lib/api', () => ({ api: vi.fn(), ApiError: class ApiError extends Er
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 it('groups subcategories and submits a new one with its parent and a generated identifier', async () => {
-  const parent: AdminCategory = { id: 'martial', parent_id: null, slug: 'martial', name_es: 'Artes marciales', name_en: 'Martial arts', sort_order: 10, active: true }
+  const parent: AdminCategory = { id: 'martial', parent_id: null, slug: 'martial', name_es: 'Artes marciales', name_en: 'Martial arts', sort_order: 10, active: true, image_hidden: false }
   const child = { ...parent, id: 'thai', parent_id: parent.id, slug: 'muay-thai', name_es: 'Muay Thai', name_en: 'Muay Thai', sort_order: 7 }
   const created = vi.fn()
   vi.mocked(api).mockResolvedValue({ ...child, id: 'new', name_es: 'Esgrima histórica' })
@@ -21,11 +21,13 @@ it('groups subcategories and submits a new one with its parent and a generated i
   fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: 'Esgrima histórica' } })
   fireEvent.change(screen.getByLabelText('Nombre en inglés'), { target: { value: 'Historical fencing' } })
   expect(screen.getByLabelText('Identificador interno')).toHaveValue('esgrima-historica')
+  fireEvent.click(screen.getByText('Icono de la subcategoría'))
+  fireEvent.click(screen.getByRole('radio', { name: 'Raqueta de tenis' }))
   fireEvent.click(screen.getByRole('button', { name: 'Crear subcategoría' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Esgrima histórica')
   expect(api).toHaveBeenCalledWith('/api/v1/admin/categories', {
     method: 'POST',
-    body: JSON.stringify({ slug: 'esgrima-historica', name_es: 'Esgrima histórica', name_en: 'Historical fencing', parent_id: parent.id, sort_order: 17, active: true }),
+    body: JSON.stringify({ slug: 'esgrima-historica', name_es: 'Esgrima histórica', name_en: 'Historical fencing', parent_id: parent.id, sort_order: 17, active: true, icon_key: 'tennis' }),
   })
   expect(created).toHaveBeenCalledOnce()
 })
