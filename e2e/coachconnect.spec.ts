@@ -199,6 +199,20 @@ test('la rueda funciona en la foto y deja desplazarse al llegar al extremo', asy
     ),
   ))
   expect(prevented).toBe(false)
+
+  // Al bajar a destacados y volver a subir con la rueda, la página vuelve arriba del todo sin quedarse a medias
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20)
+  await scene.hover({ position: { x: 640, y: 400 } })
+  const preventedWhileScrolled = await scene.evaluate((element) => !element.dispatchEvent(
+    Object.defineProperty(
+      new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }),
+      'timeStamp',
+      { value: performance.now() + 400 },
+    ),
+  ))
+  expect(preventedWhileScrolled).toBe(false)
+  await expect(last).toHaveAttribute('aria-checked', 'true')
 })
 
 test('avanza por inactividad y se detiene al volver al selector', async ({ page }, testInfo) => {

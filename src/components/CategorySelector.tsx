@@ -41,6 +41,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const backdrop = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
   const wheel = useRef({ time: -Infinity, direction: 0, distance: 0, moved: false })
+  const lastPageScroll = useRef(-Infinity)
   const downPulseTimer = useRef<number | null>(null)
   const touchSwipe = useRef({ active: false, startX: 0, startY: 0, lastX: 0, locked: false, horizontal: false })
   const active = categories[preview.index]
@@ -168,10 +169,21 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     const element = scene.current
     if (!element) return
     const media = window.matchMedia(wheelMedia)
+    function onScroll() {
+      if (window.scrollY > 2) lastPageScroll.current = performance.now()
+    }
     function onWheel(event: WheelEvent) {
       if (!media.matches || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+      if (window.scrollY > 2) {
+        lastPageScroll.current = performance.now()
+        return
+      }
       setPlaying(false)
       const direction = Math.sign(event.deltaY)
+      if (direction < 0 && performance.now() - lastPageScroll.current < 180) {
+        event.preventDefault()
+        return
+      }
       if (direction > 0) {
         setDownwardCue(true)
         if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
@@ -206,8 +218,12 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       }
     }
 
+    window.addEventListener('scroll', onScroll, { passive: true })
     element.addEventListener('wheel', onWheel, { passive: false })
-    return () => element.removeEventListener('wheel', onWheel)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      element.removeEventListener('wheel', onWheel)
+    }
   }, [categories.length, preview.index])
 
   function choose(index: number, direction = Math.sign(index - preview.index)) {
