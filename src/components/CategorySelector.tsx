@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type TouchEvent } from 'react'
 import { ArrowDown, ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Category } from '../data'
@@ -36,13 +36,17 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const [playing, setPlaying] = useState(!initialCategoryId && !reducedMotion)
   const [visible, setVisible] = useState(!document.hidden)
   const [inView, setInView] = useState(true)
+  const [downwardCue, setDownwardCue] = useState(false)
   const scene = useRef<HTMLDivElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
   const wheel = useRef({ time: -Infinity, direction: 0, distance: 0, moved: false })
+  const downPulseTimer = useRef<number | null>(null)
+  const touchSwipe = useRef({ active: false, startX: 0, startY: 0, lastX: 0, locked: false, horizontal: false })
   const active = categories[preview.index]
   const rotating = playing && !reducedMotion && visible && inView
   const showFeaturedPreview = import.meta.env.DEV
+  const isAtEnd = preview.index === categories.length - 1
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -64,6 +68,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       media.removeEventListener('change', updateMotion)
       document.removeEventListener('visibilitychange', updateVisibility)
       observer?.disconnect()
+      if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
     }
   }, [])
 
@@ -106,25 +111,42 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     let targetY = 0
     let currentX = 0
     let currentY = 0
+    let lastClientY: number | null = null
     let rafId = 0
 
     function onMove(event: PointerEvent) {
       if (event.pointerType === 'touch') return
       const rect = element!.getBoundingClientRect()
-      const nx = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2
-      const ny = ((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2
-      targetX = Math.max(-1, Math.min(1, nx)) * -12
-      targetY = Math.max(-1, Math.min(1, ny)) * -8
+      const relX = (event.clientX - rect.left) / Math.max(1, rect.width)
+      const relY = (event.clientY - rect.top) / Math.max(1, rect.height)
+      const nx = (relX - 0.5) * 2
+      const ny = (relY - 0.5) * 2
+      targetX = Math.max(-1, Math.min(1, nx)) * -15
+      targetY = Math.max(-1, Math.min(1, ny)) * -11
+
+      // Reactively update ambient light focus & downward feedback when moving cursor downward
+      layer!.style.setProperty('--light-x', `${Math.round(Math.max(10, Math.min(92, relX * 100)))}%`)
+      layer!.style.setProperty('--light-y', `${Math.round(Math.max(10, Math.min(90, relY * 100)))}%`)
+
+      const dy = lastClientY === null ? 0 : event.clientY - lastClientY
+      lastClientY = event.clientY
+      if (relY > 0.7 || dy > 16) {
+        setDownwardCue(true)
+        if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
+        downPulseTimer.current = window.setTimeout(() => setDownwardCue(false), 1100)
+      }
     }
 
     function onLeave() {
       targetX = 0
       targetY = 0
+      lastClientY = null
+      setDownwardCue(false)
     }
 
     function tick() {
-      currentX += (targetX - currentX) * 0.06
-      currentY += (targetY - currentY) * 0.06
+      currentX += (targetX - currentX) * 0.065
+      currentY += (targetY - currentY) * 0.065
       layer!.style.setProperty('--parallax-x', `${currentX.toFixed(2)}px`)
       layer!.style.setProperty('--parallax-y', `${currentY.toFixed(2)}px`)
       rafId = window.requestAnimationFrame(tick)
@@ -150,6 +172,11 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       if (!media.matches || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
       setPlaying(false)
       const direction = Math.sign(event.deltaY)
+      if (direction > 0) {
+        setDownwardCue(true)
+        if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
+        downPulseTimer.current = window.setTimeout(() => setDownwardCue(false), 1200)
+      }
       const gesture = wheel.current
       if (event.timeStamp - gesture.time > 140 || gesture.direction !== direction) {
         gesture.distance = 0
@@ -209,6 +236,59 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     options[next].focus({ preventScroll: true })
   }
 
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    if (event.touches.length !== 1) return
+    // Keep horizontal scrolling inside the category strip completely independent
+    if (rail.current?.contains(event.target as Node)) {
+      touchSwipe.current.active = false
+      return
+    }
+    const touch = event.touches[0]
+    touchSwipe.current = {
+      active: true,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lastX: touch.clientX,
+      locked: false,
+      horizontal: false,
+    }
+  }
+
+  function handleTouchMove(event: TouchEvent<HTMLDivElement>) {
+    const state = touchSwipe.current
+    if (!state.active || event.touches.length !== 1) return
+    const touch = event.touches[0]
+    const dx = touch.clientX - state.startX
+    const dy = touch.clientY - state.startY
+    state.lastX = touch.clientX
+
+    if (!state.locked && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+      state.locked = true
+      state.horizontal = Math.abs(dx) > Math.abs(dy) * 1.15
+    }
+
+    if (state.horizontal && backdrop.current && !reducedMotion) {
+      const clamped = Math.max(-34, Math.min(34, dx * 0.25))
+      backdrop.current.style.setProperty('--swipe-x', `${clamped.toFixed(1)}px`)
+    }
+  }
+
+  function handleTouchEnd() {
+    const state = touchSwipe.current
+    if (backdrop.current) backdrop.current.style.setProperty('--swipe-x', '0px')
+    if (!state.active) return
+    state.active = false
+    if (!state.horizontal) return
+
+    const dx = state.lastX - state.startX
+    if (Math.abs(dx) < 42) return
+    const direction = dx < 0 ? 1 : -1
+    const nextIndex = (preview.index + direction + categories.length) % categories.length
+    choose(nextIndex, direction)
+  }
+
+  const cueLit = downwardCue || isAtEnd
+
   return (
     <section
       className={`home-category-selector accent-${active.accent}`}
@@ -217,10 +297,15 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       onPointerDownCapture={() => setPlaying(false)}
     >
       <div
-        className="home-category-scene"
+        className={`home-category-scene${cueLit ? ' is-downward-active' : ''}`}
         ref={scene}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         style={{
           '--photo-offset': `${16 * preview.direction}px`,
+          '--step-dir': `${preview.direction || 1}`,
           '--rotation-duration': `${rotationDelay}ms`,
         } as CSSProperties}
       >
@@ -261,6 +346,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
 
         <ParticleField accent={active.accent} active={visible && inView} reducedMotion={reducedMotion} />
         <div className="home-curtain" aria-hidden="true" />
+        <div className="home-downward-horizon" aria-hidden="true" />
 
         <div className="home-category-layout">
           <div className="home-category-rail">
@@ -310,11 +396,17 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                 <ArrowRight aria-hidden="true" />
               </Button>
             </div>
+            <div className="home-mobile-dots" aria-hidden="true">
+              {categories.map((item, index) => (
+                <span key={item.id} className={index === preview.index ? 'is-active' : ''} />
+              ))}
+            </div>
           </div>
         </div>
 
         {showFeaturedPreview && (
-          <a className="home-featured-cue" href="#home-featured">
+          <a className={`home-featured-cue${cueLit ? ' is-lit' : ''}`} href="#home-featured">
+            <span className="home-featured-cue-line" aria-hidden="true" />
             <span>{t('home.featured')}</span>
             <ArrowDown aria-hidden="true" />
           </a>

@@ -135,6 +135,20 @@ test('la fila móvil permite elegir una disciplina fuera de la vista', async ({ 
   await expect(page.getByRole('heading', { level: 2, name: 'Bienestar aplicado' })).toBeVisible()
 })
 
+test('deslizar horizontalmente en el escenario móvil cambia de disciplina', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile-'), 'El gesto táctil se prueba en móvil')
+  const stage = page.locator('.home-category-stage')
+  await stage.evaluate((element) => {
+    const createTouch = (x: number, y: number) => new Touch({ identifier: 1, target: element, clientX: x, clientY: y })
+    element.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [createTouch(280, 420)] }))
+    element.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, touches: [createTouch(170, 424)] }))
+    element.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [] }))
+  })
+
+  await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeInViewport()
+  await expect(page.getByRole('heading', { level: 2, name: 'Artes marciales' })).toBeVisible()
+})
+
 test('mantiene la posición móvil al avanzar entre preguntas', async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith('mobile-'), 'El problema solo afecta al flujo móvil')
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 568 })

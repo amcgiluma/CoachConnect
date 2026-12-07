@@ -30,17 +30,6 @@ type AmbientMote = {
   excitement: number
 }
 
-type TrailSpark = {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  radius: number
-  life: number
-  maxLife: number
-  tintMix: number
-}
-
 type ParticleFieldProps = {
   accent: string
   active: boolean
@@ -78,7 +67,6 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
 
     const currentAccent: Rgb = [...targetAccentRef.current]
     const motes: AmbientMote[] = []
-    const sparks: TrailSpark[] = []
 
     const pointer = {
       x: 0,
@@ -87,26 +75,30 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
       smoothY: 0,
       vx: 0,
       vy: 0,
+      normX: 0,
+      normY: 0,
+      smoothNormX: 0,
+      smoothNormY: 0,
       inside: false,
       alpha: 0,
     }
 
     function createMote(randomY = true): AmbientMote {
-      const depth = 0.35 + Math.random() * 0.65
-      const baseVx = (Math.random() - 0.45) * 9 * depth
-      const baseVy = -(6 + Math.random() * 14) * depth
+      const depth = 0.25 + Math.random() * 0.75
+      const baseVx = (Math.random() - 0.48) * 7.5 * depth
+      const baseVy = -(4.5 + Math.random() * 11) * depth
       return {
         x: Math.random() * width,
-        y: randomY ? Math.random() * height : height + 12,
+        y: randomY ? Math.random() * height : height + 16,
         vx: baseVx,
         vy: baseVy,
         baseVx,
         baseVy,
-        radius: 0.8 + depth * 1.45,
+        radius: 0.65 + depth * 1.45,
         depth,
         phase: Math.random() * Math.PI * 2,
-        phaseSpeed: 0.7 + Math.random() * 1.1,
-        tintMix: Math.random() < 0.42 ? 0.85 : 0.2,
+        phaseSpeed: 0.55 + Math.random() * 0.95,
+        tintMix: Math.random() < 0.4 ? 0.8 : 0.16,
         excitement: 0,
       }
     }
@@ -121,39 +113,9 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
       canvas.height = Math.round(height * dpr)
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      const desiredCount = Math.min(54, Math.max(20, Math.round((width * height) / 30000)))
+      const desiredCount = Math.min(92, Math.max(32, Math.round((width * height) / 18500)))
       while (motes.length < desiredCount) motes.push(createMote(true))
       if (motes.length > desiredCount) motes.length = desiredCount
-    }
-
-    function spawnSparks(prevX: number, prevY: number, x: number, y: number) {
-      const dx = x - prevX
-      const dy = y - prevY
-      const speed = Math.hypot(dx, dy)
-      if (speed < 1.2) return
-      const count = Math.min(4, Math.max(1, Math.floor(speed / 10)))
-      const nx = -dy / speed
-      const ny = dx / speed
-      for (let i = 0; i < count; i += 1) {
-        if (sparks.length >= 90) sparks.shift()
-        const t = Math.random()
-        const lateral = (Math.random() - 0.5) * Math.min(22, 8 + speed * 0.22)
-        const sx = prevX + dx * t + nx * lateral
-        const sy = prevY + dy * t + ny * lateral
-        const spread = (Math.random() - 0.5) * 1.45
-        const angle = Math.atan2(dy, dx) + spread
-        const inherit = 10 + Math.min(speed * 1.9, 54) * (0.25 + Math.random() * 0.65)
-        sparks.push({
-          x: sx,
-          y: sy,
-          vx: Math.cos(angle) * inherit * 0.36 + nx * (Math.random() - 0.5) * 16,
-          vy: Math.sin(angle) * inherit * 0.36 + ny * (Math.random() - 0.5) * 16 - (6 + Math.random() * 14),
-          radius: 0.6 + Math.random() * 1.45,
-          life: 0,
-          maxLife: 0.55 + Math.random() * 0.65,
-          tintMix: Math.random() < 0.62 ? 0.9 : 0.22,
-        })
-      }
     }
 
     function onPointerMove(event: PointerEvent) {
@@ -164,8 +126,12 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
       const inside = nextX >= 0 && nextX <= rect.width && nextY >= 0 && nextY <= rect.height
       if (!inside) {
         pointer.inside = false
+        pointer.normX = 0
+        pointer.normY = 0
         return
       }
+      pointer.normX = (nextX / Math.max(1, rect.width) - 0.5) * 2
+      pointer.normY = (nextY / Math.max(1, rect.height) - 0.5) * 2
       if (!pointer.inside) {
         pointer.x = nextX
         pointer.y = nextY
@@ -174,34 +140,33 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
         pointer.inside = true
         return
       }
-      const prevX = pointer.x
-      const prevY = pointer.y
-      pointer.vx = nextX - prevX
-      pointer.vy = nextY - prevY
+      pointer.vx = Math.max(-45, Math.min(45, nextX - pointer.x))
+      pointer.vy = Math.max(-45, Math.min(45, nextY - pointer.y))
       pointer.x = nextX
       pointer.y = nextY
-      spawnSparks(prevX, prevY, nextX, nextY)
     }
 
     function onPointerLeave() {
       pointer.inside = false
+      pointer.normX = 0
+      pointer.normY = 0
     }
 
-    function drawGlowParticle(x: number, y: number, radius: number, rgb: string, alpha: number) {
-      if (alpha <= 0.005) return
-      const haloRadius = radius * 4.4
+    function drawMote(x: number, y: number, radius: number, rgb: string, alpha: number) {
+      if (alpha <= 0.004) return
+      const haloRadius = radius * 4.2
       const grad = ctx!.createRadialGradient(x, y, 0, x, y, haloRadius)
-      grad.addColorStop(0, `rgba(${rgb}, ${Math.min(1, alpha * 0.95)})`)
-      grad.addColorStop(0.28, `rgba(${rgb}, ${alpha * 0.36})`)
+      grad.addColorStop(0, `rgba(${rgb}, ${Math.min(1, alpha * 0.9)})`)
+      grad.addColorStop(0.32, `rgba(${rgb}, ${alpha * 0.3})`)
       grad.addColorStop(1, `rgba(${rgb}, 0)`)
       ctx!.fillStyle = grad
       ctx!.beginPath()
       ctx!.arc(x, y, haloRadius, 0, Math.PI * 2)
       ctx!.fill()
 
-      ctx!.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 0.85)})`
+      ctx!.fillStyle = `rgba(255, 255, 255, ${Math.min(1, alpha * 0.72)})`
       ctx!.beginPath()
-      ctx!.arc(x, y, radius * 0.55, 0, Math.PI * 2)
+      ctx!.arc(x, y, radius * 0.48, 0, Math.PI * 2)
       ctx!.fill()
     }
 
@@ -210,24 +175,27 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
       lastTime = now
 
       const target = targetAccentRef.current
-      const lerp = 1 - Math.exp(-dt * 4.2)
-      currentAccent[0] += (target[0] - currentAccent[0]) * lerp
-      currentAccent[1] += (target[1] - currentAccent[1]) * lerp
-      currentAccent[2] += (target[2] - currentAccent[2]) * lerp
+      const colorLerp = 1 - Math.exp(-dt * 4)
+      currentAccent[0] += (target[0] - currentAccent[0]) * colorLerp
+      currentAccent[1] += (target[1] - currentAccent[1]) * colorLerp
+      currentAccent[2] += (target[2] - currentAccent[2]) * colorLerp
 
-      const pointerLerp = 1 - Math.exp(-dt * 11)
+      const pointerLerp = 1 - Math.exp(-dt * 9)
       pointer.smoothX += (pointer.x - pointer.smoothX) * pointerLerp
       pointer.smoothY += (pointer.y - pointer.smoothY) * pointerLerp
-      pointer.alpha += ((pointer.inside ? 1 : 0) - pointer.alpha) * (1 - Math.exp(-dt * 6))
-      pointer.vx *= 0.86
-      pointer.vy *= 0.86
+      pointer.smoothNormX += (pointer.normX - pointer.smoothNormX) * (1 - Math.exp(-dt * 4.5))
+      pointer.smoothNormY += (pointer.normY - pointer.smoothNormY) * (1 - Math.exp(-dt * 4.5))
+      pointer.alpha += ((pointer.inside ? 1 : 0) - pointer.alpha) * (1 - Math.exp(-dt * 5))
+      pointer.vx *= Math.pow(0.04, dt)
+      pointer.vy *= Math.pow(0.04, dt)
 
       ctx!.clearRect(0, 0, width, height)
       ctx!.globalCompositeOperation = 'lighter'
 
+      // Soft ambient volumetric atmosphere pool reacting subtly to cursor location
       if (pointer.alpha > 0.01) {
-        const auraRadius = Math.min(240, Math.max(150, width * 0.14))
-        const auraRgb = mixRgb(WHITE_RGB, currentAccent, 0.85)
+        const auraRadius = Math.min(340, Math.max(200, width * 0.2))
+        const auraRgb = mixRgb(WHITE_RGB, currentAccent, 0.78)
         const aura = ctx!.createRadialGradient(
           pointer.smoothX,
           pointer.smoothY,
@@ -236,8 +204,8 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
           pointer.smoothY,
           auraRadius,
         )
-        aura.addColorStop(0, `rgba(${auraRgb}, ${0.065 * pointer.alpha})`)
-        aura.addColorStop(0.5, `rgba(${auraRgb}, ${0.02 * pointer.alpha})`)
+        aura.addColorStop(0, `rgba(${auraRgb}, ${0.05 * pointer.alpha})`)
+        aura.addColorStop(0.45, `rgba(${auraRgb}, ${0.018 * pointer.alpha})`)
         aura.addColorStop(1, `rgba(${auraRgb}, 0)`)
         ctx!.fillStyle = aura
         ctx!.beginPath()
@@ -245,13 +213,15 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
         ctx!.fill()
       }
 
-      const influenceRadius = 175
+      const influenceRadius = Math.min(260, Math.max(170, width * 0.16))
       const influenceSq = influenceRadius * influenceRadius
+      const pointerSpeed = Math.hypot(pointer.vx, pointer.vy)
 
       for (let i = 0; i < motes.length; i += 1) {
         const mote = motes[i]
         mote.phase += mote.phaseSpeed * dt
 
+        // Fluid air-current wake: ambient particles part, swirl, and illuminate around cursor motion
         if (pointer.alpha > 0.02) {
           const dx = mote.x - pointer.smoothX
           const dy = mote.y - pointer.smoothY
@@ -259,58 +229,43 @@ export function ParticleField({ accent, active, reducedMotion }: ParticleFieldPr
           if (distSq < influenceSq && distSq > 1) {
             const dist = Math.sqrt(distSq)
             const falloff = 1 - dist / influenceRadius
+            const smoothFalloff = falloff * falloff
             const nx = dx / dist
             const ny = dy / dist
-            const push = falloff * falloff * 145 * mote.depth * dt
-            mote.vx += (nx * push) + (-ny * push * 0.35) + pointer.vx * falloff * 0.55
-            mote.vy += (ny * push) + (nx * push * 0.35) + pointer.vy * falloff * 0.55
-            mote.excitement = Math.min(1, mote.excitement + falloff * 4.5 * dt)
+            const radialPush = smoothFalloff * (95 + pointerSpeed * 5.5) * mote.depth * dt
+            const swirl = smoothFalloff * 38 * mote.depth * dt
+            mote.vx += nx * radialPush - ny * swirl + pointer.vx * smoothFalloff * 1.45 * mote.depth
+            mote.vy += ny * radialPush + nx * swirl + pointer.vy * smoothFalloff * 1.45 * mote.depth
+            mote.excitement = Math.min(1, mote.excitement + smoothFalloff * (2.6 + pointerSpeed * 0.08) * dt)
           }
         }
 
-        mote.excitement = Math.max(0, mote.excitement - 1.4 * dt)
-        const relax = 1 - Math.exp(-dt * 2.2)
-        mote.vx += (mote.baseVx + Math.sin(mote.phase) * 7 * mote.depth - mote.vx) * relax
-        mote.vy += (mote.baseVy - mote.vy) * relax
+        mote.excitement = Math.max(0, mote.excitement - 1.15 * dt)
+        const relax = 1 - Math.exp(-dt * 1.85)
+        mote.vx += (mote.baseVx + Math.sin(mote.phase) * 6.5 * mote.depth - mote.vx) * relax
+        mote.vy += (mote.baseVy + Math.cos(mote.phase * 0.7) * 3.5 * mote.depth - mote.vy) * relax
 
         mote.x += mote.vx * dt
         mote.y += mote.vy * dt
 
-        if (mote.y < -18) {
-          mote.y = height + 14
+        if (mote.y < -22) {
+          mote.y = height + 18
           mote.x = Math.random() * width
-        } else if (mote.y > height + 24) {
-          mote.y = -14
+        } else if (mote.y > height + 26) {
+          mote.y = -16
         }
-        if (mote.x < -18) mote.x = width + 14
-        else if (mote.x > width + 18) mote.x = -14
+        if (mote.x < -22) mote.x = width + 18
+        else if (mote.x > width + 22) mote.x = -16
 
-        const pulse = 0.58 + 0.42 * Math.sin(mote.phase * 1.4)
-        const baseAlpha = (0.14 + mote.depth * 0.24) * pulse + mote.excitement * 0.42
-        const rgb = mixRgb(WHITE_RGB, currentAccent, Math.min(1, mote.tintMix + mote.excitement * 0.5))
-        drawGlowParticle(mote.x, mote.y, mote.radius * (1 + mote.excitement * 0.35), rgb, baseAlpha)
-      }
+        const parallaxX = pointer.smoothNormX * -16 * mote.depth
+        const parallaxY = pointer.smoothNormY * -11 * mote.depth
+        const renderX = mote.x + parallaxX
+        const renderY = mote.y + parallaxY
 
-      const damping = Math.pow(0.08, dt)
-      for (let i = sparks.length - 1; i >= 0; i -= 1) {
-        const spark = sparks[i]
-        spark.life += dt
-        if (spark.life >= spark.maxLife) {
-          sparks.splice(i, 1)
-          continue
-        }
-        spark.vx *= damping
-        spark.vy = spark.vy * damping - 12 * dt
-        spark.x += spark.vx * dt
-        spark.y += spark.vy * dt
-
-        const progress = spark.life / spark.maxLife
-        const fadeIn = Math.min(1, progress * 7)
-        const fadeOut = Math.pow(1 - progress, 1.8)
-        const alpha = fadeIn * fadeOut * 0.82
-        const radius = spark.radius * (1 - progress * 0.35)
-        const rgb = mixRgb(WHITE_RGB, currentAccent, spark.tintMix)
-        drawGlowParticle(spark.x, spark.y, radius, rgb, alpha)
+        const pulse = 0.56 + 0.44 * Math.sin(mote.phase * 1.3)
+        const baseAlpha = (0.11 + mote.depth * 0.22) * pulse + mote.excitement * 0.44
+        const rgb = mixRgb(WHITE_RGB, currentAccent, Math.min(1, mote.tintMix + mote.excitement * 0.55))
+        drawMote(renderX, renderY, mote.radius * (1 + mote.excitement * 0.32), rgb, baseAlpha)
       }
 
       ctx!.globalCompositeOperation = 'source-over'
