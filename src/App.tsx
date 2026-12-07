@@ -11,7 +11,9 @@ import {
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
+import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
@@ -443,20 +445,22 @@ const calendarDaysFor = (view: CalendarView, anchor: Date) => {
 }
 
 function App() {
+  const [theme, setTheme] = useTheme()
   return (
     <AuthProvider>
       <BrowserRouter>
-        <CoachConnect />
+        <MfaSessionGate>
+          <CoachConnect theme={theme} onThemeChange={setTheme} />
+        </MfaSessionGate>
       </BrowserRouter>
     </AuthProvider>
   )
 }
 
-function CoachConnect() {
+function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThemeChange: (next: ThemePreference) => void }) {
   const location = useLocation()
   const navigate = useNavigate()
   const [authDialog, setAuthDialog] = useState<'sign-in' | 'suspended' | null>(null)
-  const [theme, setTheme] = useTheme()
   const [helpOpen, setHelpOpen] = useState(false)
   useEffect(() => {
     const query = new URLSearchParams(location.search)
@@ -478,7 +482,7 @@ function CoachConnect() {
         onAuth={() => setAuthDialog('sign-in')}
         onHelp={() => setHelpOpen(true)}
         theme={theme}
-        onThemeChange={setTheme}
+        onThemeChange={onThemeChange}
       />
       <FeedbackReminderBanner />
       <main>
@@ -2298,6 +2302,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       </div>
       <AccountNavigation active="profile" />
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
+      {profile && <MfaSettings />}
       {reward && <section className={`client-reward-card tier-${reward.tier}`} id="cliente-rewards">
         <div className="client-reward-badge"><BadgeCheck /><span>{rewardLabels[reward.tier]}</span></div>
         <div>
@@ -4153,6 +4158,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
   const [params, setParams] = useSearchParams()
   const [permissionChange, setPermissionChange] = useState<{ target: AdminUser; action: AdminPermissionAction } | null>(null)
   const [permissionBusy, setPermissionBusy] = useState(false)
+  const [mfaTargetUser, setMfaTargetUser] = useState<AdminMfaTargetUser | null>(null)
   const coachId = params.get('coach')
   const tab = coachId ? 'validation' : params.get('tab') || 'validation'
   const requestedPage = Number(params.get('page'))
@@ -4419,6 +4425,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
+                  <button type="button" onClick={() => setMfaTargetUser(item)}>Gestionar MFA</button>
                   {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
                   {canManageAdmins && !item.admin_owner && item.id !== userId && (
                     item.admin_maximum ? (profile.admin_owner && item.access_enabled &&
@@ -4443,6 +4450,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
             ))}
             {!filteredUsers.length && <Empty title="Ningún usuario coincide." copy="Prueba a cambiar los filtros o el texto de búsqueda." />}
           </div>
+          {mfaTargetUser && <AdminUserMfaPanel user={mfaTargetUser} onClose={() => setMfaTargetUser(null)} />}
         </>
       )}
       {tab === 'moderation' && (

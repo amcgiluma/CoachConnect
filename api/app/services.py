@@ -7,6 +7,7 @@ from html import escape
 import hashlib
 import hmac
 import logging
+import secrets
 import time
 from typing import Any
 from urllib.parse import urlencode
@@ -356,6 +357,91 @@ async def auth_admin_set_user_ban_duration(user_id: str, duration_hours: int | N
         detail = response.json().get("message", "No se pudo actualizar el acceso") if response.content else "No se pudo actualizar el acceso"
         raise HTTPException(response.status_code, detail)
     return response.json()
+
+
+RECOVERY_CODE_COUNT = 8
+MAX_TOTP_FACTORS = 2
+_RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def normalize_recovery_code(raw: str) -> str:
+    return "".join(ch for ch in raw.upper() if ch.isalnum())
+
+
+def hash_recovery_code(normalized: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", normalized.encode("utf-8"), salt, 120_000)
+    return f"pbkdf2_sha256${salt.hex()}${digest.hex()}"
+
+
+def verify_recovery_code_hash(raw: str, stored_hash: str) -> bool:
+    normalized = normalize_recovery_code(raw)
+    if len(normalized) < 6:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        salt = bytes.fromhex(parts[1])
+        expected = bytes.fromhex(parts[2])
+    except ValueError:
+        return False
+    candidate = hashlib.pbkdf2_hmac("sha256", normalized.encode("utf-8"), salt, 120_000)
+    return hmac.compare_digest(candidate, expected)
+
+
+def generate_recovery_codes(count: int = RECOVERY_CODE_COUNT) -> tuple[list[str], list[str]]:
+    display_codes: list[str] = []
+    hashes: list[str] = []
+    seen: set[str] = set()
+    while len(display_codes) < count:
+        raw = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
+        if raw in seen:
+            continue
+        seen.add(raw)
+        display_codes.append(f"{raw[:4]}-{raw[4:]}")
+        hashes.append(hash_recovery_code(raw))
+    return display_codes, hashes
+
+
+async def auth_admin_list_user_factors(user_id: str) -> list[dict[str, Any]]:
+    """List all MFA factors for a user via Supabase Auth Admin API."""
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.get(
+            f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/users/{user_id}/factors",
+            headers=_auth_admin_headers(),
+        )
+    if response.status_code == 404:
+        return []
+    if response.status_code >= 400:
+        detail = "No se pudieron consultar los autenticadores de la cuenta"
+        if response.content:
+            try:
+                detail = response.json().get("msg") or response.json().get("message") or detail
+            except ValueError:
+                pass
+        raise HTTPException(response.status_code, detail)
+    payload = response.json()
+    return payload if isinstance(payload, list) else []
+
+
+async def auth_admin_delete_user_factor(user_id: str, factor_id: str) -> None:
+    """Remove an MFA factor for a user via Supabase Auth Admin API."""
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.delete(
+            f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/users/{user_id}/factors/{factor_id}",
+            headers=_auth_admin_headers(),
+        )
+    if response.status_code == 404:
+        raise HTTPException(404, "No se encontró ese autenticador en la cuenta")
+    if response.status_code >= 400:
+        detail = "No se pudo quitar el autenticador de la cuenta"
+        if response.content:
+            try:
+                detail = response.json().get("msg") or response.json().get("message") or detail
+            except ValueError:
+                pass
+        raise HTTPException(response.status_code, detail)
 
 
 def storage_public_url(bucket: str, path: str) -> str:

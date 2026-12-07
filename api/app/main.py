@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 
 from .config import settings
-from .dependencies import close_auth_client, current_user
+from .dependencies import close_auth_client, current_user, current_user_pending_mfa
 from .schemas import (
     AuthUser,
     AdminOutcomeResolutionRequest,
@@ -62,6 +62,7 @@ from .schemas import (
     ProductFeedbackStatus,
     ProductFeedbackUpdateRequest,
     ProfileUpdateRequest,
+    RecoveryCodeVerifyRequest,
     ReportCreateRequest,
     RespondsNowRequest,
     ReviewReplyRequest,
@@ -76,6 +77,9 @@ from .schemas import (
 from .communications import process_communication_queue, publish_event, schedule_due_communications
 from .seed import CATEGORIES, COACHES
 from .services import (
+    MAX_TOTP_FACTORS,
+    auth_admin_delete_user_factor,
+    auth_admin_list_user_factors,
     auth_admin_list_users,
     auth_admin_set_user_ban_duration,
     auth_admin_set_user_access,
@@ -88,6 +92,7 @@ from .services import (
     create_package_checkout,
     db,
     exchange_oauth_code,
+    generate_recovery_codes,
     notify_user,
     oauth_url,
     provision_meeting,
@@ -100,6 +105,7 @@ from .services import (
     stripe_account_status,
     stripe_receipt_url,
     validate_booking_schedule,
+    verify_recovery_code_hash,
 )
 
 
@@ -526,6 +532,97 @@ async def me(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
         **profile, "email": user.email, **admin_flags(permission),
         "admin_maximum_available": bool(permission and "is_maximum" in permission),
     }
+
+
+def _summarize_recovery_codes(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    remaining = sum(1 for row in rows if not row.get("used_at"))
+    used = len(rows) - remaining
+    created_at = max((row.get("created_at") for row in rows if row.get("created_at")), default=None)
+    return {
+        "total": len(rows),
+        "remaining": remaining,
+        "used": used,
+        "created_at": created_at,
+    }
+
+
+@app.get("/api/v1/me/mfa/recovery-codes", tags=["account"])
+async def my_mfa_recovery_codes(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    rows = await db.select(
+        "mfa_recovery_codes",
+        select="id,created_at,used_at",
+        user_id=f"eq.{user.id}",
+        order="created_at.desc",
+    )
+    return _summarize_recovery_codes(rows)
+
+
+@app.post("/api/v1/me/mfa/recovery-codes/regenerate", tags=["account"])
+async def regenerate_my_mfa_recovery_codes(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    factors = await auth_admin_list_user_factors(user.id)
+    verified_totp = [
+        item for item in factors
+        if item.get("factor_type") == "totp" and item.get("status") == "verified"
+    ]
+    if not verified_totp:
+        raise HTTPException(409, "Activa al menos una app autenticadora antes de generar códigos de seguridad")
+
+    await db.delete("mfa_recovery_codes", user_id=f"eq.{user.id}")
+    display_codes, hashes = generate_recovery_codes()
+    created_at = datetime.now(timezone.utc).isoformat()
+    await db.insert_many(
+        "mfa_recovery_codes",
+        [{"user_id": user.id, "code_hash": code_hash, "created_at": created_at} for code_hash in hashes],
+    )
+    return {
+        "codes": display_codes,
+        "total": len(display_codes),
+        "remaining": len(display_codes),
+        "used": 0,
+        "created_at": created_at,
+    }
+
+
+@app.post("/api/v1/me/mfa/recovery-codes/verify", tags=["account"])
+async def verify_my_mfa_recovery_code(
+    payload: RecoveryCodeVerifyRequest,
+    auth_session: tuple[AuthUser, str | None] = Depends(current_user_pending_mfa),
+) -> dict[str, Any]:
+    user, session_id = auth_session
+    if not session_id:
+        raise HTTPException(400, "No se pudo identificar la sesión actual")
+    try:
+        UUID(session_id)
+    except ValueError as exc:
+        raise HTTPException(400, "No se pudo identificar la sesión actual") from exc
+
+    rows = await db.select(
+        "mfa_recovery_codes",
+        select="id,code_hash,used_at",
+        user_id=f"eq.{user.id}",
+        used_at="is.null",
+    )
+    matched = next((row for row in rows if verify_recovery_code_hash(payload.code, row["code_hash"])), None)
+    if not matched:
+        raise HTTPException(400, "El código de seguridad no es válido o ya se ha utilizado")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    claimed = await db.request(
+        "PATCH",
+        "mfa_recovery_codes",
+        params={"id": f"eq.{matched['id']}", "used_at": "is.null"},
+        json={"used_at": now_iso},
+    )
+    if not claimed:
+        raise HTTPException(400, "El código de seguridad no es válido o ya se ha utilizado")
+
+    await db.upsert(
+        "mfa_recovery_sessions",
+        {"session_id": session_id, "user_id": user.id, "recovery_code_id": matched["id"], "verified_at": now_iso},
+        on_conflict="session_id",
+    )
+    remaining = max(0, len(rows) - 1)
+    return {"verified": True, "remaining": remaining}
 
 
 @app.patch("/api/v1/me", tags=["account"])
@@ -2335,6 +2432,119 @@ async def admin_user_access(
         "entity_id": target_user_id,
     })
     return {"id": target_user_id, "access_enabled": payload.enabled}
+
+
+def _can_manage_target_mfa(
+    actor_id: str,
+    actor_perm: dict[str, Any] | None,
+    target_user_id: str,
+    target_perm: dict[str, Any] | None,
+) -> tuple[bool, str | None]:
+    if not actor_perm:
+        return False, "Acceso reservado al equipo de CoachConnect"
+    if not target_perm or actor_id == target_user_id:
+        return True, None
+    if target_perm.get("is_owner") and not actor_perm.get("is_owner"):
+        return False, "Solo la cuenta propietaria puede gestionar el MFA de esta cuenta"
+    if target_perm.get("is_maximum") and not actor_perm.get("is_owner"):
+        return False, "Solo la cuenta propietaria puede gestionar el MFA de un administrador máximo"
+    if not (actor_perm.get("is_owner") or actor_perm.get("is_maximum")):
+        return False, "Solo la cuenta propietaria o un administrador máximo puede gestionar el MFA de otros administradores"
+    return True, None
+
+
+async def _build_admin_user_mfa_summary(actor_id: str, target_user_id: str) -> dict[str, Any]:
+    actor_perm, target_perm, profiles, factors, recovery_rows = await asyncio.gather(
+        admin_permission(actor_id),
+        admin_permission(target_user_id),
+        db.select("profiles", select="id,display_name,role", id=f"eq.{target_user_id}"),
+        auth_admin_list_user_factors(target_user_id),
+        db.select(
+            "mfa_recovery_codes",
+            select="id,created_at,used_at",
+            user_id=f"eq.{target_user_id}",
+            order="created_at.desc",
+        ),
+    )
+    if not actor_perm:
+        raise HTTPException(403, "Acceso reservado al equipo de CoachConnect")
+    profile = profiles[0] if profiles else None
+    can_manage, manage_reason = _can_manage_target_mfa(actor_id, actor_perm, target_user_id, target_perm)
+    mfa_required = bool(target_perm or (profile and profile.get("role") == "admin"))
+    formatted_factors = [
+        {
+            "id": item.get("id"),
+            "friendly_name": item.get("friendly_name") or "",
+            "factor_type": item.get("factor_type") or "totp",
+            "status": item.get("status") or "unverified",
+            "created_at": item.get("created_at"),
+            "updated_at": item.get("updated_at"),
+        }
+        for item in factors
+        if item.get("id")
+    ]
+    return {
+        "user_id": target_user_id,
+        "mfa_required": mfa_required,
+        "can_manage": can_manage,
+        "manage_reason": manage_reason,
+        "max_factors": MAX_TOTP_FACTORS,
+        "factors": formatted_factors,
+        "recovery_codes": _summarize_recovery_codes(recovery_rows),
+    }
+
+
+@app.get("/api/v1/admin/users/{target_user_id}/mfa", tags=["admin"], include_in_schema=False)
+async def admin_user_mfa(
+    target_user_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await _build_admin_user_mfa_summary(user.id, str(target_user_id))
+
+
+@app.delete("/api/v1/admin/users/{target_user_id}/mfa/factors/{factor_id}", tags=["admin"], include_in_schema=False)
+async def admin_reset_user_mfa_factor(
+    target_user_id: UUID,
+    factor_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    target_id = str(target_user_id)
+    actor_perm, target_perm = await asyncio.gather(admin_permission(user.id), admin_permission(target_id))
+    can_manage, reason = _can_manage_target_mfa(user.id, actor_perm, target_id, target_perm)
+    if not can_manage:
+        raise HTTPException(403, reason or "No tienes permisos para modificar el MFA de esta cuenta")
+    await auth_admin_delete_user_factor(target_id, str(factor_id))
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "user.mfa.factor_reset",
+        "entity_type": "profile",
+        "entity_id": target_id,
+        "metadata": {"factor_id": str(factor_id)},
+    })
+    return await _build_admin_user_mfa_summary(user.id, target_id)
+
+
+@app.delete("/api/v1/admin/users/{target_user_id}/mfa/recovery-codes", tags=["admin"], include_in_schema=False)
+async def admin_reset_user_mfa_recovery_codes(
+    target_user_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    target_id = str(target_user_id)
+    actor_perm, target_perm = await asyncio.gather(admin_permission(user.id), admin_permission(target_id))
+    can_manage, reason = _can_manage_target_mfa(user.id, actor_perm, target_id, target_perm)
+    if not can_manage:
+        raise HTTPException(403, reason or "No tienes permisos para modificar el MFA de esta cuenta")
+    await asyncio.gather(
+        db.delete("mfa_recovery_codes", user_id=f"eq.{target_id}"),
+        db.delete("mfa_recovery_sessions", user_id=f"eq.{target_id}"),
+    )
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "user.mfa.recovery_codes_reset",
+        "entity_type": "profile",
+        "entity_id": target_id,
+    })
+    return await _build_admin_user_mfa_summary(user.id, target_id)
 
 
 def admin_category_row(row: dict[str, Any]) -> dict[str, Any]:

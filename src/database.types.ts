@@ -2324,6 +2324,7 @@ export type Database = {
         Args: { p_request_id: string; p_user_id: string }
         Returns: Json
       }
+      account_mfa_status: { Args: never; Returns: Json }
       advance_training_lifecycle: { Args: never; Returns: Json }
       claim_communication_delivery: { Args: never; Returns: Json }
       claim_communication_event: { Args: never; Returns: Json }
