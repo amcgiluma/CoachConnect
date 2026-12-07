@@ -1,6 +1,7 @@
 from datetime import datetime, time
 from enum import StrEnum
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import UUID4, BaseModel, Field, StringConstraints, model_validator
 
@@ -16,6 +17,10 @@ class Category(BaseModel):
     name: str
     name_en: str
     subcategories: list[str] = []
+    subcategories_en: list[str] = []
+    subcategory_icons: list[str | None] = []
+    image_url: str | None = None
+    image_hidden: bool = False
 
 
 class MatchRequest(BaseModel):
@@ -264,9 +269,16 @@ class CategoryWriteRequest(BaseModel):
     slug: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
     name_es: str = Field(min_length=2, max_length=100)
     name_en: str = Field(min_length=2, max_length=100)
-    parent_id: str | None = None
+    parent_id: UUID | None = None
     sort_order: int = Field(default=0, ge=0, le=10000)
     active: bool = True
+    icon_key: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=64)
+
+    @model_validator(mode="after")
+    def validate_icon(self):
+        if self.icon_key and self.parent_id is None:
+            raise ValueError("Solo las subcategorías pueden elegir icono")
+        return self
 
 
 class CancellationRequest(BaseModel):
@@ -376,15 +388,27 @@ class CustomVideoLinkRequest(BaseModel):
 class VideoReviewRequest(BaseModel):
     status: str
     note: str = Field(default="", max_length=1000)
+    submission_id: UUID | None = None
 
 
 class VerificationRequest(BaseModel):
     status: str
     note: str = Field(default="", max_length=1000)
+    submission_id: UUID | None = None
 
 
 class UserAccessRequest(BaseModel):
     enabled: bool
+
+
+class AdminPermissionRequest(UserAccessRequest):
+    maximum: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_level(self):
+        if not self.enabled and self.maximum is not None:
+            raise ValueError("El nivel máximo solo se indica al conceder o modificar el permiso")
+        return self
 
 
 class AdminSanctionCreateRequest(BaseModel):
