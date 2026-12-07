@@ -177,9 +177,6 @@ describe('MfaSessionGate', () => {
     render(<MfaSessionGate><div>Panel admin</div></MfaSessionGate>)
 
     expect(await screen.findByRole('heading', { name: 'Activa la verificación en dos pasos' })).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Nombre del autenticador (opcional)'), { target: { value: 'Móvil admin' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Mostrar código QR' }))
-
     expect(await screen.findByAltText('Código QR para configurar la verificación en dos pasos')).toBeInTheDocument()
     expect(supabaseMock.auth.mfa.unenroll).toHaveBeenCalledWith({ factorId: 'stale-1' })
 
@@ -231,7 +228,6 @@ describe('MfaSettings', () => {
     expect(await screen.findByRole('heading', { name: 'Blinda tu cuenta en menos de un minuto.' })).toBeInTheDocument()
     expect(screen.getByText('Muy recomendable')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Activar verificación en dos pasos' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Mostrar código QR' }))
     expect(await screen.findByAltText('Código QR para configurar la verificación en dos pasos')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))

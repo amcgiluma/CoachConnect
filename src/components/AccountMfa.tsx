@@ -266,47 +266,80 @@ function MfaRecoveryVerifyForm({ onVerified }: { onVerified: () => void }) {
   )
 }
 
+const pendingEnrollments = new Map<string, Promise<TotpEnrollment>>()
+
 function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Promise<void>; onCancel?: () => void }) {
   const { t } = useTranslation()
+  const { session } = useAuth()
+  const cacheKey = session?.user.id || 'default'
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null)
+  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
-  async function start(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const name = String(new FormData(event.currentTarget).get('name') || '').trim()
-    setBusy(true)
+  useEffect(() => {
+    let active = true
+    setLoading(true)
     setError('')
     setCopied(false)
-    try {
+
+    async function createEnrollment(): Promise<TotpEnrollment> {
+      let takenNames = new Set<string>()
       try {
         const { data: existing } = await supabase.auth.mfa.listFactors()
-        const stale = (existing?.all ?? []).filter((item) =>
-          item.factor_type === 'totp' &&
-          item.status === 'unverified' &&
-          (item.friendly_name || '') === name,
+        const allFactors = existing?.all ?? []
+        takenNames = new Set(
+          allFactors
+            .filter((item) => item.status === 'verified' && item.friendly_name)
+            .map((item) => item.friendly_name as string),
         )
+        const stale = allFactors.filter((item) => item.factor_type === 'totp' && item.status === 'unverified')
         await Promise.all(stale.map((item) => supabase.auth.mfa.unenroll({ factorId: item.id })))
       } catch {
         // Proceed to enroll even if stale cleanup fails.
       }
+
+      let defaultName = t('mfa.factorName', { count: 1 })
+      for (let index = 1; index <= MAX_TOTP_FACTORS + 3; index += 1) {
+        const candidate = t('mfa.factorName', { count: index })
+        if (!takenNames.has(candidate)) {
+          defaultName = candidate
+          break
+        }
+      }
+
       const { data, error: enrollError } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
         issuer: 'CoachConnect',
-        friendlyName: name || undefined,
+        friendlyName: defaultName,
       })
-      if (enrollError) {
-        setError(t(enrollError.code === 'mfa_factor_name_conflict' ? 'mfa.nameConflict' : 'mfa.enrollError'))
-        return
+      if (enrollError || !data) {
+        throw enrollError ?? new Error('enroll_failed')
       }
-      setEnrollment(data)
-    } catch {
-      setError(t('mfa.enrollError'))
-    } finally {
-      setBusy(false)
+      return data
     }
-  }
+
+    const request = pendingEnrollments.get(cacheKey) ?? createEnrollment()
+    pendingEnrollments.set(cacheKey, request)
+
+    request
+      .then((data) => {
+        if (!active) return
+        setEnrollment(data)
+        setLoading(false)
+      })
+      .catch((enrollError: { code?: string } | Error) => {
+        pendingEnrollments.delete(cacheKey)
+        if (!active) return
+        const code = 'code' in enrollError ? enrollError.code : undefined
+        setError(t(code === 'mfa_factor_name_conflict' ? 'mfa.nameConflict' : 'mfa.enrollError'))
+        setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [cacheKey, attempt, t])
 
   async function copySecret(secret: string) {
     try {
@@ -317,7 +350,13 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
     }
   }
 
+  async function handleVerified() {
+    pendingEnrollments.delete(cacheKey)
+    await onVerified()
+  }
+
   async function cancel() {
+    pendingEnrollments.delete(cacheKey)
     if (!enrollment) {
       onCancel?.()
       return
@@ -336,10 +375,34 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
     }
   }
 
+  function retry() {
+    pendingEnrollments.delete(cacheKey)
+    setEnrollment(null)
+    setAttempt((value) => value + 1)
+  }
+
   return (
     <div className="mfa-enrollment">
-      {error && <p className="mfa-error" role="alert">{error}</p>}
-      {enrollment ? (
+      {error && (
+        <>
+          <p className="mfa-error" role="alert">{error}</p>
+          <div className="mfa-actions">
+            <Button type="button" onClick={retry}>{t('mfa.retry')}</Button>
+            {onCancel && (
+              <button className="login-button" type="button" onClick={() => void cancel()}>
+                {t('mfa.cancel')}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {loading && !error && (
+        <p className="mfa-loading" role="status">
+          <LoaderCircle aria-hidden="true" className="spin" />
+          {t('mfa.generatingQr')}
+        </p>
+      )}
+      {enrollment && !loading && (
         <>
           <p className="mfa-step-kicker">{t('mfa.stepScan')}</p>
           <div className="mfa-qr-stage">
@@ -359,7 +422,7 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
             </div>
           </div>
           <fieldset className="mfa-fieldset" disabled={busy}>
-            <MfaCodeForm factorId={enrollment.id} submitLabel={t('mfa.activate')} onVerified={onVerified} />
+            <MfaCodeForm factorId={enrollment.id} submitLabel={t('mfa.activate')} onVerified={handleVerified} />
           </fieldset>
           {onCancel && (
             <button className="auth-switch" type="button" disabled={busy} onClick={() => void cancel()}>
@@ -367,25 +430,6 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
             </button>
           )}
         </>
-      ) : (
-        <form className="mfa-form" onSubmit={start}>
-          <p className="mfa-step-kicker">{t('mfa.stepName')}</p>
-          <label className="email-field mfa-code-label">
-            {t('mfa.name')}
-            <input name="name" maxLength={60} autoComplete="off" placeholder={t('mfa.namePlaceholder')} />
-          </label>
-          <div className="mfa-actions">
-            <Button type="submit" disabled={busy}>
-              {busy && <LoaderCircle aria-hidden="true" className="spin" />}
-              {t('mfa.showQr')}
-            </Button>
-            {onCancel && (
-              <button className="login-button" type="button" disabled={busy} onClick={onCancel}>
-                {t('mfa.cancel')}
-              </button>
-            )}
-          </div>
-        </form>
       )}
     </div>
   )
@@ -506,6 +550,7 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
   }
 
   async function leave() {
+    if (accountId) pendingEnrollments.delete(accountId)
     try {
       const { error } = await supabase.auth.signOut({ scope: 'local' })
       setSignOutError(Boolean(error))
