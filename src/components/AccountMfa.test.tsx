@@ -62,7 +62,10 @@ beforeEach(() => {
   supabaseMock.auth.mfa.unenroll.mockReset()
   supabaseMock.auth.mfa.challengeAndVerify.mockReset()
   apiMock.mockReset()
-  apiMock.mockResolvedValue({ total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:00:00Z' })
+  apiMock.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/me/mfa/nicknames') return { nicknames: {} }
+    return { total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:00:00Z' }
+  })
 })
 
 afterEach(() => {
@@ -134,7 +137,11 @@ describe('MfaSessionGate', () => {
       },
       error: null,
     })
-    apiMock.mockResolvedValueOnce({ verified: true, remaining: 7 })
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me/mfa/nicknames') return { nicknames: {} }
+      if (path === '/api/v1/me/mfa/recovery-codes/verify') return { verified: true, remaining: 7 }
+      return {}
+    })
 
     render(<MfaSessionGate><div>App desbloqueada</div></MfaSessionGate>)
 
@@ -172,7 +179,14 @@ describe('MfaSessionGate', () => {
       error: null,
     })
     supabaseMock.auth.mfa.challengeAndVerify.mockResolvedValue({ data: {}, error: null })
-    apiMock.mockResolvedValueOnce({ codes: sampleCodes, total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:00:00Z' })
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me/mfa/nicknames') return { nicknames: {} }
+      if (path === '/api/v1/me/mfa/factors/factor-admin-1/nickname') return { factor_id: 'factor-admin-1', nickname: 'iPhone de trabajo' }
+      if (path === '/api/v1/me/mfa/recovery-codes/regenerate') {
+        return { codes: sampleCodes, total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:00:00Z' }
+      }
+      return {}
+    })
 
     render(<MfaSessionGate><div>Panel admin</div></MfaSessionGate>)
 
@@ -180,11 +194,16 @@ describe('MfaSessionGate', () => {
     expect(await screen.findByAltText('Código QR para configurar la verificación en dos pasos')).toBeInTheDocument()
     expect(supabaseMock.auth.mfa.unenroll).toHaveBeenCalledWith({ factorId: 'stale-1' })
 
+    fireEvent.change(screen.getByLabelText('Apodo del autenticador (opcional)'), { target: { value: 'iPhone de trabajo' } })
     fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '654321' } })
     fireEvent.click(screen.getByRole('button', { name: 'Activar autenticador' }))
 
     // Recovery codes vault shown once with mandatory tick before continuing
     expect(await screen.findByRole('heading', { name: 'Guarda tus códigos de seguridad' })).toBeInTheDocument()
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/me/mfa/factors/factor-admin-1/nickname', {
+      method: 'PUT',
+      body: JSON.stringify({ nickname: 'iPhone de trabajo' }),
+    })
     expect(screen.getByText('ABCD-EFGH')).toBeInTheDocument()
     const continueBtn = screen.getByRole('button', { name: 'Continuar a CoachConnect' })
     expect(continueBtn).toBeDisabled()
@@ -247,15 +266,29 @@ describe('MfaSettings', () => {
       },
       error: null,
     })
-    apiMock
-      .mockResolvedValueOnce({ total: 8, remaining: 6, used: 2, created_at: '2026-12-07T15:00:00Z' })
-      .mockResolvedValueOnce({ codes: sampleCodes, total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:30:00Z' })
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me/mfa/nicknames') return { nicknames: { 'factor-1': 'Mi iPhone' } }
+      if (path === '/api/v1/me/mfa/recovery-codes') return { total: 8, remaining: 6, used: 2, created_at: '2026-12-07T15:00:00Z' }
+      if (path === '/api/v1/me/mfa/factors/factor-1/nickname') return { factor_id: 'factor-1', nickname: 'Pixel personal' }
+      if (path === '/api/v1/me/mfa/recovery-codes/regenerate') {
+        return { codes: sampleCodes, total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:30:00Z' }
+      }
+      return {}
+    })
 
     render(<MfaSessionGate><MfaSettings /></MfaSessionGate>)
 
     expect(await screen.findByText('2 de 2 autenticadores')).toBeInTheDocument()
+    expect(screen.getByText('Mi iPhone')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /añadir 2º autenticador/i })).not.toBeInTheDocument()
     expect(await screen.findByText('6 de 8 disponibles')).toBeInTheDocument()
+
+    // Rename an active authenticator inline
+    fireEvent.click(screen.getAllByRole('button', { name: 'Renombrar' })[0])
+    fireEvent.change(screen.getByLabelText('Apodo del autenticador (opcional)'), { target: { value: 'Pixel personal' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar apodo' }))
+    expect(await screen.findByText('Pixel personal')).toBeInTheDocument()
+    expect(screen.getByText('Apodo del autenticador actualizado.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Solicitar nuevos códigos' }))
     expect(screen.getByText(/todos los códigos anteriores quedarán borrados/i)).toBeInTheDocument()

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 import app.dependencies as dependencies_module
 import app.main as main_module
 import app.services as services_module
-from app.schemas import AuthUser, RecoveryCodeVerifyRequest
+from app.schemas import AuthUser, MfaNicknameRequest, RecoveryCodeVerifyRequest
 
 
 class _FakeResponse:
@@ -229,5 +229,67 @@ def test_admin_reset_factor_and_recovery_codes_log_audit_entries(monkeypatch) ->
     asyncio.run(main_module.admin_reset_user_mfa_recovery_codes(target, actor))
 
     assert deleted_factors == [(str(target), str(factor))]
-    assert set(deleted_tables) == {"mfa_recovery_codes", "mfa_recovery_sessions"}
+    assert set(deleted_tables) == {"mfa_factor_nicknames", "mfa_recovery_codes", "mfa_recovery_sessions"}
     assert audit_actions == ["user.mfa.factor_reset", "user.mfa.recovery_codes_reset"]
+
+
+def test_user_can_set_and_admin_can_see_mfa_factor_nickname(monkeypatch) -> None:
+    factor_uuid = UUID("00000000-0000-0000-0000-000000000055")
+    user_id = "00000000-0000-0000-0000-000000000002"
+    admin_id = "00000000-0000-0000-0000-000000000001"
+    saved_nicknames: dict[str, str] = {}
+
+    async def fake_list_factors(uid: str):
+        if uid == user_id:
+            return [{"id": str(factor_uuid), "friendly_name": "App autenticadora 1", "factor_type": "totp", "status": "verified"}]
+        return []
+
+    async def fake_admin_permission(uid: str):
+        if uid == admin_id:
+            return {"user_id": uid, "is_owner": True, "is_maximum": True}
+        return None
+
+    class FakeDb:
+        async def select(self, table: str, select: str = "*", **filters: str):
+            if table == "mfa_factor_nicknames":
+                return [{"factor_id": fid, "nickname": name} for fid, name in saved_nicknames.items()]
+            if table == "profiles":
+                return [{"id": user_id, "display_name": "Cliente", "role": "consumer"}]
+            return []
+
+        async def upsert(self, table: str, payload: dict[str, Any], on_conflict: str):
+            assert table == "mfa_factor_nicknames"
+            saved_nicknames[payload["factor_id"]] = payload["nickname"]
+            return payload
+
+        async def delete(self, table: str, **filters: str):
+            assert table == "mfa_factor_nicknames"
+            fid = filters["factor_id"].split(".", 1)[1]
+            saved_nicknames.pop(fid, None)
+            return []
+
+    monkeypatch.setattr(main_module, "auth_admin_list_user_factors", fake_list_factors)
+    monkeypatch.setattr(main_module, "admin_permission", fake_admin_permission)
+    monkeypatch.setattr(main_module, "db", FakeDb())
+
+    user = AuthUser(id=user_id, email="cliente@example.com")
+    saved = asyncio.run(
+        main_module.set_my_mfa_factor_nickname(factor_uuid, MfaNicknameRequest(nickname="  iPhone personal  "), user)
+    )
+    assert saved == {"factor_id": str(factor_uuid), "nickname": "iPhone personal"}
+
+    # Rejects setting a nickname on an unknown factor ID
+    with pytest.raises(HTTPException) as not_found:
+        asyncio.run(
+            main_module.set_my_mfa_factor_nickname(
+                UUID("00000000-0000-0000-0000-000000000099"),
+                MfaNicknameRequest(nickname="Otro"),
+                user,
+            )
+        )
+    assert not_found.value.status_code == 404
+
+    # Admin summary exposes the user's custom nickname
+    summary = asyncio.run(main_module._build_admin_user_mfa_summary(admin_id, user_id))
+    assert summary["factors"][0]["nickname"] == "iPhone personal"
+    assert summary["factors"][0]["friendly_name"] == "iPhone personal"

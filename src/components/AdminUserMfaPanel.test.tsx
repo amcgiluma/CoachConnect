@@ -38,7 +38,8 @@ describe('AdminUserMfaPanel', () => {
         factors: [
           {
             id: 'factor-1',
-            friendly_name: 'Google Authenticator',
+            nickname: 'iPhone de Lucía',
+            friendly_name: 'iPhone de Lucía',
             factor_type: 'totp',
             status: 'verified',
             created_at: '2026-12-07T15:00:00Z',
@@ -65,7 +66,8 @@ describe('AdminUserMfaPanel', () => {
 
     render(<AdminUserMfaPanel user={targetUser} onClose={vi.fn()} />)
 
-    expect(await screen.findByText('Google Authenticator')).toBeInTheDocument()
+    expect(await screen.findByText('iPhone de Lucía')).toBeInTheDocument()
+    expect(screen.getByText('Apodo del usuario')).toBeInTheDocument()
     expect(screen.getByText('5 / 8')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Quitar MFA' }))
