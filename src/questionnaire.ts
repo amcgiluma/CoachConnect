@@ -36,14 +36,14 @@ const commonSteps: QuestionnaireStep[] = [
 ]
 
 export function getQuestionnaireSteps(category: Category, answers: Record<string, string> = {}): QuestionnaireStep[] {
-  const steps: QuestionnaireStep[] = [
-    {
+  const steps = [...commonSteps]
+  if (category.examples.length) {
+    steps.unshift({
       title: disciplineTitles[category.id] || disciplineTitles.fitness,
       key: 'subcategory',
       options: category.examples.map((label) => ({ label, icon: getTrainingIcon(label, category.id) })),
-    },
-    ...commonSteps,
-  ]
+    })
+  }
 
   return answers.mode === 'Online' ? steps.filter((item) => item.key !== 'city') : steps
 }

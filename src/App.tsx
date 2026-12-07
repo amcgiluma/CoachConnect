@@ -11,6 +11,7 @@ import {
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
+import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
@@ -449,15 +450,29 @@ function App() {
 }
 
 function CoachConnect() {
-  const [authOpen, setAuthOpen] = useState(false)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [authDialog, setAuthDialog] = useState<'sign-in' | 'suspended' | null>(null)
   const [theme, setTheme] = useTheme()
   const [helpOpen, setHelpOpen] = useState(false)
-  const location = useLocation()
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const fragment = new URLSearchParams(location.hash.slice(1))
+    const authParams = [query, fragment].filter((params) => params.get('error_code') === 'user_banned')
+    if (!authParams.length) return
+    setAuthDialog('suspended')
+    for (const params of authParams) {
+      for (const key of ['error', 'error_code', 'error_description', 'sb']) params.delete(key)
+    }
+    const search = query.size ? `?${query}` : ''
+    const hash = authParams.includes(fragment) ? (fragment.size ? `#${fragment}` : '') : location.hash
+    navigate({ pathname: location.pathname, search, hash }, { replace: true })
+  }, [location.search, location.hash, location.pathname, navigate])
   const isHomeRoute = location.pathname === '/'
   return (
     <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
       <Header
-        onAuth={() => setAuthOpen(true)}
+        onAuth={() => setAuthDialog('sign-in')}
         onHelp={() => setHelpOpen(true)}
         theme={theme}
         onThemeChange={setTheme}
@@ -467,18 +482,19 @@ function CoachConnect() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/buscar" element={<Results />} />
-          <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/cuenta" element={<Account onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/reservas" element={<Account onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/mensajes" element={<Messages onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/profesional" element={<ProPortal onAuth={() => setAuthOpen(true)} />} />
+          <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/cuenta" element={<Account onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/reservas" element={<Account onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/mensajes" element={<Messages onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/profesional" element={<ProPortal onAuth={() => setAuthDialog('sign-in')} />} />
           <Route path="/admin" element={<AdminRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
       {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
-      {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
+      {authDialog && <AuthModal key={authDialog} initiallySuspended={authDialog === 'suspended'} onClose={() => setAuthDialog(null)}
+        onHelp={() => { setAuthDialog(null); setHelpOpen(true) }} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       <Toaster position="bottom-center" theme={theme} richColors closeButton />
     </div>
@@ -646,15 +662,25 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
   )
 }
 
+type PublicCategory = { id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[] }
+
 function Home() {
   const navigate = useNavigate()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const [publicCatalog, setPublicCatalog] = useState<PublicCategory[] | null>(null)
   const [step, setStep] = useState(0)
   const [category, setCategory] = useState<Category | null>(null)
   const [previewId, setPreviewId] = useState(categories[0].id)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [guideActive, setGuideActive] = useState(false)
   const categorySelectorRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    api<PublicCategory[]>('/api/v1/categories', { authenticated: false, cache: 'no-store', signal: controller.signal })
+      .then((rows) => { if (!controller.signal.aborted && Array.isArray(rows)) setPublicCatalog(rows) })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
   const begin = (item: Category) => {
     setCategory(item)
     setAnswers({ category: item.id })
@@ -673,33 +699,41 @@ function Home() {
       setStep((current) => current + 1)
     }
   }
-  const displayCategories = categories.map((item) => ({
-    ...item,
-    label: t(`home.categories.${item.id}.label`, { defaultValue: item.label }),
-    kicker: t(`home.categories.${item.id}.kicker`, {
-      defaultValue: item.kicker,
-    }),
-    examples: item.examples.map((example, index) =>
-      t(`home.categories.${item.id}.examples.${index}`, {
-        defaultValue: example,
-      }),
-    ),
-  }))
+  const currentCategories = publicCatalog?.map((row, index) => {
+    const existing = categories.find((item) => item.id === row.id)
+    return {
+      id: row.id, label: row.name, kicker: existing?.kicker ?? '',
+      accent: existing?.accent ?? categories[index % categories.length].accent, examples: row.subcategories,
+    }
+  }) ?? categories
+  const isEnglish = i18n.resolvedLanguage?.startsWith('en') ?? false
+  const displayCategories = currentCategories.map((item, index) => {
+    const row = publicCatalog?.[index]
+    return {
+      ...item,
+      label: row ? (isEnglish ? row.name_en : row.name) : t(`home.categories.${item.id}.label`, { defaultValue: item.label }),
+      kicker: t(`home.categories.${item.id}.kicker`, { defaultValue: item.kicker }),
+      examples: row
+        ? (isEnglish && row.subcategories_en?.length ? row.subcategories_en : row.subcategories)
+        : item.examples.map((example, option) => t(`home.categories.${item.id}.examples.${option}`, { defaultValue: example })),
+    }
+  })
   const previewIndex = Math.max(
     0,
-    categories.findIndex((item) => item.id === previewId),
+    currentCategories.findIndex((item) => item.id === previewId),
   )
   const previewCategory = displayCategories[previewIndex]
+  const visibleCategoryId = previewCategory?.id
   const verifiedCoaches = coaches.filter((item) => item.verified)
   const focusCategorySelector = () => {
     const selector = categorySelectorRef.current
-    if (!selector) return
+    if (!selector || !visibleCategoryId) return
     setGuideActive(false)
     selector.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       block: 'center',
     })
-    selector.querySelector<HTMLButtonElement>(`[data-category-id="${previewId}"]`)?.focus({ preventScroll: true })
+    selector.querySelector<HTMLButtonElement>(`[data-category-id="${visibleCategoryId}"]`)?.focus({ preventScroll: true })
     window.requestAnimationFrame(() => {
       setGuideActive(true)
     })
@@ -721,7 +755,7 @@ function Home() {
           </h1>
           <p className="hero-deck">{t('home.description')}</p>
           <div className="hero-cta-row">
-            <Button className="hero-selector-cta" size="lg" onClick={focusCategorySelector}>
+            <Button className="hero-selector-cta" size="lg" onClick={focusCategorySelector} disabled={!visibleCategoryId}>
               {t('home.action')} <ArrowRight aria-hidden="true" />
             </Button>
             {verifiedCoaches.length > 0 && (
@@ -742,7 +776,7 @@ function Home() {
             )}
           </div>
         </div>
-        <HomeMatchStage
+        {previewCategory && <HomeMatchStage
           category={previewCategory}
           categoryIndex={previewIndex}
           categoryCount={displayCategories.length}
@@ -759,17 +793,17 @@ function Home() {
             ready: t('home.stage.ready'),
             action: t('home.stage.action'),
           }}
-        />
+        />}
         <div className="hero-number" aria-hidden="true">
           01<span>/04</span>
         </div>
-        <CategorySelector
+        {visibleCategoryId ? <CategorySelector
           ref={categorySelectorRef}
           categories={displayCategories}
-          activeCategoryId={previewId}
+          activeCategoryId={visibleCategoryId}
           guideActive={guideActive}
           onActiveChange={setPreviewId}
-          onSelect={(item) => begin(categories.find((categoryItem) => categoryItem.id === item.id) || item)}
+          onSelect={(item) => begin(currentCategories.find((categoryItem) => categoryItem.id === item.id) || item)}
           labels={{
             question: t('home.question'),
             help: t('home.questionHelp'),
@@ -778,7 +812,7 @@ function Home() {
             region: t('home.categoriesRegion'),
             active: t('home.categoryActive'),
           }}
-        />
+        /> : <p>{t('home.noCategories')}</p>}
       </section>
     )
   if (!category) return null
@@ -4090,7 +4124,7 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
   const [sessionDisputes, setSessionDisputes] = useState<any[]>([])
-  const [catalog, setCatalog] = useState<any[]>([])
+  const [catalog, setCatalog] = useState<AdminCategory[] | null>(null)
   const [bookings, setBookings] = useState<any[]>([])
   const [payments, setPayments] = useState<any[]>([])
   const [users, setUsers] = useState<AdminUser[]>([])
@@ -4114,7 +4148,7 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
       api<any[]>('/api/v1/admin/reports', options).then(setReports),
       api<ModerationSanction[]>('/api/v1/admin/sanctions', options).then(setSanctions),
       api<any[]>('/api/v1/admin/session-disputes', options).then(setSessionDisputes),
-      api<any[]>('/api/v1/admin/categories', options).then(setCatalog),
+      api<AdminCategory[]>('/api/v1/admin/categories', options).then(setCatalog),
       api<any[]>('/api/v1/admin/bookings', options).then(setBookings),
       api<any[]>('/api/v1/admin/payments', options).then(setPayments),
       api<AdminUser[]>('/api/v1/admin/users', options).then(setUsers),
@@ -4244,28 +4278,6 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
       toast.error(error instanceof Error ? error.message : 'No se pudo resolver la incidencia')
     }
   }
-  const createCategory = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    const payload = {
-      slug: form.get('slug'),
-      name_es: form.get('name_es'),
-      name_en: form.get('name_en'),
-      sort_order: Number(form.get('sort_order')),
-      active: true,
-    }
-    try {
-      const row = await api('/api/v1/admin/categories', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
-      setCatalog((items) => [...items, row])
-      formElement.reset()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo crear')
-    }
-  }
   const sanctionLabels: Record<ModerationSanction['kind'], string> = {
     account: 'Cuenta suspendida',
     messaging: 'Sin mensajería',
@@ -4288,7 +4300,7 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
           ['moderation', 'Moderación'],
           ['sessions', 'Incidencias'],
           ['feedback', 'Feedback'],
-          ['catalog', 'Taxonomía'],
+          ['catalog', 'Categorías'],
           ['matching', 'Matching'],
           ['business', 'Reservas y pagos'],
         ].map(([key, label]) => (
@@ -4489,26 +4501,9 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
           {!sessionDisputes.length && <Empty title="Sin sesiones en disputa." copy="Las versiones contradictorias aparecerán aquí para revisión." />}
         </div>
       )}
-      {tab === 'catalog' && (
-        <>
-          <form className="admin-form" onSubmit={createCategory}>
-            <input name="slug" placeholder="slug" required />
-            <input name="name_es" placeholder="Nombre ES" required />
-            <input name="name_en" placeholder="Name EN" required />
-            <input name="sort_order" type="number" defaultValue="100" />
-            <Button type="submit">Crear categoría</Button>
-          </form>
-          <div className="compact-list">
-            {catalog.map((item) => (
-              <div key={item.id}>
-                <strong>{item.name_es}</strong>
-                <span>
-                  {item.name_en} · {item.slug}
-                </span>
-              </div>
-            ))}
-          </div>
-        </>
+      {tab === 'catalog' && (catalog
+        ? <AdminCatalog categories={catalog} onCreated={(item) => setCatalog((items) => [...(items ?? []), item])} />
+        : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'matching' && (
         <>

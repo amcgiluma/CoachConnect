@@ -197,15 +197,18 @@ async def submit_product_feedback(payload: ProductFeedbackCreateRequest) -> dict
 async def list_categories() -> list[Category]:
     if not db.ready:
         return CATEGORIES
-    rows = await db.select("categories", active="eq.true", order="sort_order.asc")
-    parents = [row for row in rows if row["parent_id"] is None]
-    children: dict[str, list[str]] = {}
+    rows = await db.select("categories", active="eq.true", order="sort_order.asc,name_es.asc")
+    children: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         if row["parent_id"]:
-            children.setdefault(row["parent_id"], []).append(row["name_es"])
+            children.setdefault(row["parent_id"], []).append(row)
     return [
-        Category(id=row["slug"], name=row["name_es"], name_en=row["name_en"], subcategories=children.get(row["id"], []))
-        for row in parents
+        Category(
+            id=row["slug"], name=row["name_es"], name_en=row["name_en"],
+            subcategories=[item["name_es"] for item in children.get(row["id"], [])],
+            subcategories_en=[item["name_en"] for item in children.get(row["id"], [])],
+        )
+        for row in rows if row["parent_id"] is None
     ]
 
 
@@ -2308,10 +2311,20 @@ async def admin_user_access(
     return {"id": target_user_id, "access_enabled": payload.enabled}
 
 
+async def assert_main_category(parent_id: UUID) -> None:
+    rows = await db.select(
+        "categories", select="id", id=f"eq.{parent_id}", parent_id="is.null", active="eq.true",
+    )
+    if not rows:
+        raise HTTPException(422, "Selecciona una categoría principal activa")
+
+
 @app.post("/api/v1/admin/categories", tags=["admin"], include_in_schema=False)
 async def admin_create_category(payload: CategoryWriteRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     await assert_admin(user.id)
-    row = await db.insert("categories", payload.model_dump())
+    if payload.parent_id:
+        await assert_main_category(payload.parent_id)
+    row = await db.insert("categories", payload.model_dump(mode="json"))
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.created", "entity_type": "category", "entity_id": row["id"]})
     return row
 
@@ -2319,7 +2332,7 @@ async def admin_create_category(payload: CategoryWriteRequest, user: AuthUser = 
 @app.get("/api/v1/admin/categories", tags=["admin"], include_in_schema=False)
 async def admin_categories(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
-    return await db.select("categories", order="sort_order.asc")
+    return await db.select("categories", order="sort_order.asc,name_es.asc")
 
 
 @app.put("/api/v1/admin/categories/{category_id}", tags=["admin"], include_in_schema=False)
@@ -2329,7 +2342,14 @@ async def admin_update_category(
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
-    rows = await db.update("categories", payload.model_dump(), id=f"eq.{category_id}")
+    if payload.parent_id:
+        if str(payload.parent_id) == category_id:
+            raise HTTPException(422, "Una categoría no puede depender de sí misma")
+        await assert_main_category(payload.parent_id)
+        children = await db.select("categories", select="id", parent_id=f"eq.{category_id}", limit="1")
+        if children:
+            raise HTTPException(422, "Una categoría con subcategorías no puede pasar a ser una subcategoría")
+    rows = await db.update("categories", payload.model_dump(mode="json"), id=f"eq.{category_id}")
     if not rows:
         raise HTTPException(404, "Categoría no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.updated", "entity_type": "category", "entity_id": category_id})

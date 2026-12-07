@@ -137,6 +137,30 @@ describe('CoachConnect', () => {
     expect(screen.queryByText(/objetivo/i)).not.toBeInTheDocument()
   })
 
+  it('uses the live subcategories for the opening questionnaire', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => [{
+        id: 'martial', name: 'Artes marciales', name_en: 'Martial arts',
+        subcategories: ['Jiu-jitsu'], subcategories_en: ['Jiu-jitsu'],
+      }],
+    } as Response)
+    render(<App />)
+    await waitFor(() => expect(screen.queryByRole('button', { name: /running & resistencia/i })).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /artes marciales/i }))
+    expect(screen.getByRole('button', { name: /jiu-jitsu/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /muay thai/i })).not.toBeInTheDocument()
+  })
+
+  it('opens the suspension notice on return from Google and clears the error URL', async () => {
+    window.history.replaceState({}, '', '/?error=access_denied&error_code=user_banned#error_code=user_banned&error_description=User+is+banned')
+    render(<App />)
+    const notice = await screen.findByRole('heading', { name: 'Tu cuenta está suspendida' })
+    expect(notice).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Contactar con soporte' })).toBeInTheDocument()
+    expect(window.location.search + window.location.hash).toBe('')
+  })
+
   it('does not force the viewport to the top between questionnaire answers', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     render(<App />)

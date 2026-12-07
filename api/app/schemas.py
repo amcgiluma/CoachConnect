@@ -17,6 +17,7 @@ class Category(BaseModel):
     name: str
     name_en: str
     subcategories: list[str] = []
+    subcategories_en: list[str] = []
 
 
 class MatchRequest(BaseModel):
@@ -265,7 +266,7 @@ class CategoryWriteRequest(BaseModel):
     slug: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
     name_es: str = Field(min_length=2, max_length=100)
     name_en: str = Field(min_length=2, max_length=100)
-    parent_id: str | None = None
+    parent_id: UUID | None = None
     sort_order: int = Field(default=0, ge=0, le=10000)
     active: bool = True
 

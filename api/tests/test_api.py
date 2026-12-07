@@ -505,6 +505,30 @@ def test_only_owner_can_manage_administrators(monkeypatch) -> None:
     }
 
 
+def test_admin_creates_a_subcategory_under_an_active_root(monkeypatch) -> None:
+    parent_id = "00000000-0000-4000-8000-000000000022"
+
+    class CatalogDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}]
+            assert filters == {"id": f"eq.{parent_id}", "parent_id": "is.null", "active": "eq.true"}
+            return [{"id": parent_id}]
+
+        async def insert(self, table: str, payload: dict):
+            if table == "categories":
+                assert payload["parent_id"] == parent_id
+            return {"id": "category-1", **payload}
+
+    monkeypatch.setattr(main_module, "db", CatalogDatabase())
+    row = asyncio.run(main_module.admin_create_category(
+        main_module.CategoryWriteRequest(slug="jiu-jitsu", name_es="Jiu-jitsu", name_en="Jiu-jitsu", parent_id=parent_id, sort_order=20),
+        AuthUser(id="admin-1"),
+    ))
+    assert row["sort_order"] == 20
+    assert row["parent_id"] == parent_id
+
+
 def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeypatch) -> None:
     class AdminDatabase:
         def __init__(self) -> None:
