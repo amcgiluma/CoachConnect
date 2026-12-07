@@ -156,7 +156,7 @@ test('respeta movimiento reducido y ampliación de texto', async ({ page }) => {
 
   const photo = page.locator('.home-category-photo.is-selected')
   await expect(photo).toHaveCSS('animation-name', 'none')
-  await expect(page.getByRole('button', { name: 'Pausar avance automático' })).toHaveCount(0)
+  await expect(page.locator('.home-particle-canvas')).toHaveCount(0)
 
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'
@@ -198,5 +198,5 @@ test('avanza por inactividad y se detiene al volver al selector', async ({ page 
   await page.getByRole('radio', { name: 'Running & resistencia' }).focus()
   await page.clock.fastForward(12000)
   await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Reanudar avance automático' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /avance automático/i })).toHaveCount(0)
 })

@@ -35,9 +35,6 @@ const resources = {
       home: {
         question: '¿Qué quieres entrenar?',
         search: 'Buscar entrenadores',
-        wheelHint: 'Usa la rueda sobre la foto para cambiar de disciplina',
-        pauseRotation: 'Pausar avance automático',
-        resumeRotation: 'Reanudar avance automático',
         featured: 'Entrenadores destacados',
         featuredPreview: 'Espacio reservado. Criterios de selección por definir.',
         categories: {
@@ -98,9 +95,6 @@ const resources = {
       home: {
         question: 'What do you want to train?',
         search: 'Find coaches',
-        wheelHint: 'Scroll over the photo to change training category',
-        pauseRotation: 'Pause automatic rotation',
-        resumeRotation: 'Resume automatic rotation',
         featured: 'Featured coaches',
         featuredPreview: 'Preview space for featured coaches.',
         categories: {

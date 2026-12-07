@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ArrowDown, ArrowRight, Pause, Play } from 'lucide-react'
+import { ArrowDown, ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Category } from '../data'
 import { getCategoryVisual } from '../lib/media'
 import { getCategoryIcon } from './icons/trainingIcons'
+import { ParticleField } from './ParticleField'
 import { Button } from './ui/button'
 import './CategorySelector.css'
 
@@ -16,19 +17,28 @@ type CategorySelectorProps = {
   onSelect: (category: Category) => void
 }
 
+type PreviewState = {
+  index: number
+  previous: number
+  direction: number
+  stepId: number
+}
+
 export function CategorySelector({ categories, initialCategoryId, onSelect }: CategorySelectorProps) {
   const { t } = useTranslation()
-  const [preview, setPreview] = useState({
+  const [preview, setPreview] = useState<PreviewState>(() => ({
     index: Math.max(0, categories.findIndex((item) => item.id === initialCategoryId)),
+    previous: -1,
     direction: 0,
-  })
+    stepId: 0,
+  }))
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [playing, setPlaying] = useState(!initialCategoryId && !reducedMotion)
   const [visible, setVisible] = useState(!document.hidden)
   const [inView, setInView] = useState(true)
   const scene = useRef<HTMLDivElement>(null)
+  const backdrop = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
-  const rotationButton = useRef<HTMLButtonElement>(null)
   const wheel = useRef({ time: -Infinity, direction: 0, distance: 0, moved: false })
   const active = categories[preview.index]
   const rotating = playing && !reducedMotion && visible && inView
@@ -60,7 +70,12 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   useEffect(() => {
     if (!rotating) return
     const timer = window.setInterval(() => {
-      setPreview(({ index }) => ({ index: (index + 1) % categories.length, direction: 1 }))
+      setPreview((current) => ({
+        index: (current.index + 1) % categories.length,
+        previous: current.index,
+        direction: 1,
+        stepId: current.stepId + 1,
+      }))
     }, rotationDelay)
     return () => window.clearInterval(timer)
   }, [categories.length, rotating])
@@ -78,6 +93,54 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       })
     }
   }, [preview.index, reducedMotion])
+
+  useEffect(() => {
+    if (reducedMotion || !visible || !inView) return
+    const element = scene.current
+    const layer = backdrop.current
+    if (!element || !layer) return
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
+    if (!finePointer.matches) return
+
+    let targetX = 0
+    let targetY = 0
+    let currentX = 0
+    let currentY = 0
+    let rafId = 0
+
+    function onMove(event: PointerEvent) {
+      if (event.pointerType === 'touch') return
+      const rect = element!.getBoundingClientRect()
+      const nx = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2
+      const ny = ((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2
+      targetX = Math.max(-1, Math.min(1, nx)) * -12
+      targetY = Math.max(-1, Math.min(1, ny)) * -8
+    }
+
+    function onLeave() {
+      targetX = 0
+      targetY = 0
+    }
+
+    function tick() {
+      currentX += (targetX - currentX) * 0.06
+      currentY += (targetY - currentY) * 0.06
+      layer!.style.setProperty('--parallax-x', `${currentX.toFixed(2)}px`)
+      layer!.style.setProperty('--parallax-y', `${currentY.toFixed(2)}px`)
+      rafId = window.requestAnimationFrame(tick)
+    }
+
+    element.addEventListener('pointermove', onMove, { passive: true })
+    element.addEventListener('pointerleave', onLeave)
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      element.removeEventListener('pointermove', onMove)
+      element.removeEventListener('pointerleave', onLeave)
+      layer.style.setProperty('--parallax-x', '0px')
+      layer.style.setProperty('--parallax-y', '0px')
+    }
+  }, [inView, reducedMotion, visible])
 
   useEffect(() => {
     const element = scene.current
@@ -104,7 +167,12 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       gesture.distance += Math.abs(event.deltaY) * scale
       if (gesture.distance >= 36) {
         gesture.moved = true
-        setPreview({ index, direction })
+        setPreview((current) => ({
+          index,
+          previous: current.index,
+          direction,
+          stepId: current.stepId + 1,
+        }))
         if (rail.current?.contains(document.activeElement)) {
           (rail.current.children[index] as HTMLButtonElement).focus({ preventScroll: true })
         }
@@ -117,7 +185,14 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
 
   function choose(index: number, direction = Math.sign(index - preview.index)) {
     setPlaying(false)
-    if (index !== preview.index) setPreview({ index, direction })
+    if (index !== preview.index) {
+      setPreview((current) => ({
+        index,
+        previous: current.index,
+        direction: direction || 1,
+        stepId: current.stepId + 1,
+      }))
+    }
   }
 
   function handleCategoryKeys(event: KeyboardEvent<HTMLDivElement>) {
@@ -134,104 +209,126 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     options[next].focus({ preventScroll: true })
   }
 
-  function stopOnInteraction(target: EventTarget) {
-    if (target instanceof Node && !rotationButton.current?.contains(target)) setPlaying(false)
-  }
-
   return (
     <section
-      className="home-category-selector"
+      className={`home-category-selector accent-${active.accent}`}
       aria-labelledby="home-category-question"
-      onFocusCapture={(event) => stopOnInteraction(event.target)}
-      onPointerDownCapture={(event) => stopOnInteraction(event.target)}
+      onFocusCapture={() => setPlaying(false)}
+      onPointerDownCapture={() => setPlaying(false)}
     >
-      <div className="home-category-layout">
-        <div className="home-category-rail">
-          <h1 id="home-category-question">{t('home.question')}</h1>
-          <div
-            className="home-category-list"
-            ref={rail}
-            role="radiogroup"
-            aria-labelledby="home-category-question"
-            onKeyDown={handleCategoryKeys}
-          >
+      <div
+        className="home-category-scene"
+        ref={scene}
+        style={{
+          '--photo-offset': `${16 * preview.direction}px`,
+          '--rotation-duration': `${rotationDelay}ms`,
+        } as CSSProperties}
+      >
+        <div className="home-category-backdrop" ref={backdrop} aria-hidden="true">
+          <div className="home-category-ambient" />
+          <div className="home-category-photos">
             {categories.map((item, index) => {
-              const Icon = getCategoryIcon(item.id)
+              const visual = getCategoryVisual(item.id)
               const selected = index === preview.index
+              const leaving = index === preview.previous && preview.previous !== preview.index
+              const stateClass = selected
+                ? `is-selected ${preview.direction ? 'is-entering' : 'is-first'}`
+                : leaving
+                  ? 'is-leaving'
+                  : ''
               return (
-                <button
-                  className="home-category-option"
-                  type="button"
+                <picture
+                  className={`home-category-photo${stateClass ? ` ${stateClass}` : ''}`}
                   key={item.id}
-                  role="radio"
-                  aria-checked={selected}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => choose(index)}
                 >
-                  <Icon aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
+                  <source srcSet={visual.avif} type="image/avif" />
+                  <img
+                    src={visual.webp}
+                    alt=""
+                    width={800}
+                    height={600}
+                    {...{ fetchpriority: selected ? 'high' : 'low' }}
+                    decoding="async"
+                    style={{ objectPosition: visual.objectPosition }}
+                  />
+                </picture>
               )
             })}
           </div>
+          <div className="home-category-vignette" />
+          <div className="home-category-grain" />
         </div>
 
-        <div className="home-category-scene" ref={scene} style={{ '--photo-offset': `${16 * preview.direction}px` } as CSSProperties}>
-          {categories.map((item, index) => {
-            const visual = getCategoryVisual(item.id)
-            const selected = index === preview.index
-            return (
-              <picture
-                className={`home-category-photo${selected ? ` is-selected ${preview.direction ? 'is-entering' : 'is-first'}` : ''}`}
-                key={item.id}
-                aria-hidden="true"
-              >
-                <source srcSet={visual.avif} type="image/avif" />
-                <img
-                  src={visual.webp}
-                  alt=""
-                  width={800}
-                  height={600}
-                  {...{ fetchpriority: selected ? 'high' : 'low' }}
-                  decoding="async"
-                  style={{ objectPosition: visual.objectPosition }}
-                />
-              </picture>
-            )
-          })}
-          <div className="home-category-copy">
-            <div aria-live={rotating ? 'off' : 'polite'} aria-atomic="true">
-              <h2>{active.label}</h2>
-              <p>{active.examples.join(', ')}</p>
+        <ParticleField accent={active.accent} active={visible && inView} reducedMotion={reducedMotion} />
+        <div className="home-curtain" aria-hidden="true" />
+
+        <div className="home-category-layout">
+          <div className="home-category-rail">
+            <h1 id="home-category-question">{t('home.question')}</h1>
+            <div
+              className="home-category-list"
+              ref={rail}
+              role="radiogroup"
+              aria-labelledby="home-category-question"
+              onKeyDown={handleCategoryKeys}
+            >
+              {categories.map((item, index) => {
+                const Icon = getCategoryIcon(item.id)
+                const selected = index === preview.index
+                return (
+                  <button
+                    className={`home-category-option${selected && rotating ? ' is-rotating' : ''}`}
+                    type="button"
+                    key={item.id}
+                    role="radio"
+                    aria-checked={selected}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => choose(index)}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                )
+              })}
             </div>
-            <Button className="home-category-search" size="lg" type="button" onClick={() => onSelect(active)}>
-              {t('home.search')} <ArrowRight aria-hidden="true" />
-            </Button>
+          </div>
+
+          <div className="home-category-stage">
+            <div className="home-category-copy">
+              <div
+                key={active.id}
+                className="home-category-copy-body"
+                aria-live={rotating ? 'off' : 'polite'}
+                aria-atomic="true"
+              >
+                <span className="home-category-kicker">{active.kicker}</span>
+                <h2>{active.label}</h2>
+                <p>{active.examples.join(' · ')}</p>
+              </div>
+              <Button className="home-category-search" size="lg" type="button" onClick={() => onSelect(active)}>
+                <span>{t('home.search')}</span>
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </div>
           </div>
         </div>
 
-        <div className="home-category-controls">
-          <span className="home-category-wheel-hint">{t('home.wheelHint')}</span>
-          {!reducedMotion && (
-            <button type="button" ref={rotationButton} className="home-category-rotate" onClick={() => setPlaying((current) => !current)}>
-              {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-              {t(playing ? 'home.pauseRotation' : 'home.resumeRotation')}
-            </button>
-          )}
-          {showFeaturedPreview && (
-            <a className="home-featured-link" href="#home-featured">
-              {t('home.featured')} <ArrowDown aria-hidden="true" />
-            </a>
-          )}
-        </div>
-
         {showFeaturedPreview && (
-          <section className="home-featured" id="home-featured" aria-labelledby="home-featured-title">
-            <h2 id="home-featured-title">{t('home.featured')}</h2>
-            <p>{t('home.featuredPreview')}</p>
-          </section>
+          <a className="home-featured-cue" href="#home-featured">
+            <span>{t('home.featured')}</span>
+            <ArrowDown aria-hidden="true" />
+          </a>
         )}
       </div>
+
+      {showFeaturedPreview && (
+        <section className="home-featured" id="home-featured" aria-labelledby="home-featured-title">
+          <div className="home-featured-inner">
+            <h2 id="home-featured-title">{t('home.featured')}</h2>
+            <p>{t('home.featuredPreview')}</p>
+          </div>
+        </section>
+      )}
     </section>
   )
 }

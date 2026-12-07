@@ -216,20 +216,7 @@ describe('CoachConnect', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Preparación deportiva' }))
     act(() => vi.advanceTimersByTime(12000))
     expect(screen.getByRole('radio', { name: 'Preparación deportiva', checked: true })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reanudar avance automático' })).toBeInTheDocument()
-  })
-
-  it('can pause and resume the idle rotation', () => {
-    vi.useFakeTimers()
-    render(<App />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Pausar avance automático' }))
-    act(() => vi.advanceTimersByTime(6000))
-    expect(screen.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reanudar avance automático' }))
-    act(() => vi.advanceTimersByTime(6000))
-    expect(screen.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /avance automático/i })).not.toBeInTheDocument()
   })
 
   it('uses distinct, meaningful martial arts symbols', () => {
