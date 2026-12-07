@@ -25,6 +25,7 @@ from .dependencies import close_auth_client, current_user
 from .schemas import (
     AuthUser,
     AdminOutcomeResolutionRequest,
+    AdminPermissionRequest,
     AdminReportUpdateRequest,
     AdminSanctionCreateRequest,
     AdminSanctionRevokeRequest,
@@ -169,16 +170,21 @@ async def assert_not_blocked(first_user_id: str, second_user_id: str) -> None:
 
 
 async def admin_permission(user_id: str) -> dict[str, Any] | None:
-    rows = await db.select("admin_permissions", select="user_id,is_owner", user_id=f"eq.{user_id}")
+    rows = await db.select("admin_permissions", user_id=f"eq.{user_id}")
     return rows[0] if rows else None
 
 
-async def assert_admin(user_id: str, *, owner_only: bool = False) -> None:
-    permission = await admin_permission(user_id)
-    if not permission:
+def admin_flags(permission: dict[str, Any] | None) -> dict[str, bool]:
+    return {
+        "admin_enabled": bool(permission),
+        "admin_owner": bool(permission and permission.get("is_owner")),
+        "admin_maximum": bool(permission and permission.get("is_maximum")),
+    }
+
+
+async def assert_admin(user_id: str) -> None:
+    if not await admin_permission(user_id):
         raise HTTPException(403, "Acceso reservado al equipo de CoachConnect")
-    if owner_only and not permission.get("is_owner"):
-        raise HTTPException(403, "Solo la cuenta propietaria puede gestionar administradores")
 
 
 @app.post("/api/v1/product-feedback", tags=["feedback"])
@@ -502,8 +508,8 @@ async def me(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
         "role": "consumer",
     }
     return {
-        **profile, "email": user.email, "admin_enabled": bool(permission),
-        "admin_owner": bool(permission and permission.get("is_owner")),
+        **profile, "email": user.email, **admin_flags(permission),
+        "admin_maximum_available": bool(permission and "is_maximum" in permission),
     }
 
 
@@ -536,8 +542,8 @@ async def update_me(payload: ProfileUpdateRequest, user: AuthUser = Depends(curr
         )
     permission = await admin_permission(user.id)
     return {
-        **rows[0], "email": user.email, "admin_enabled": bool(permission),
-        "admin_owner": bool(permission and permission.get("is_owner")),
+        **rows[0], "email": user.email, **admin_flags(permission),
+        "admin_maximum_available": bool(permission and "is_maximum" in permission),
     }
 
 
@@ -2238,7 +2244,7 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
             starts_at=f"lte.{now_iso}", expires_at=f"gt.{now_iso}", revoked_at="is.null",
             order="expires_at.asc",
         ),
-        db.select("admin_permissions", select="user_id,is_owner"),
+        db.select("admin_permissions"),
     )
     permissions_by_user = {item["user_id"]: item for item in permissions}
     profiles_by_id = {item["id"]: item for item in profiles}
@@ -2265,8 +2271,7 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
             "display_name": profile.get("display_name") or auth_user.get("email") or "Usuario",
             "email": auth_user.get("email"),
             "role": profile.get("role", "consumer"),
-            "admin_enabled": user_id in permissions_by_user,
-            "admin_owner": bool(permissions_by_user.get(user_id, {}).get("is_owner")),
+            **admin_flags(permissions_by_user.get(user_id)),
             "account_confirmed": bool(auth_user.get("confirmed_at") or auth_user.get("email_confirmed_at") or auth_user.get("phone_confirmed_at")),
             "created_at": profile.get("created_at") or auth_user.get("created_at"),
             "last_sign_in_at": auth_user.get("last_sign_in_at"),
@@ -2280,13 +2285,19 @@ async def admin_users(user: AuthUser = Depends(current_user)) -> list[dict[str, 
 @app.patch("/api/v1/admin/users/{target_user_id}/permission", tags=["admin"], include_in_schema=False)
 async def admin_user_permission(
     target_user_id: UUID,
-    payload: UserAccessRequest,
+    payload: AdminPermissionRequest,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
-    await assert_admin(user.id, owner_only=True)
-    return await db.rpc("set_admin_permission", {
-        "actor_id": user.id, "target_id": str(target_user_id), "enabled": payload.enabled,
-    })
+    permission = await admin_permission(user.id)
+    if not permission or not (permission.get("is_owner") or permission.get("is_maximum")):
+        raise HTTPException(403, "Solo una cuenta propietaria o un administrador máximo puede gestionar administradores")
+
+    arguments = {"actor_id": user.id, "target_id": str(target_user_id), "enabled": payload.enabled}
+    if "is_maximum" in permission:
+        return await db.rpc("set_admin_level", {**arguments, "maximum": payload.maximum})
+    if payload.maximum is not None:
+        raise HTTPException(503, "El nivel máximo aún no está disponible en esta base de datos")
+    return await db.rpc("set_admin_permission", arguments)
 
 
 @app.patch("/api/v1/admin/users/{target_user_id}/access", tags=["admin"], include_in_schema=False)
@@ -2345,10 +2356,16 @@ async def admin_update_category(
     if payload.parent_id:
         if str(payload.parent_id) == category_id:
             raise HTTPException(422, "Una categoría no puede depender de sí misma")
-        await assert_main_category(payload.parent_id)
-        children = await db.select("categories", select="id", parent_id=f"eq.{category_id}", limit="1")
-        if children:
-            raise HTTPException(422, "Una categoría con subcategorías no puede pasar a ser una subcategoría")
+        current = await db.select("categories", select="parent_id,active", id=f"eq.{category_id}")
+        if not current:
+            raise HTTPException(404, "Categoría no encontrada")
+        changing_parent = current[0]["parent_id"] != str(payload.parent_id)
+        if changing_parent or (payload.active and not current[0]["active"]):
+            await assert_main_category(payload.parent_id)
+        if changing_parent:
+            children = await db.select("categories", select="id", parent_id=f"eq.{category_id}", limit="1")
+            if children:
+                raise HTTPException(422, "Una categoría con subcategorías no puede pasar a ser una subcategoría")
     rows = await db.update("categories", payload.model_dump(mode="json"), id=f"eq.{category_id}")
     if not rows:
         raise HTTPException(404, "Categoría no encontrada")
@@ -2363,6 +2380,23 @@ async def admin_archive_category(category_id: str, user: AuthUser = Depends(curr
     if not rows:
         raise HTTPException(404, "Categoría no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "category.archived", "entity_type": "category", "entity_id": category_id})
+    return rows[0]
+
+
+@app.patch("/api/v1/admin/categories/{category_id}/restore", tags=["admin"], include_in_schema=False)
+async def admin_restore_category(category_id: UUID, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    categories = await db.select("categories", select="id,parent_id,active", id=f"eq.{category_id}")
+    if not categories:
+        raise HTTPException(404, "Categoría no encontrada")
+    parent_id = categories[0]["parent_id"]
+    if parent_id:
+        await assert_main_category(UUID(parent_id))
+    rows = await db.update("categories", {"active": True}, id=f"eq.{category_id}")
+    if not rows:
+        raise HTTPException(404, "Categoría no encontrada")
+    if not categories[0]["active"]:
+        await db.insert("audit_logs", {"actor_id": user.id, "action": "category.restored", "entity_type": "category", "entity_id": str(category_id)})
     return rows[0]
 
 

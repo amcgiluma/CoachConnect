@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { Button } from './ui/button'
@@ -32,18 +32,24 @@ function CategoryDetails({ item }: { item: AdminCategory }) {
   </div>
 }
 
-export function AdminCatalog({ categories, onCreated }: {
+export function AdminCatalog({ categories, onSaved }: {
   categories: AdminCategory[]
-  onCreated: (category: AdminCategory) => void
+  onSaved: (category: AdminCategory) => void
 }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [editing, setEditing] = useState<AdminCategory | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<string | null>(null)
   const [subcategory, setSubcategory] = useState(false)
   const [parentId, setParentId] = useState('')
   const [name, setName] = useState('')
+  const [nameEn, setNameEn] = useState('')
   const [customIdentifier, setCustomIdentifier] = useState<string | null>(null)
   const [sortOrder, setSortOrder] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [created, setCreated] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
+  const [statusScope, setStatusScope] = useState<'editor' | 'catalog'>('editor')
+  const [notice, setNotice] = useState('')
   const roots = categories.filter((item) => item.parent_id === null)
   const parents = roots.filter((item) => item.active)
   const identifier = customIdentifier ?? categoryIdentifier(name)
@@ -58,18 +64,32 @@ export function AdminCatalog({ categories, onCreated }: {
   const proposedOrder = Math.min(10000, Math.max(0, ...siblings.map((item) => item.sort_order)) + 10)
   const ordered = (items: AdminCategory[]) => [...items].sort((a, b) => a.sort_order - b.sort_order || a.name_es.localeCompare(b.name_es, 'es'))
   const rootIds = new Set(roots.map((item) => item.id))
-  const ungrouped = categories.filter((item) => item.parent_id && !rootIds.has(item.parent_id))
+  const visible = (item: AdminCategory) => showArchived || item.active
+  const visibleRoots = roots.filter(visible)
+  const ungrouped = categories.filter((item) => item.parent_id && !rootIds.has(item.parent_id) && visible(item))
 
-  const create = async (event: FormEvent<HTMLFormElement>) => {
+  const setEditor = (item: AdminCategory | null, preserveParent = false) => {
+    setEditing(item)
+    if (!preserveParent) {
+      setSubcategory(Boolean(item?.parent_id))
+      setParentId(item?.parent_id ?? '')
+    }
+    setName(item?.name_es ?? '')
+    setNameEn(item?.name_en ?? '')
+    setCustomIdentifier(item?.slug ?? null)
+    setSortOrder(item ? String(item.sort_order) : '')
+    setError('')
+  }
+
+  const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy) return
-    const form = event.currentTarget
-    const formData = new FormData(form)
     const nameEs = name.trim()
-    const nameEn = String(formData.get('name_en') ?? '').trim()
+    const english = nameEn.trim()
+    setStatusScope('editor')
     setError('')
-    setCreated('')
-    if (nameEs.length < 2 || nameEn.length < 2) {
+    setNotice('')
+    if (nameEs.length < 2 || english.length < 2) {
       setError('Escribe un nombre de al menos dos caracteres en cada idioma.')
       return
     }
@@ -79,32 +99,76 @@ export function AdminCatalog({ categories, onCreated }: {
     }
     setBusy(true)
     try {
-      const row = await api<AdminCategory>('/api/v1/admin/categories', {
-        method: 'POST',
+      const row = await api<AdminCategory>(editing ? `/api/v1/admin/categories/${editing.id}` : '/api/v1/admin/categories', {
+        method: editing ? 'PUT' : 'POST',
         body: JSON.stringify({
-          slug: identifier, name_es: nameEs, name_en: nameEn, parent_id: subcategory ? parentId : null,
-          sort_order: sortOrder === '' ? proposedOrder : Number(sortOrder), active: true,
+          slug: identifier, name_es: nameEs, name_en: english, parent_id: subcategory ? parentId : null,
+          sort_order: sortOrder === '' ? proposedOrder : Number(sortOrder), active: editing?.active ?? true,
         }),
       })
-      onCreated(row)
-      form.reset()
-      setName('')
-      setCustomIdentifier(null)
-      setSortOrder('')
-      setCreated(row.name_es)
+      onSaved(row)
+      setNotice(editing ? `Se ha actualizado «${row.name_es}».` : `Se ha creado «${row.name_es}».`)
+      setEditor(null, !editing)
     } catch (cause) {
       setError(cause instanceof ApiError && cause.status === 409
         ? 'Ese identificador ya existe. Escribe otro en «Identificador interno».'
-        : cause instanceof Error ? cause.message : 'No se pudo crear la categoría.')
+        : cause instanceof Error ? cause.message : 'No se pudo guardar la categoría.')
     } finally {
       setBusy(false)
     }
   }
 
+  const changeVisibility = async (item: AdminCategory) => {
+    setStatusScope('catalog')
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      const row = await api<AdminCategory>(`/api/v1/admin/categories/${item.id}${item.active ? '' : '/restore'}`, {
+        method: item.active ? 'DELETE' : 'PATCH',
+      })
+      onSaved(row)
+      if (editing?.id === item.id) setEditing(row)
+      setArchiveTarget(null)
+      setNotice(item.active ? `Se ha retirado «${row.name_es}» del catálogo.` : `Se ha restaurado «${row.name_es}».`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo cambiar el estado de la categoría.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const renderCategory = (item: AdminCategory) => {
+    const parentRequired = Boolean(item.parent_id && !parents.some((parent) => parent.id === item.parent_id))
+    return <>
+      <CategoryDetails item={item} />
+      <div className="admin-category-actions">
+        <Button type="button" size="sm" variant="outline" aria-label={`Editar ${item.name_es}`} disabled={busy} onClick={() => {
+          setEditor(item)
+          setArchiveTarget(null)
+          heading.current?.focus()
+        }}>Editar</Button>
+        {item.active
+          ? <Button type="button" size="sm" variant="outline" aria-label={`Eliminar ${item.name_es} del catálogo`} disabled={busy}
+              aria-expanded={archiveTarget === item.id} onClick={() => setArchiveTarget(item.id)}>Eliminar</Button>
+          : <Button type="button" size="sm" variant="outline" aria-label={`Restaurar ${item.name_es}`} disabled={busy || parentRequired}
+              title={parentRequired ? 'Restaura primero su categoría principal' : undefined}
+              onClick={() => void changeVisibility(item)}>Restaurar</Button>}
+      </div>
+      {archiveTarget === item.id && <div className="admin-category-confirm" role="group" aria-label={`Retirar ${item.name_es}`}>
+        <p>«{item.name_es}» dejará de aparecer en el catálogo público{childrenByParent.has(item.id) ? ', junto con sus subcategorías' : ''}. Podrás restaurarla.</p>
+        <div className="admin-category-actions">
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setArchiveTarget(null)}>Cancelar</Button>
+          <Button type="button" size="sm" disabled={busy} onClick={() => void changeVisibility(item)}>Confirmar retirada</Button>
+        </div>
+      </div>}
+    </>
+  }
+
   return <div className="admin-catalog">
     <section aria-labelledby="create-category-title">
-      <h2 id="create-category-title">Crear categoría</h2>
-      <form className="admin-catalog-form" onSubmit={create} aria-busy={busy}>
+      <h2 id="create-category-title" ref={heading} tabIndex={-1}>{editing ? `Editar ${editing.name_es}` : 'Crear categoría'}</h2>
+      <form className="admin-catalog-form" onSubmit={save} aria-busy={busy}>
         <fieldset disabled={busy}>
           <div className="admin-catalog-form-grid">
             <label>
@@ -114,7 +178,7 @@ export function AdminCatalog({ categories, onCreated }: {
                 setSortOrder('')
               }} aria-describedby="category-type-hint">
                 <option value="category">Categoría principal</option>
-                <option value="subcategory" disabled={!parents.length}>Subcategoría</option>
+                <option value="subcategory" disabled={!parents.length || Boolean(editing && childrenByParent.has(editing.id))}>Subcategoría</option>
               </select>
               <small id="category-type-hint">{subcategory ? 'Aparece como respuesta al elegir su categoría principal.' : 'Aparece en el selector de actividades de inicio.'}</small>
             </label>
@@ -122,7 +186,9 @@ export function AdminCatalog({ categories, onCreated }: {
               <span>Categoría principal</span>
               <select required value={parentId} onChange={(event) => { setParentId(event.target.value); setSortOrder('') }}>
                 <option value="">Elige una categoría principal</option>
-                {ordered(parents).map((item) => <option value={item.id} key={item.id}>{item.name_es}</option>)}
+                {ordered(roots.filter((item) => item.id !== editing?.id && (item.active || item.id === editing?.parent_id))).map((item) =>
+                  <option value={item.id} key={item.id}>{item.name_es}{!item.active && ' (archivada)'}</option>
+                )}
               </select>
             </label>}
             <label>
@@ -131,7 +197,7 @@ export function AdminCatalog({ categories, onCreated }: {
             </label>
             <label>
               <span>Nombre en inglés</span>
-              <input name="name_en" required minLength={2} maxLength={100} />
+              <input name="name_en" value={nameEn} onChange={(event) => setNameEn(event.target.value)} required minLength={2} maxLength={100} />
             </label>
             <label>
               <span id="category-id-label">Identificador interno</span>
@@ -147,30 +213,39 @@ export function AdminCatalog({ categories, onCreated }: {
             </label>
           </div>
         </fieldset>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {created && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> Se ha creado «{created}».</p>}
-        <Button type="submit" disabled={busy}>{busy ? 'Guardando…' : subcategory ? 'Crear subcategoría' : 'Crear categoría principal'}</Button>
+        {statusScope === 'editor' && error && <p className="form-error" role="alert">{error}</p>}
+        {statusScope === 'editor' && notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}
+        <div className="admin-category-actions">
+          <Button type="submit" disabled={busy}>{editing ? 'Guardar cambios' : subcategory ? 'Crear subcategoría' : 'Crear categoría principal'}</Button>
+          {editing && <Button type="button" variant="outline" disabled={busy} onClick={() => setEditor(null)}>Cancelar edición</Button>}
+        </div>
       </form>
     </section>
 
     <section aria-labelledby="catalog-title">
       <h2 id="catalog-title">Categorías de inicio</h2>
-      {!roots.length && <p>Todavía no hay categorías principales.</p>}
+      <label className="admin-category-archive-filter">
+        <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+        Mostrar archivadas
+      </label>
+      {statusScope === 'catalog' && error && <p className="form-error" role="alert">{error}</p>}
+      {statusScope === 'catalog' && notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}
+      {!visibleRoots.length && <p>No hay categorías principales en esta vista.</p>}
       <ul className="admin-category-groups">
-        {ordered(roots).map((item) => {
-          const children = ordered(childrenByParent.get(item.id) ?? [])
+        {ordered(visibleRoots).map((item) => {
+          const children = ordered((childrenByParent.get(item.id) ?? []).filter(visible))
           return <li key={item.id}>
-            <CategoryDetails item={item} />
+            {renderCategory(item)}
             <p className="admin-category-subheading">{children.length ? 'Subcategorías' : 'Sin subcategorías'}</p>
             {children.length > 0 && <ul aria-label={`Subcategorías de ${item.name_es}`}>
-              {children.map((child) => <li key={child.id}><CategoryDetails item={child} /></li>)}
+              {children.map((child) => <li key={child.id}>{renderCategory(child)}</li>)}
             </ul>}
           </li>
         })}
       </ul>
       {ungrouped.length > 0 && <>
         <h3>Categorías fuera de la jerarquía</h3>
-        <ul className="admin-category-groups">{ordered(ungrouped).map((item) => <li key={item.id}><CategoryDetails item={item} /></li>)}</ul>
+        <ul className="admin-category-groups">{ordered(ungrouped).map((item) => <li key={item.id}>{renderCategory(item)}</li>)}</ul>
       </>}
     </section>
   </div>

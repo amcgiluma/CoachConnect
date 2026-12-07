@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { AdminCatalog, type AdminCategory } from './AdminCatalog'
@@ -11,7 +12,7 @@ it('groups subcategories and submits a new one with its parent and a generated i
   const child = { ...parent, id: 'thai', parent_id: parent.id, slug: 'muay-thai', name_es: 'Muay Thai', name_en: 'Muay Thai', sort_order: 7 }
   const created = vi.fn()
   vi.mocked(api).mockResolvedValue({ ...child, id: 'new', name_es: 'Esgrima histórica' })
-  render(<AdminCatalog categories={[parent, child]} onCreated={created} />)
+  render(<AdminCatalog categories={[parent, child]} onSaved={created} />)
 
   const children = screen.getByRole('list', { name: 'Subcategorías de Artes marciales' })
   expect(within(children).getByText('muay-thai')).toBeInTheDocument()
@@ -27,4 +28,32 @@ it('groups subcategories and submits a new one with its parent and a generated i
     body: JSON.stringify({ slug: 'esgrima-historica', name_es: 'Esgrima histórica', name_en: 'Historical fencing', parent_id: parent.id, sort_order: 17, active: true }),
   })
   expect(created).toHaveBeenCalledOnce()
+})
+
+it('edits, archives and restores a category from the same directory', async () => {
+  const parent: AdminCategory = { id: 'martial', parent_id: null, slug: 'martial', name_es: 'Artes marciales', name_en: 'Martial arts', sort_order: 10, active: true }
+  const edited = { ...parent, name_es: 'Artes marciales y defensa' }
+  vi.mocked(api)
+    .mockResolvedValueOnce(edited)
+    .mockResolvedValueOnce({ ...edited, active: false })
+    .mockResolvedValueOnce(edited)
+
+  function Directory() {
+    const [item, setItem] = useState(parent)
+    return <AdminCatalog categories={[item]} onSaved={setItem} />
+  }
+
+  render(<Directory />)
+  fireEvent.click(screen.getByRole('button', { name: 'Editar Artes marciales' }))
+  expect(screen.getByLabelText('Nombre en español')).toHaveValue(parent.name_es)
+  fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: edited.name_es } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Eliminar Artes marciales y defensa del catálogo' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar retirada' }))
+  expect(await screen.findByText('No hay categorías principales en esta vista.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar archivadas' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Restaurar Artes marciales y defensa' }))
+  expect(await screen.findByRole('button', { name: 'Eliminar Artes marciales y defensa del catálogo' })).toBeInTheDocument()
+  expect(api).toHaveBeenNthCalledWith(2, '/api/v1/admin/categories/martial', { method: 'DELETE' })
+  expect(api).toHaveBeenNthCalledWith(3, '/api/v1/admin/categories/martial/restore', { method: 'PATCH' })
 })

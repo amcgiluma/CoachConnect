@@ -483,26 +483,31 @@ def test_admin_routes_are_omitted_from_openapi_and_require_a_permission(monkeypa
     assert error.value.status_code == 403
 
 
-def test_only_owner_can_manage_administrators(monkeypatch) -> None:
+def test_only_owner_and_maximum_admins_can_manage_administrators(monkeypatch) -> None:
     class PermissionDatabase:
         async def select(self, table: str, select: str = "*", **filters):
             assert table == "admin_permissions"
-            return [{"user_id": filters["user_id"][3:], "is_owner": filters["user_id"] == "eq.owner-1"}]
+            return [{
+                "user_id": filters["user_id"][3:], "is_owner": filters["user_id"] == "eq.owner-1",
+                "is_maximum": filters["user_id"] == "eq.maximum-1",
+            }]
 
         async def rpc(self, function: str, payload: dict):
-            assert function == "set_admin_permission"
-            assert payload["actor_id"] == "owner-1"
-            return {"id": payload["target_id"], "admin_enabled": payload["enabled"]}
+            assert function == "set_admin_level"
+            assert payload["actor_id"] in {"owner-1", "maximum-1"}
+            assert payload["maximum"] is True
+            return {"id": payload["target_id"], "admin_enabled": payload["enabled"], "admin_maximum": payload["maximum"]}
 
     monkeypatch.setattr(main_module, "db", PermissionDatabase())
     target = main_module.UUID("00000000-0000-4000-8000-000000000022")
-    request = main_module.UserAccessRequest(enabled=True)
+    request = main_module.AdminPermissionRequest(enabled=True, maximum=True)
     with pytest.raises(HTTPException) as error:
         asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id="admin-1")))
     assert error.value.status_code == 403
-    assert asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id="owner-1"))) == {
-        "id": str(target), "admin_enabled": True,
-    }
+    for actor in ("owner-1", "maximum-1"):
+        assert asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id=actor))) == {
+            "id": str(target), "admin_enabled": True, "admin_maximum": True,
+        }
 
 
 def test_admin_creates_a_subcategory_under_an_active_root(monkeypatch) -> None:
@@ -527,6 +532,26 @@ def test_admin_creates_a_subcategory_under_an_active_root(monkeypatch) -> None:
     ))
     assert row["sort_order"] == 20
     assert row["parent_id"] == parent_id
+
+
+def test_admin_restores_a_category_without_overwriting_its_fields(monkeypatch) -> None:
+    class CatalogDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}]
+            return [{"parent_id": None, "active": False}]
+
+        async def update(self, table: str, payload: dict, **filters):
+            assert table == "categories" and payload == {"active": True}
+            return [{"name_es": "Artes marciales", **payload}]
+
+        async def insert(self, table: str, payload: dict):
+            assert table == "audit_logs" and payload["action"] == "category.restored"
+
+    monkeypatch.setattr(main_module, "db", CatalogDatabase())
+    category_id = main_module.UUID("00000000-0000-4000-8000-000000000022")
+    row = asyncio.run(main_module.admin_restore_category(category_id, AuthUser(id="admin-1")))
+    assert row == {"name_es": "Artes marciales", "active": True}
 
 
 def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeypatch) -> None:

@@ -62,6 +62,10 @@
   --info-ink: #315d7d;
   --info-line: #527a99;
   --violet-surface: #e6e1ff;
+  --admin-normal-surface: #e6e1ff;
+  --admin-normal-ink: #3e226b;
+  --admin-maximum-surface: #512780;
+  --admin-maximum-ink: #fff;
   --rating: #856100;
   --map-surface: #e8ebdf;
   --map-line: #d1d6cb;

@@ -391,6 +391,16 @@ class UserAccessRequest(BaseModel):
     enabled: bool
 
 
+class AdminPermissionRequest(UserAccessRequest):
+    maximum: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_level(self):
+        if not self.enabled and self.maximum is not None:
+            raise ValueError("El nivel máximo solo se indica al conceder o modificar el permiso")
+        return self
+
+
 class AdminSanctionCreateRequest(BaseModel):
     user_id: str
     kind: Literal["account", "messaging", "training"]

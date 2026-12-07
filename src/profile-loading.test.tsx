@@ -85,23 +85,33 @@ describe('profile loading transitions', () => {
     expect(apiMock.mock.calls.every(([path]) => !path.startsWith('/api/v1/admin/'))).toBe(true)
   })
 
-  it.each([true, false])('only shows permission actions to the owner (%s)', async (isOwner) => {
+  it.each(['owner', 'maximum', 'normal'])('shows role badges and limits permission actions for %s', async (role) => {
     window.history.replaceState(null, '', '/admin?tab=users')
     apiMock.mockImplementation(async (path: string) => {
-      if (path === '/api/v1/me') return { id: 'coach-1', role: 'coach', admin_enabled: true, admin_owner: isOwner }
+      if (path === '/api/v1/me') return {
+        id: 'coach-1', role: 'coach', admin_enabled: true, admin_owner: role === 'owner',
+        admin_maximum: role === 'maximum', admin_maximum_available: true,
+      }
       if (path === '/api/v1/admin/users') return [
-        { id: isOwner ? 'coach-1' : 'owner-1', display_name: 'Juanma', role: 'consumer', admin_enabled: true, admin_owner: true, access_enabled: true, account_confirmed: true },
-        { id: 'client-1', display_name: 'Lucía Cliente', role: 'consumer', admin_enabled: false, admin_owner: false, access_enabled: true, account_confirmed: true },
+        { id: 'owner-1', display_name: 'Juanma', role: 'consumer', admin_enabled: true, admin_owner: true, access_enabled: true, account_confirmed: true },
+        { id: 'maximum-1', display_name: 'Máximo', role: 'consumer', admin_enabled: true, admin_maximum: true, access_enabled: true, account_confirmed: true },
+        { id: 'admin-1', display_name: 'Álvaro', role: 'consumer', admin_enabled: true, access_enabled: true, account_confirmed: true },
       ]
       if (path === '/api/v1/feedback/pending') return { items: [] }
       return []
     })
     render(<App />)
     const owner = within((await screen.findByText('Juanma')).closest('article')!)
-    expect(owner.getByText('Cuenta propietaria')).toBeInTheDocument()
+    const maximum = within(screen.getByText('Máximo').closest('article')!)
+    const normal = within(screen.getByText('Álvaro').closest('article')!)
+    expect(owner.getByText('Cuenta propietaria')).toHaveClass('role-maximum')
+    expect(maximum.getByText('Administrador máximo')).toHaveClass('role-maximum')
+    expect(normal.getByText('Administrador')).toHaveClass('role-admin')
     expect(owner.queryByRole('button', { name: /retirar permiso|revocar acceso/i })).not.toBeInTheDocument()
-    if (isOwner) expect(screen.getByRole('button', { name: 'Hacer administrador' })).toBeInTheDocument()
-    else expect(screen.queryByRole('button', { name: 'Hacer administrador' })).not.toBeInTheDocument()
+    if (role === 'normal') expect(normal.queryByRole('button', { name: 'Hacer administrador máximo' })).not.toBeInTheDocument()
+    else expect(normal.getByRole('button', { name: 'Hacer administrador máximo' })).toBeInTheDocument()
+    if (role === 'owner') expect(maximum.getByRole('button', { name: 'Quitar nivel máximo' })).toBeInTheDocument()
+    else expect(maximum.queryByRole('button', { name: 'Quitar nivel máximo' })).not.toBeInTheDocument()
   })
 
   it('mounts the professional portal only after all overview data is ready', async () => {

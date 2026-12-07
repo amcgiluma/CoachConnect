@@ -515,7 +515,8 @@ a { color: inherit; text-decoration: none; }
 .admin-user-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .role-badge, .access-badge, .admin-user-badges .status-pill { display: inline-flex; padding: 5px 8px; border-radius: 4px; background: var(--surface-muted); font: 600 12px/1.35 var(--mono); white-space: normal; }
 .role-badge.role-coach, .admin-user-badges .status-verified { background: var(--success-surface); }
-.role-badge.role-admin { background: var(--violet-surface); }
+.role-badge.role-admin { background: var(--admin-normal-surface); color: var(--admin-normal-ink); }
+.role-badge.role-maximum { background: var(--admin-maximum-surface); color: var(--admin-maximum-ink); }
 .access-badge.active { color: var(--success-ink); }
 .access-badge.revoked, .admin-user-badges .status-suspended, .admin-user-badges .status-rejected { color: var(--danger-ink); background: var(--danger-surface); }
 .admin-user-badges .sanction-badge { font-size: 12px; }
@@ -529,7 +530,12 @@ a { color: inherit; text-decoration: none; }
 .admin-catalog-form { display: grid; justify-items: start; gap: 16px; margin-top: 16px; padding: 18px; border: 1px solid var(--line); background: var(--surface); }
 .admin-catalog-form fieldset { border: 0; margin: 0; padding: 0; width: 100%; min-width: 0; }
 .admin-catalog-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 172px), 1fr)); gap: 16px 12px; }
-.admin-catalog-form small, .admin-category-details span, .admin-category-details dt, .admin-category-subheading { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.admin-catalog-form small, .admin-category-details span, .admin-category-details dt, .admin-category-archive-filter { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 36px; margin-top: 8px; font-size: 13px; }
+.admin-category-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.admin-category-actions .button { min-height: 36px; }
+.admin-category-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--control-border); background: var(--surface-muted); }
+.admin-category-confirm p { font-size: 13px; overflow-wrap: anywhere; }
+.admin-category-subheading { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .admin-category-created { display: flex; align-items: center; gap: 6px; color: var(--success-ink); overflow-wrap: anywhere; }
 .admin-category-created svg { width: 17px; flex: none; }
 .admin-category-groups, .admin-category-groups ul { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }

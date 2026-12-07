@@ -67,6 +67,8 @@ export type Profile = {
   role: 'consumer' | 'coach' | 'admin'
   admin_enabled?: boolean
   admin_owner?: boolean
+  admin_maximum?: boolean
+  admin_maximum_available?: boolean
   email?: string | null
   city?: string | null
   avatar_url?: string | null
@@ -241,6 +243,7 @@ type AdminUser = {
   role: Profile['role']
   admin_enabled: boolean
   admin_owner: boolean
+  admin_maximum: boolean
   account_confirmed: boolean
   created_at?: string | null
   last_sign_in_at?: string | null
@@ -4095,7 +4098,7 @@ function AdminRoute() {
   const { user, loading } = useAuth()
   const { search } = useLocation()
   const userId = user?.id
-  const [access, setAccess] = useState<{ userId: string; allowed: boolean; owner: boolean } | null>(null)
+  const [access, setAccess] = useState<{ userId: string; profile: Profile | null } | null>(null)
   useEffect(() => {
     if (!userId) return
     let controller: AbortController
@@ -4104,8 +4107,8 @@ function AdminRoute() {
       const request = new AbortController()
       controller = request
       api<Profile>('/api/v1/me', { signal: request.signal, cache: 'no-store' })
-        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, allowed: profile.admin_enabled === true, owner: profile.admin_owner === true }) })
-        .catch(() => { if (!request.signal.aborted) setAccess({ userId, allowed: false, owner: false }) })
+        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, profile }) })
+        .catch(() => { if (!request.signal.aborted) setAccess({ userId, profile: null }) })
     }
     check()
     window.addEventListener('focus', check)
@@ -4115,11 +4118,21 @@ function AdminRoute() {
     }
   }, [userId, search])
   if (loading || (userId && access?.userId !== userId)) return <LoadingPage />
-  if (!userId || !access?.allowed) return <Navigate to="/" replace />
-  return <Admin key={userId} userId={userId} isOwner={access.owner} />
+  if (!userId || !access?.profile?.admin_enabled) return <Navigate to="/" replace />
+  return <Admin key={userId} userId={userId} profile={access.profile} />
 }
 
-function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
+const adminPermissionActions = {
+  grant: { button: 'Hacer administrador', title: '¿Conceder el permiso de administración?', body: 'podrá revisar archivos privados y moderar cuentas.', enabled: true },
+  maximum: { button: 'Hacer administrador máximo', title: '¿Conceder el nivel máximo?', body: 'podrá conceder el nivel máximo y gestionar otros administradores.', enabled: true, maximum: true },
+  downgrade: { button: 'Quitar nivel máximo', title: '¿Retirar el nivel máximo?', body: 'conservará el acceso como administrador normal.', enabled: true, maximum: false },
+  revoke: { button: 'Retirar permiso de administración', title: '¿Retirar el permiso de administración?', body: 'perderá el acceso al panel de administración.', enabled: false },
+} as const
+
+type AdminPermissionAction = keyof typeof adminPermissionActions
+
+function Admin({ userId, profile }: { userId: string; profile: Profile }) {
+  const canManageAdmins = profile.admin_owner || profile.admin_maximum
   const [reports, setReports] = useState<any[]>([])
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
@@ -4134,7 +4147,7 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
   const [verificationFilter, setVerificationFilter] = useState('all')
   const [adminError, setAdminError] = useState('')
   const [params, setParams] = useSearchParams()
-  const [permissionTarget, setPermissionTarget] = useState<AdminUser | null>(null)
+  const [permissionChange, setPermissionChange] = useState<{ target: AdminUser; action: AdminPermissionAction } | null>(null)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const coachId = params.get('coach')
   const tab = coachId ? 'validation' : params.get('tab') || 'validation'
@@ -4162,7 +4175,9 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
       users.filter((item) => {
         const query = userQuery.trim().toLocaleLowerCase('es')
         const matchesQuery = !query || item.display_name.toLocaleLowerCase('es').includes(query) || item.email?.toLocaleLowerCase('es').includes(query)
-        const matchesRole = roleFilter === 'all' || (roleFilter === 'admin' ? item.admin_enabled : item.role === roleFilter)
+        const matchesRole = roleFilter === 'all' ||
+          (roleFilter === 'maximum' && (item.admin_maximum || item.admin_owner)) ||
+          (roleFilter === 'admin' && item.admin_enabled) || item.role === roleFilter
         const matchesAccess = accessFilter === 'all' || (accessFilter === 'active' ? item.access_enabled : !item.access_enabled)
         const matchesVerification = verificationFilter === 'all' || (verificationFilter === 'not_coach' ? !item.coach : item.coach?.verification_status === verificationFilter)
         return matchesQuery && matchesRole && matchesAccess && matchesVerification
@@ -4187,16 +4202,20 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
     }
   }
   const setUserPermission = async () => {
-    if (!isOwner || !permissionTarget || permissionTarget.admin_owner) return
+    if (!canManageAdmins || !permissionChange) return
+    const { target, action } = permissionChange
+    const decision = adminPermissionActions[action]
     setPermissionBusy(true)
     try {
-      const updated = await api<{ id: string; admin_enabled: boolean }>(`/api/v1/admin/users/${permissionTarget.id}/permission`, {
+      const updated = await api<{ id: string; admin_enabled: boolean; admin_maximum?: boolean }>(`/api/v1/admin/users/${target.id}/permission`, {
         method: 'PATCH',
-        body: JSON.stringify({ enabled: !permissionTarget.admin_enabled }),
+        body: JSON.stringify({ enabled: decision.enabled, maximum: 'maximum' in decision ? decision.maximum : undefined }),
       })
-      setUsers((items) => items.map((item) => item.id === updated.id ? { ...item, admin_enabled: updated.admin_enabled } : item))
-      setPermissionTarget(null)
-      toast.success(updated.admin_enabled ? 'Permiso de administración concedido' : 'Permiso de administración retirado')
+      setUsers((items) => items.map((item) => item.id === updated.id
+        ? { ...item, admin_enabled: updated.admin_enabled, admin_maximum: updated.admin_maximum ?? false }
+        : item))
+      setPermissionChange(null)
+      toast.success('Permiso de administración actualizado')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo cambiar el permiso')
     } finally {
@@ -4309,15 +4328,13 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
           </Link>
         ))}
       </nav>
-      {isOwner && permissionTarget && <ConfirmDialog
+      {canManageAdmins && permissionChange && <ConfirmDialog
         kind="decision"
-        title={permissionTarget.admin_enabled ? '¿Retirar el permiso de administración?' : '¿Conceder el permiso de administración?'}
-        copy={permissionTarget.admin_enabled
-          ? `${permissionTarget.display_name} perderá el acceso al panel de administración.`
-          : `${permissionTarget.display_name} podrá revisar archivos privados y moderar cuentas.`}
-        confirmLabel={permissionTarget.admin_enabled ? 'Retirar permiso' : 'Conceder permiso'}
+        title={adminPermissionActions[permissionChange.action].title}
+        copy={`${permissionChange.target.display_name} ${adminPermissionActions[permissionChange.action].body}`}
+        confirmLabel={adminPermissionActions[permissionChange.action].button}
         busy={permissionBusy}
-        onCancel={() => setPermissionTarget(null)}
+        onCancel={() => setPermissionChange(null)}
         onConfirm={() => void setUserPermission()}
       />}
       {tab === 'feedback' && <FeedbackInbox key={userId} />}
@@ -4353,6 +4370,7 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
                 <option value="coach">Entrenadores</option>
                 <option value="consumer">Clientes</option>
                 <option value="admin">Administradores</option>
+                <option value="maximum">Administradores máximos y propietario</option>
               </select>
             </label>
             <label>
@@ -4387,15 +4405,26 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
                 </div>
                 <div className="admin-user-badges">
                   <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : 'Cliente'}</span>
-                  {item.admin_enabled && <span className="role-badge role-admin">{item.admin_owner ? 'Cuenta propietaria' : 'Administrador'}</span>}
+                  {item.admin_enabled && <span className={`role-badge ${item.admin_owner || item.admin_maximum ? 'role-maximum' : 'role-admin'}`}>
+                    {item.admin_owner ? 'Cuenta propietaria' : item.admin_maximum ? 'Administrador máximo' : 'Administrador'}
+                  </span>}
                   <span className={`access-badge ${item.access_enabled ? 'active' : 'revoked'}`}>{item.access_enabled ? 'Acceso activo' : 'Acceso revocado'}</span>
                   {item.coach && <span className={`status-pill status-${item.coach.verification_status}`}>{verificationLabels[item.coach.verification_status] || item.coach.verification_status}</span>}
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
                   {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
-                  {isOwner && !item.admin_owner && item.id !== userId && (item.admin_enabled || (item.access_enabled && item.account_confirmed)) && (
-                    <button onClick={() => setPermissionTarget(item)}>{item.admin_enabled ? 'Retirar permiso de administración' : 'Hacer administrador'}</button>
+                  {canManageAdmins && !item.admin_owner && item.id !== userId && (
+                    item.admin_maximum ? (profile.admin_owner && item.access_enabled &&
+                      <button onClick={() => setPermissionChange({ target: item, action: 'downgrade' })}>Quitar nivel máximo</button>
+                    ) : <>
+                      {item.admin_enabled
+                        ? <button onClick={() => setPermissionChange({ target: item, action: 'revoke' })}>Retirar permiso de administración</button>
+                        : item.access_enabled && item.account_confirmed &&
+                          <button onClick={() => setPermissionChange({ target: item, action: 'grant' })}>Hacer administrador</button>}
+                      {profile.admin_maximum_available && item.access_enabled && item.account_confirmed &&
+                        <button onClick={() => setPermissionChange({ target: item, action: 'maximum' })}>Hacer administrador máximo</button>}
+                    </>
                   )}
                   {item.coach && <button onClick={() => setCoachStatus(item.id, item.coach?.verification_status === 'verified' ? 'suspended' : 'verified', item.coach?.verification_status === 'verified' ? 'Validez retirada por administración' : 'Validez concedida por administración')}>{item.coach.verification_status === 'verified' ? 'Retirar validez' : 'Dar validez'}</button>}
                   {(!item.admin_owner || !item.access_enabled) && (
@@ -4502,7 +4531,9 @@ function Admin({ userId, isOwner }: { userId: string; isOwner: boolean }) {
         </div>
       )}
       {tab === 'catalog' && (catalog
-        ? <AdminCatalog categories={catalog} onCreated={(item) => setCatalog((items) => [...(items ?? []), item])} />
+        ? <AdminCatalog categories={catalog} onSaved={(item) => setCatalog((items) => items?.some((existing) => existing.id === item.id)
+          ? items.map((existing) => existing.id === item.id ? item : existing)
+          : [...(items ?? []), item])} />
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'matching' && (
