@@ -90,11 +90,12 @@
 .home-category-photo {
   position: absolute;
   inset: 0;
+  z-index: 0;
   display: block;
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(1.02);
+  transform: translate3d(0, 0, 0) scale(1.01);
   will-change: transform, opacity;
-  transition: opacity 640ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .home-category-photo img {
@@ -105,15 +106,14 @@
   filter: saturate(0.92) contrast(1.05) brightness(0.94);
 }
 
+.home-category-photo.is-previous {
+  z-index: 1;
+  opacity: 0;
+}
+
 .home-category-photo.is-selected {
   z-index: 2;
   opacity: var(--photo-opacity);
-}
-
-.home-category-photo.is-leaving {
-  z-index: 1;
-  opacity: 0;
-  animation: home-photo-leave 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .home-category-photo.is-first {
@@ -121,39 +121,24 @@
 }
 
 .home-category-photo.is-entering {
-  animation: home-photo-slide 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: home-photo-slide 720ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes home-photo-open {
   from {
-    opacity: 0;
     transform: translate3d(0, 0, 0) scale(1.05);
   }
   to {
-    opacity: var(--photo-opacity);
     transform: translate3d(0, 0, 0) scale(1.01);
   }
 }
 
 @keyframes home-photo-slide {
   from {
-    opacity: 0;
     transform: translate3d(calc(var(--photo-offset) * 2.2), 0, 0) scale(1.045);
   }
   to {
-    opacity: var(--photo-opacity);
     transform: translate3d(0, 0, 0) scale(1.01);
-  }
-}
-
-@keyframes home-photo-leave {
-  from {
-    opacity: var(--photo-opacity);
-    transform: translate3d(0, 0, 0) scale(1.01);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(calc(var(--photo-offset) * -1.1), 0, 0) scale(0.99);
   }
 }
 
@@ -674,7 +659,7 @@
   .home-category-photo,
   .home-category-photo.is-first,
   .home-category-photo.is-entering,
-  .home-category-photo.is-leaving,
+  .home-category-photo.is-previous,
   .home-category-copy-body,
   .home-category-option[aria-checked='true'].is-rotating::before,
   .home-featured-cue.is-lit svg {

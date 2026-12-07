@@ -40,7 +40,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const scene = useRef<HTMLDivElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
-  const wheel = useRef({ time: -Infinity, direction: 0, distance: 0, moved: false })
+  const wheel = useRef({ time: -Infinity, lastSwitch: -Infinity, direction: 0, distance: 0, moved: false })
   const lastPageScroll = useRef(-Infinity)
   const downPulseTimer = useRef<number | null>(null)
   const touchSwipe = useRef({ active: false, startX: 0, startY: 0, lastX: 0, locked: false, horizontal: false })
@@ -205,7 +205,9 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
       gesture.distance += Math.abs(event.deltaY) * scale
       if (gesture.distance >= 36) {
+        if (event.timeStamp - gesture.lastSwitch < 260) return
         gesture.moved = true
+        gesture.lastSwitch = event.timeStamp
         setPreview((current) => ({
           index,
           previous: current.index,
@@ -331,11 +333,11 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
             {categories.map((item, index) => {
               const visual = getCategoryVisual(item.id)
               const selected = index === preview.index
-              const leaving = index === preview.previous && preview.previous !== preview.index
+              const previous = index === preview.previous && preview.previous !== preview.index
               const stateClass = selected
                 ? `is-selected ${preview.direction ? 'is-entering' : 'is-first'}`
-                : leaving
-                  ? 'is-leaving'
+                : previous
+                  ? 'is-previous'
                   : ''
               return (
                 <picture
@@ -348,8 +350,8 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                     alt=""
                     width={800}
                     height={600}
-                    {...{ fetchpriority: selected ? 'high' : 'low' }}
-                    decoding="async"
+                    {...{ fetchpriority: selected ? 'high' : 'auto' }}
+                    decoding="sync"
                     style={{ objectPosition: visual.objectPosition }}
                   />
                 </picture>
