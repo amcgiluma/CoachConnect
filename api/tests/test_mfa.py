@@ -1,11 +1,14 @@
 import asyncio
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi import HTTPException
 
 import app.dependencies as dependencies_module
+import app.main as main_module
 import app.services as services_module
+from app.schemas import AuthUser, RecoveryCodeVerifyRequest
 
 
 class _FakeResponse:
@@ -97,3 +100,134 @@ def test_current_user_fails_closed_when_mfa_status_cannot_be_verified(monkeypatc
         asyncio.run(dependencies_module.current_user("Bearer aal1-token"))
 
     assert exc_info.value.status_code == 503
+
+
+def test_recovery_codes_generation_normalization_and_verification() -> None:
+    codes, hashes = services_module.generate_recovery_codes()
+    assert len(codes) == services_module.RECOVERY_CODE_COUNT
+    assert len(set(codes)) == services_module.RECOVERY_CODE_COUNT
+    assert len(hashes) == len(codes)
+
+    first_code = codes[0]
+    assert "-" in first_code
+    assert services_module.verify_recovery_code_hash(first_code, hashes[0])
+    assert services_module.verify_recovery_code_hash(first_code.lower().replace("-", " "), hashes[0])
+    assert not services_module.verify_recovery_code_hash("ZZZZ-ZZZZ", hashes[0])
+
+
+def test_verify_recovery_code_consumes_code_and_records_session(monkeypatch) -> None:
+    codes, hashes = services_module.generate_recovery_codes(2)
+    stored_rows = [
+        {"id": "code-1", "code_hash": hashes[0], "used_at": None},
+        {"id": "code-2", "code_hash": hashes[1], "used_at": None},
+    ]
+    recorded_sessions: list[dict[str, Any]] = []
+
+    class FakeDb:
+        async def select(self, table: str, select: str = "*", **filters: str):
+            assert table == "mfa_recovery_codes"
+            return [row for row in stored_rows if row["used_at"] is None]
+
+        async def request(self, method: str, table: str, *, params=None, json=None, prefer=None):
+            assert method == "PATCH" and table == "mfa_recovery_codes"
+            target_id = params["id"].split(".", 1)[1]
+            for row in stored_rows:
+                if row["id"] == target_id and row["used_at"] is None:
+                    row["used_at"] = json["used_at"]
+                    return [row]
+            return []
+
+        async def upsert(self, table: str, payload: dict[str, Any], on_conflict: str):
+            assert table == "mfa_recovery_sessions"
+            recorded_sessions.append(payload)
+            return payload
+
+    monkeypatch.setattr(main_module, "db", FakeDb())
+    user = AuthUser(id="00000000-0000-0000-0000-000000000010", email="ana@example.com")
+    session_id = "11111111-1111-1111-1111-111111111111"
+
+    result = asyncio.run(
+        main_module.verify_my_mfa_recovery_code(
+            RecoveryCodeVerifyRequest(code=codes[0]),
+            auth_session=(user, session_id),
+        )
+    )
+    assert result == {"verified": True, "remaining": 1}
+    assert recorded_sessions[0]["session_id"] == session_id
+
+    # Reusing the same code must fail.
+    with pytest.raises(HTTPException) as reuse_err:
+        asyncio.run(
+            main_module.verify_my_mfa_recovery_code(
+                RecoveryCodeVerifyRequest(code=codes[0]),
+                auth_session=(user, session_id),
+            )
+        )
+    assert reuse_err.value.status_code == 400
+
+
+def test_admin_mfa_permission_hierarchy_protects_owner_and_maximum_admins() -> None:
+    owner = {"user_id": "owner-1", "is_owner": True, "is_maximum": True}
+    maximum = {"user_id": "max-1", "is_owner": False, "is_maximum": True}
+    regular_admin = {"user_id": "admin-1", "is_owner": False, "is_maximum": False}
+
+    # Any admin can manage a standard consumer/coach
+    assert main_module._can_manage_target_mfa("admin-1", regular_admin, "consumer-1", None)[0] is True
+    # Regular admin cannot manage another admin, maximum, or owner
+    assert main_module._can_manage_target_mfa("admin-1", regular_admin, "admin-2", {"is_owner": False, "is_maximum": False})[0] is False
+    assert main_module._can_manage_target_mfa("admin-1", regular_admin, "owner-1", owner)[0] is False
+    # Maximum admin can manage a regular admin, but not the owner or another maximum
+    assert main_module._can_manage_target_mfa("max-1", maximum, "admin-1", regular_admin)[0] is True
+    assert main_module._can_manage_target_mfa("max-1", maximum, "owner-1", owner)[0] is False
+    assert main_module._can_manage_target_mfa("max-1", maximum, "max-2", {"is_owner": False, "is_maximum": True})[0] is False
+    # Owner can manage everyone
+    assert main_module._can_manage_target_mfa("owner-1", owner, "max-1", maximum)[0] is True
+    assert main_module._can_manage_target_mfa("owner-1", owner, "admin-1", regular_admin)[0] is True
+
+
+def test_admin_reset_factor_and_recovery_codes_log_audit_entries(monkeypatch) -> None:
+    deleted_factors: list[tuple[str, str]] = []
+    deleted_tables: list[str] = []
+    audit_actions: list[str] = []
+
+    async def fake_admin_permission(uid: str):
+        if uid == "00000000-0000-0000-0000-000000000001":
+            return {"user_id": uid, "is_owner": True, "is_maximum": True}
+        return None
+
+    async def fake_delete_factor(uid: str, fid: str):
+        deleted_factors.append((uid, fid))
+
+    async def fake_list_factors(uid: str):
+        return []
+
+    class FakeDb:
+        async def select(self, table: str, select: str = "*", **filters: str):
+            if table == "profiles":
+                return [{"id": "00000000-0000-0000-0000-000000000002", "display_name": "Cliente", "role": "consumer"}]
+            return []
+
+        async def delete(self, table: str, **filters: str):
+            deleted_tables.append(table)
+            return []
+
+        async def insert(self, table: str, payload: dict[str, Any]):
+            if table == "audit_logs":
+                audit_actions.append(payload["action"])
+            return payload
+
+    monkeypatch.setattr(main_module, "admin_permission", fake_admin_permission)
+    monkeypatch.setattr(main_module, "auth_admin_delete_user_factor", fake_delete_factor)
+    monkeypatch.setattr(main_module, "auth_admin_list_user_factors", fake_list_factors)
+    monkeypatch.setattr(main_module, "db", FakeDb())
+
+    actor = AuthUser(id="00000000-0000-0000-0000-000000000001", email="owner@coachconnect.local")
+    target = UUID("00000000-0000-0000-0000-000000000002")
+    factor = UUID("00000000-0000-0000-0000-000000000099")
+
+    asyncio.run(main_module.admin_reset_user_mfa_factor(target, factor, actor))
+    asyncio.run(main_module.admin_reset_user_mfa_recovery_codes(target, actor))
+
+    assert deleted_factors == [(str(target), str(factor))]
+    assert set(deleted_tables) == {"mfa_recovery_codes", "mfa_recovery_sessions"}
+    assert audit_actions == ["user.mfa.factor_reset", "user.mfa.recovery_codes_reset"]

@@ -431,3 +431,7 @@ class AdminReportUpdateRequest(BaseModel):
 class OAuthUrlResponse(BaseModel):
     provider: str
     url: str
+
+
+class RecoveryCodeVerifyRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=32)

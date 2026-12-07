@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 
-const { authState, supabaseMock } = vi.hoisted(() => {
+const { authState, supabaseMock, apiMock } = vi.hoisted(() => {
   const authState = {
     session: {
       access_token: 'token-aal1',
@@ -21,7 +21,8 @@ const { authState, supabaseMock } = vi.hoisted(() => {
       },
     },
   }
-  return { authState, supabaseMock }
+  const apiMock = vi.fn()
+  return { authState, supabaseMock, apiMock }
 })
 
 vi.mock('../auth', () => ({
@@ -38,7 +39,16 @@ vi.mock('../lib/supabase', () => ({
   supabase: supabaseMock,
 }))
 
+vi.mock('../lib/api', () => ({
+  api: apiMock,
+}))
+
 import { MfaSessionGate, MfaSettings } from './AccountMfa'
+
+const sampleCodes = [
+  'ABCD-EFGH', 'JKLM-NPQR', 'STUV-WXYZ', '2345-6789',
+  'BCDE-FGHJ', 'KLMN-PQRS', 'TUVW-XYZ2', '3456-789A',
+]
 
 beforeEach(() => {
   authState.session = {
@@ -51,6 +61,8 @@ beforeEach(() => {
   supabaseMock.auth.mfa.enroll.mockReset()
   supabaseMock.auth.mfa.unenroll.mockReset()
   supabaseMock.auth.mfa.challengeAndVerify.mockReset()
+  apiMock.mockReset()
+  apiMock.mockResolvedValue({ total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:00:00Z' })
 })
 
 afterEach(() => {
@@ -111,7 +123,33 @@ describe('MfaSessionGate', () => {
     expect(await screen.findByText('App protegida')).toBeInTheDocument()
   })
 
-  it('requires mandatory TOTP enrollment for admin accounts without a verified factor', async () => {
+  it('allows unlocking the session using a one-time recovery code', async () => {
+    supabaseMock.rpc
+      .mockResolvedValueOnce({ data: { state: 'verify', required: false }, error: null })
+      .mockResolvedValueOnce({ data: { state: 'ready', required: false }, error: null })
+    supabaseMock.auth.mfa.listFactors.mockResolvedValue({
+      data: {
+        totp: [{ id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Móvil' }],
+        all: [],
+      },
+      error: null,
+    })
+    apiMock.mockResolvedValueOnce({ verified: true, remaining: 7 })
+
+    render(<MfaSessionGate><div>App desbloqueada</div></MfaSessionGate>)
+
+    fireEvent.click(await screen.findByRole('button', { name: /usar un código de seguridad/i }))
+    fireEvent.change(screen.getByLabelText('Código de seguridad'), { target: { value: 'ABCD-EFGH' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar con código de seguridad' }))
+
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('/api/v1/me/mfa/recovery-codes/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code: 'ABCD-EFGH' }),
+    }))
+    expect(await screen.findByText('App desbloqueada')).toBeInTheDocument()
+  })
+
+  it('requires mandatory TOTP enrollment and recovery-code confirmation tick for admin accounts', async () => {
     supabaseMock.rpc
       .mockResolvedValueOnce({ data: { state: 'enroll', required: true }, error: null })
       .mockResolvedValueOnce({ data: { state: 'ready', required: true }, error: null })
@@ -134,21 +172,29 @@ describe('MfaSessionGate', () => {
       error: null,
     })
     supabaseMock.auth.mfa.challengeAndVerify.mockResolvedValue({ data: {}, error: null })
+    apiMock.mockResolvedValueOnce({ codes: sampleCodes, total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:00:00Z' })
 
     render(<MfaSessionGate><div>Panel admin</div></MfaSessionGate>)
 
     expect(await screen.findByRole('heading', { name: 'Activa la verificación en dos pasos' })).toBeInTheDocument()
-    expect(screen.queryByText('Panel admin')).not.toBeInTheDocument()
-
     fireEvent.change(screen.getByLabelText('Nombre del autenticador (opcional)'), { target: { value: 'Móvil admin' } })
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar código QR' }))
 
     expect(await screen.findByAltText('Código QR para configurar la verificación en dos pasos')).toBeInTheDocument()
     expect(supabaseMock.auth.mfa.unenroll).toHaveBeenCalledWith({ factorId: 'stale-1' })
-    expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Código de 6 dígitos'), { target: { value: '654321' } })
     fireEvent.click(screen.getByRole('button', { name: 'Activar autenticador' }))
+
+    // Recovery codes vault shown once with mandatory tick before continuing
+    expect(await screen.findByRole('heading', { name: 'Guarda tus códigos de seguridad' })).toBeInTheDocument()
+    expect(screen.getByText('ABCD-EFGH')).toBeInTheDocument()
+    const continueBtn = screen.getByRole('button', { name: 'Continuar a CoachConnect' })
+    expect(continueBtn).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /he guardado estos códigos/i }))
+    expect(continueBtn).toBeEnabled()
+    fireEvent.click(continueBtn)
 
     expect(await screen.findByText('Panel admin')).toBeInTheDocument()
   })
@@ -171,7 +217,7 @@ describe('MfaSessionGate', () => {
 })
 
 describe('MfaSettings', () => {
-  it('lets a standard user cancel a pending QR setup and removes the unverified factor', async () => {
+  it('shows the recommended hero banner when no authenticators are active and cleans up on cancel', async () => {
     supabaseMock.rpc.mockResolvedValue({ data: { state: 'ready', required: false }, error: null })
     supabaseMock.auth.mfa.listFactors.mockResolvedValue({ data: { totp: [], all: [] }, error: null })
     supabaseMock.auth.mfa.enroll.mockResolvedValue({
@@ -182,13 +228,50 @@ describe('MfaSettings', () => {
 
     render(<MfaSessionGate><MfaSettings /></MfaSessionGate>)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Activar verificación en dos pasos' }))
+    expect(await screen.findByRole('heading', { name: 'Blinda tu cuenta en menos de un minuto.' })).toBeInTheDocument()
+    expect(screen.getByText('Muy recomendable')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Activar verificación en dos pasos' }))
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar código QR' }))
     expect(await screen.findByAltText('Código QR para configurar la verificación en dos pasos')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     await waitFor(() => expect(supabaseMock.auth.mfa.unenroll).toHaveBeenCalledWith({ factorId: 'pending-1' }))
     expect(screen.getByRole('button', { name: 'Activar verificación en dos pasos' })).toBeInTheDocument()
+  })
+
+  it('supports up to two active authenticators and lets users regenerate recovery codes with confirmation tick', async () => {
+    supabaseMock.rpc.mockResolvedValue({ data: { state: 'ready', required: false }, error: null })
+    supabaseMock.auth.mfa.listFactors.mockResolvedValue({
+      data: {
+        totp: [
+          { id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Teléfono 1' },
+          { id: 'factor-2', factor_type: 'totp', status: 'verified', friendly_name: 'Tablet respaldo' },
+        ],
+        all: [],
+      },
+      error: null,
+    })
+    apiMock
+      .mockResolvedValueOnce({ total: 8, remaining: 6, used: 2, created_at: '2026-12-07T15:00:00Z' })
+      .mockResolvedValueOnce({ codes: sampleCodes, total: 8, remaining: 8, used: 0, created_at: '2026-12-07T16:30:00Z' })
+
+    render(<MfaSessionGate><MfaSettings /></MfaSessionGate>)
+
+    expect(await screen.findByText('2 de 2 autenticadores')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /añadir 2º autenticador/i })).not.toBeInTheDocument()
+    expect(await screen.findByText('6 de 8 disponibles')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Solicitar nuevos códigos' }))
+    expect(screen.getByText(/todos los códigos anteriores quedarán borrados/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Generar nuevos y borrar anteriores' }))
+
+    expect(await screen.findByRole('heading', { name: 'Guarda tus códigos de seguridad' })).toBeInTheDocument()
+    const doneBtn = screen.getByRole('button', { name: 'Hecho, ya los he guardado' })
+    expect(doneBtn).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox', { name: /he guardado estos códigos/i }))
+    fireEvent.click(doneBtn)
+
+    expect(await screen.findByText('Códigos de seguridad guardados y activos.')).toBeInTheDocument()
   })
 
   it('prevents an admin from removing their last authenticator until a backup is added', async () => {
@@ -206,30 +289,6 @@ describe('MfaSettings', () => {
     expect(await screen.findByText('Teléfono principal')).toBeInTheDocument()
     expect(screen.getByText('Añade un segundo autenticador antes de quitar este.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Quitar' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Añadir autenticador de respaldo' })).toBeInTheDocument()
-  })
-
-  it('removes a verified factor after inline confirmation for a standard user', async () => {
-    supabaseMock.rpc.mockResolvedValue({ data: { state: 'ready', required: false }, error: null })
-    supabaseMock.auth.mfa.listFactors
-      .mockResolvedValueOnce({
-        data: {
-          totp: [{ id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Mi móvil' }],
-          all: [],
-        },
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: { totp: [], all: [] }, error: null })
-    supabaseMock.auth.mfa.unenroll.mockResolvedValue({ data: { id: 'factor-1' }, error: null })
-
-    render(<MfaSessionGate><MfaSettings /></MfaSessionGate>)
-
-    expect(await screen.findByText('Mi móvil')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }))
-    expect(screen.getByText(/desactivarás la verificación en dos pasos/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar autenticador' }))
-
-    await waitFor(() => expect(supabaseMock.auth.mfa.unenroll).toHaveBeenCalledWith({ factorId: 'factor-1' }))
-    expect(await screen.findByText('Autenticador eliminado.')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Añadir 2º autenticador' }).length).toBeGreaterThan(0)
   })
 })

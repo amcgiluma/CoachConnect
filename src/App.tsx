@@ -13,6 +13,7 @@ import {
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
@@ -4157,6 +4158,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
   const [params, setParams] = useSearchParams()
   const [permissionChange, setPermissionChange] = useState<{ target: AdminUser; action: AdminPermissionAction } | null>(null)
   const [permissionBusy, setPermissionBusy] = useState(false)
+  const [mfaTargetUser, setMfaTargetUser] = useState<AdminMfaTargetUser | null>(null)
   const coachId = params.get('coach')
   const tab = coachId ? 'validation' : params.get('tab') || 'validation'
   const requestedPage = Number(params.get('page'))
@@ -4423,6 +4425,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
+                  <button type="button" onClick={() => setMfaTargetUser(item)}>Gestionar MFA</button>
                   {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
                   {canManageAdmins && !item.admin_owner && item.id !== userId && (
                     item.admin_maximum ? (profile.admin_owner && item.access_enabled &&
@@ -4447,6 +4450,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
             ))}
             {!filteredUsers.length && <Empty title="Ningún usuario coincide." copy="Prueba a cambiar los filtros o el texto de búsqueda." />}
           </div>
+          {mfaTargetUser && <AdminUserMfaPanel user={mfaTargetUser} onClose={() => setMfaTargetUser(null)} />}
         </>
       )}
       {tab === 'moderation' && (
