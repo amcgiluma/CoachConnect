@@ -342,6 +342,10 @@ def test_account_profile_returns_email_and_keeps_coach_city_in_sync(monkeypatch)
         def __init__(self) -> None:
             self.updates: list[tuple[str, dict, dict]] = []
 
+        async def select(self, table: str, select: str = "*", **filters):
+            assert table == "admin_permissions" and filters["user_id"] == "eq.coach-1"
+            return [{"user_id": "coach-1"}]
+
         async def update(self, table: str, payload: dict, **filters):
             self.updates.append((table, payload, filters))
             if table == "profiles":
@@ -354,6 +358,7 @@ def test_account_profile_returns_email_and_keeps_coach_city_in_sync(monkeypatch)
 
     row = asyncio.run(main_module.update_me(payload, AuthUser(id="coach-1", email="marta@example.com")))
 
+    assert row["admin_enabled"] is True
     assert row["email"] == "marta@example.com"
     assert row["city"] == "Sevilla"
     assert database.updates[0][0] == "profiles"
@@ -431,55 +436,122 @@ def test_coach_can_add_one_off_availability(monkeypatch) -> None:
     assert row["coach_id"] == "coach-1"
 
 
-def test_suspended_coach_cannot_resubmit_credentials(monkeypatch) -> None:
+def test_credential_upload_preserves_a_conflict_returned_by_the_database(monkeypatch) -> None:
     class SuspendedDatabase:
-        inserted = False
+        async def rpc(self, function: str, payload: dict):
+            assert function == "register_coach_credential"
+            raise HTTPException(409, "El equipo de CoachConnect debe revisar un perfil suspendido")
 
-        async def select(self, table: str, select: str = "*", **filters):
-            return [{"verification_status": "suspended"}]
-
-        async def insert(self, table: str, payload: dict):
-            self.inserted = True
-            return payload
-
-    database = SuspendedDatabase()
-    monkeypatch.setattr(main_module, "db", database)
+    monkeypatch.setattr(main_module, "db", SuspendedDatabase())
     payload = main_module.CredentialCreateRequest(title="Título", storage_path="coach-1/title.pdf")
 
     with pytest.raises(HTTPException) as error:
         asyncio.run(main_module.record_credential(payload, AuthUser(id="coach-1")))
 
     assert error.value.status_code == 409
-    assert database.inserted is False
 
 
-def test_resubmitted_credential_supersedes_pending_document_and_restarts_review(monkeypatch) -> None:
+def test_new_credential_is_submitted_through_one_transaction(monkeypatch) -> None:
     class CredentialDatabase:
-        def __init__(self) -> None:
-            self.updates: list[tuple[str, dict, dict]] = []
+        async def rpc(self, function: str, payload: dict):
+            assert function == "register_coach_credential"
+            assert payload == {
+                "coach_id": "coach-1", "document_title": "Nuevo título",
+                "document_kind": "qualification", "object_path": "coach-1/new.pdf",
+            }
+            return {"id": "credential-2", "title": payload["document_title"]}
 
-        async def select(self, table: str, select: str = "*", **filters):
-            return [{"verification_status": "verified"}]
-
-        async def update(self, table: str, payload: dict, **filters):
-            self.updates.append((table, payload, filters))
-            return [payload]
-
-        async def insert(self, table: str, payload: dict):
-            return {"id": "credential-2", **payload}
-
-    database = CredentialDatabase()
-    monkeypatch.setattr(main_module, "db", database)
-
+    monkeypatch.setattr(main_module, "db", CredentialDatabase())
     row = asyncio.run(main_module.record_credential(
         main_module.CredentialCreateRequest(title="Nuevo título", storage_path="coach-1/new.pdf"),
         AuthUser(id="coach-1"),
     ))
 
     assert row["title"] == "Nuevo título"
-    assert database.updates[0][0] == "credential_documents"
-    assert database.updates[0][2]["status"] == "eq.pending"
-    assert database.updates[1][1]["verification_status"] == "credentials_submitted"
+
+
+def test_admin_routes_are_omitted_from_openapi_and_require_a_permission(monkeypatch) -> None:
+    class NoPermission:
+        async def select(self, table: str, select: str = "*", **filters):
+            assert table == "admin_permissions"
+            return []
+
+    monkeypatch.setattr(main_module, "db", NoPermission())
+    assert not any(path.startswith("/api/v1/admin/") for path in main_module.app.openapi()["paths"])
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(main_module.admin_validation_queue(25, 0, AuthUser(id="coach-1")))
+    assert error.value.status_code == 403
+
+
+def test_only_owner_and_maximum_admins_can_manage_administrators(monkeypatch) -> None:
+    class PermissionDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            assert table == "admin_permissions"
+            return [{
+                "user_id": filters["user_id"][3:], "is_owner": filters["user_id"] == "eq.owner-1",
+                "is_maximum": filters["user_id"] == "eq.maximum-1",
+            }]
+
+        async def rpc(self, function: str, payload: dict):
+            assert function == "set_admin_level"
+            assert payload["actor_id"] in {"owner-1", "maximum-1"}
+            assert payload["maximum"] is True
+            return {"id": payload["target_id"], "admin_enabled": payload["enabled"], "admin_maximum": payload["maximum"]}
+
+    monkeypatch.setattr(main_module, "db", PermissionDatabase())
+    target = main_module.UUID("00000000-0000-4000-8000-000000000022")
+    request = main_module.AdminPermissionRequest(enabled=True, maximum=True)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id="admin-1")))
+    assert error.value.status_code == 403
+    for actor in ("owner-1", "maximum-1"):
+        assert asyncio.run(main_module.admin_user_permission(target, request, AuthUser(id=actor))) == {
+            "id": str(target), "admin_enabled": True, "admin_maximum": True,
+        }
+
+
+def test_admin_creates_a_subcategory_under_an_active_root(monkeypatch) -> None:
+    parent_id = "00000000-0000-4000-8000-000000000022"
+
+    class CatalogDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}]
+            assert filters == {"id": f"eq.{parent_id}", "parent_id": "is.null", "active": "eq.true"}
+            return [{"id": parent_id}]
+
+        async def insert(self, table: str, payload: dict):
+            if table == "categories":
+                assert payload["parent_id"] == parent_id
+            return {"id": "category-1", **payload}
+
+    monkeypatch.setattr(main_module, "db", CatalogDatabase())
+    row = asyncio.run(main_module.admin_create_category(
+        main_module.CategoryWriteRequest(slug="jiu-jitsu", name_es="Jiu-jitsu", name_en="Jiu-jitsu", parent_id=parent_id, sort_order=20),
+        AuthUser(id="admin-1"),
+    ))
+    assert row["sort_order"] == 20
+    assert row["parent_id"] == parent_id
+
+
+def test_admin_restores_a_category_without_overwriting_its_fields(monkeypatch) -> None:
+    class CatalogDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}]
+            return [{"parent_id": None, "active": False}]
+
+        async def update(self, table: str, payload: dict, **filters):
+            assert table == "categories" and payload == {"active": True}
+            return [{"name_es": "Artes marciales", **payload}]
+
+        async def insert(self, table: str, payload: dict):
+            assert table == "audit_logs" and payload["action"] == "category.restored"
+
+    monkeypatch.setattr(main_module, "db", CatalogDatabase())
+    category_id = main_module.UUID("00000000-0000-4000-8000-000000000022")
+    row = asyncio.run(main_module.admin_restore_category(category_id, AuthUser(id="admin-1")))
+    assert row == {"name_es": "Artes marciales", "active": True, "image_url": None}
 
 
 def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeypatch) -> None:
@@ -488,8 +560,8 @@ def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeyp
             self.credential_filters = {}
 
         async def select(self, table: str, select: str = "*", **filters):
-            if table == "profiles" and filters.get("role") == "eq.admin":
-                return [{"id": "admin-1"}]
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}]
             if table == "credential_documents":
                 self.credential_filters = filters
                 return [{"id": "doc-1", "coach_id": "coach-1", "title": "Técnico deportivo"}]
@@ -509,8 +581,8 @@ def test_admin_credentials_include_coach_identity_and_only_pending_items(monkeyp
 def test_admin_user_directory_combines_auth_access_and_coach_validity(monkeypatch) -> None:
     class AdminDatabase:
         async def select(self, table: str, select: str = "*", **filters):
-            if table == "profiles" and filters.get("role") == "eq.admin":
-                return [{"id": "admin-1"}]
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}, {"user_id": "coach-1", "is_owner": True}] if not filters else [{"user_id": "admin-1"}]
             if table == "profiles":
                 return [{"id": "coach-1", "display_name": "Marta", "role": "coach", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}]
             if table == "coach_profiles":
@@ -526,6 +598,8 @@ def test_admin_user_directory_combines_auth_access_and_coach_validity(monkeypatc
     rows = asyncio.run(main_module.admin_users(AuthUser(id="admin-1")))
 
     assert rows[0]["email"] == "marta@example.com"
+    assert rows[0]["role"] == "coach" and rows[0]["admin_enabled"] is True
+    assert rows[0]["admin_owner"] is True
     assert rows[0]["access_enabled"] is False
     assert rows[0]["coach"]["verification_status"] == "verified"
 
@@ -560,8 +634,8 @@ def test_admin_can_revoke_user_access_but_not_their_own(monkeypatch) -> None:
             self.audit: list[dict] = []
 
         async def select(self, table: str, select: str = "*", **filters):
-            if filters.get("role") == "eq.admin":
-                return [{"id": "admin-1"}]
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}] if filters["user_id"] == "eq.admin-1" else []
             return [{"id": "coach-1"}]
 
         async def insert(self, table: str, payload: dict):

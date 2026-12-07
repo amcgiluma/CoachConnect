@@ -358,6 +358,28 @@ async def auth_admin_set_user_ban_duration(user_id: str, duration_hours: int | N
     return response.json()
 
 
+def storage_public_url(bucket: str, path: str) -> str:
+    return f"{settings.supabase_url.rstrip('/')}/storage/v1/object/public/{bucket}/{path}"
+
+
+async def storage_upload(bucket: str, path: str, content: bytes, content_type: str) -> None:
+    url = f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{path}"
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.post(url, content=content, headers={
+            **_auth_admin_headers(), "Content-Type": content_type, "Cache-Control": "max-age=3600",
+        })
+    if not response.is_success:
+        raise HTTPException(502, "No se pudo subir la imagen")
+
+
+async def storage_remove(bucket: str, path: str) -> None:
+    url = f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}"
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.request("DELETE", url, headers=_auth_admin_headers(), json={"prefixes": [path]})
+    if not response.is_success and response.status_code != 404:
+        raise HTTPException(502, "No se pudo eliminar la imagen anterior")
+
+
 async def storage_signed_url(bucket: str, path: str, expires_in: int = 300) -> str:
     if not db.ready:
         raise HTTPException(503, "La base de datos no está configurada")

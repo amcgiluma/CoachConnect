@@ -12,6 +12,8 @@ import {
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
+import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
@@ -64,6 +66,10 @@ export type Profile = {
   id: string
   display_name: string
   role: 'consumer' | 'coach' | 'admin'
+  admin_enabled?: boolean
+  admin_owner?: boolean
+  admin_maximum?: boolean
+  admin_maximum_available?: boolean
   email?: string | null
   city?: string | null
   avatar_url?: string | null
@@ -236,6 +242,10 @@ type AdminUser = {
   display_name: string
   email?: string | null
   role: Profile['role']
+  admin_enabled: boolean
+  admin_owner: boolean
+  admin_maximum: boolean
+  account_confirmed: boolean
   created_at?: string | null
   last_sign_in_at?: string | null
   access_enabled: boolean
@@ -447,14 +457,28 @@ function App() {
 }
 
 function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThemeChange: (next: ThemePreference) => void }) {
-  const [authOpen, setAuthOpen] = useState(false)
-  const [helpOpen, setHelpOpen] = useState(false)
   const location = useLocation()
+  const navigate = useNavigate()
+  const [authDialog, setAuthDialog] = useState<'sign-in' | 'suspended' | null>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const fragment = new URLSearchParams(location.hash.slice(1))
+    const authParams = [query, fragment].filter((params) => params.get('error_code') === 'user_banned')
+    if (!authParams.length) return
+    setAuthDialog('suspended')
+    for (const params of authParams) {
+      for (const key of ['error', 'error_code', 'error_description', 'sb']) params.delete(key)
+    }
+    const search = query.size ? `?${query}` : ''
+    const hash = authParams.includes(fragment) ? (fragment.size ? `#${fragment}` : '') : location.hash
+    navigate({ pathname: location.pathname, search, hash }, { replace: true })
+  }, [location.search, location.hash, location.pathname, navigate])
   const isHomeRoute = location.pathname === '/'
   return (
     <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
       <Header
-        onAuth={() => setAuthOpen(true)}
+        onAuth={() => setAuthDialog('sign-in')}
         onHelp={() => setHelpOpen(true)}
         theme={theme}
         onThemeChange={onThemeChange}
@@ -464,18 +488,19 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/buscar" element={<Results />} />
-          <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/cuenta" element={<Account onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/reservas" element={<Account onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/mensajes" element={<Messages onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/profesional" element={<ProPortal onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/cuenta" element={<Account onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/reservas" element={<Account onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/mensajes" element={<Messages onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/profesional" element={<ProPortal onAuth={() => setAuthDialog('sign-in')} />} />
+          <Route path="/admin" element={<AdminRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
       {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
-      {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
+      {authDialog && <AuthModal key={authDialog} initiallySuspended={authDialog === 'suspended'} onClose={() => setAuthDialog(null)}
+        onHelp={() => { setAuthDialog(null); setHelpOpen(true) }} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       <Toaster position="bottom-center" theme={theme} richColors closeButton />
     </div>
@@ -608,7 +633,7 @@ function Header({ onAuth, onHelp, theme, onThemeChange }: {
   )
 }
 
-function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, kind = 'logout', onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; confirmClassName?: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) onCancel()
@@ -634,7 +659,7 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
           <button type="button" onClick={onCancel} disabled={busy}>
             Cancelar
           </button>
-          <Button onClick={onConfirm} disabled={busy} autoFocus>
+          <Button className={confirmClassName} onClick={onConfirm} disabled={busy} autoFocus>
             {busy && <LoaderCircle className="spin" />} {confirmLabel}
           </Button>
         </div>
@@ -643,15 +668,28 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
   )
 }
 
+type PublicCategory = {
+  id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[]
+  image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
+}
+
 function Home() {
   const navigate = useNavigate()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const [publicCatalog, setPublicCatalog] = useState<PublicCategory[] | null>(null)
   const [step, setStep] = useState(0)
   const [category, setCategory] = useState<Category | null>(null)
   const [previewId, setPreviewId] = useState(categories[0].id)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [guideActive, setGuideActive] = useState(false)
   const categorySelectorRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    api<PublicCategory[]>('/api/v1/categories', { authenticated: false, cache: 'no-store', signal: controller.signal })
+      .then((rows) => { if (!controller.signal.aborted && Array.isArray(rows)) setPublicCatalog(rows) })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
   const begin = (item: Category) => {
     setCategory(item)
     setAnswers({ category: item.id })
@@ -670,33 +708,42 @@ function Home() {
       setStep((current) => current + 1)
     }
   }
-  const displayCategories = categories.map((item) => ({
-    ...item,
-    label: t(`home.categories.${item.id}.label`, { defaultValue: item.label }),
-    kicker: t(`home.categories.${item.id}.kicker`, {
-      defaultValue: item.kicker,
-    }),
-    examples: item.examples.map((example, index) =>
-      t(`home.categories.${item.id}.examples.${index}`, {
-        defaultValue: example,
-      }),
-    ),
-  }))
+  const currentCategories = publicCatalog?.map((row, index) => {
+    const existing = categories.find((item) => item.id === row.id)
+    return {
+      id: row.id, label: row.name, kicker: existing?.kicker ?? '',
+      accent: existing?.accent ?? categories[index % categories.length].accent, examples: row.subcategories,
+      imageUrl: row.image_url, imageHidden: row.image_hidden, subcategoryIcons: row.subcategory_icons,
+    }
+  }) ?? categories
+  const isEnglish = i18n.resolvedLanguage?.startsWith('en') ?? false
+  const displayCategories = currentCategories.map((item, index) => {
+    const row = publicCatalog?.[index]
+    return {
+      ...item,
+      label: row ? (isEnglish ? row.name_en : row.name) : t(`home.categories.${item.id}.label`, { defaultValue: item.label }),
+      kicker: t(`home.categories.${item.id}.kicker`, { defaultValue: item.kicker }),
+      examples: row
+        ? (isEnglish && row.subcategories_en?.length ? row.subcategories_en : row.subcategories)
+        : item.examples.map((example, option) => t(`home.categories.${item.id}.examples.${option}`, { defaultValue: example })),
+    }
+  })
   const previewIndex = Math.max(
     0,
-    categories.findIndex((item) => item.id === previewId),
+    currentCategories.findIndex((item) => item.id === previewId),
   )
   const previewCategory = displayCategories[previewIndex]
+  const visibleCategoryId = previewCategory?.id
   const verifiedCoaches = coaches.filter((item) => item.verified)
   const focusCategorySelector = () => {
     const selector = categorySelectorRef.current
-    if (!selector) return
+    if (!selector || !visibleCategoryId) return
     setGuideActive(false)
     selector.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       block: 'center',
     })
-    selector.querySelector<HTMLButtonElement>(`[data-category-id="${previewId}"]`)?.focus({ preventScroll: true })
+    selector.querySelector<HTMLButtonElement>(`[data-category-id="${visibleCategoryId}"]`)?.focus({ preventScroll: true })
     window.requestAnimationFrame(() => {
       setGuideActive(true)
     })
@@ -718,7 +765,7 @@ function Home() {
           </h1>
           <p className="hero-deck">{t('home.description')}</p>
           <div className="hero-cta-row">
-            <Button className="hero-selector-cta" size="lg" onClick={focusCategorySelector}>
+            <Button className="hero-selector-cta" size="lg" onClick={focusCategorySelector} disabled={!visibleCategoryId}>
               {t('home.action')} <ArrowRight aria-hidden="true" />
             </Button>
             {verifiedCoaches.length > 0 && (
@@ -739,7 +786,7 @@ function Home() {
             )}
           </div>
         </div>
-        <HomeMatchStage
+        {previewCategory && <HomeMatchStage
           category={previewCategory}
           categoryIndex={previewIndex}
           categoryCount={displayCategories.length}
@@ -756,17 +803,17 @@ function Home() {
             ready: t('home.stage.ready'),
             action: t('home.stage.action'),
           }}
-        />
+        />}
         <div className="hero-number" aria-hidden="true">
           01<span>/04</span>
         </div>
-        <CategorySelector
+        {visibleCategoryId ? <CategorySelector
           ref={categorySelectorRef}
           categories={displayCategories}
-          activeCategoryId={previewId}
+          activeCategoryId={visibleCategoryId}
           guideActive={guideActive}
           onActiveChange={setPreviewId}
-          onSelect={(item) => begin(categories.find((categoryItem) => categoryItem.id === item.id) || item)}
+          onSelect={(item) => begin(currentCategories.find((categoryItem) => categoryItem.id === item.id) || item)}
           labels={{
             question: t('home.question'),
             help: t('home.questionHelp'),
@@ -775,7 +822,7 @@ function Home() {
             region: t('home.categoriesRegion'),
             active: t('home.categoryActive'),
           }}
-        />
+        /> : <p>{t('home.noCategories')}</p>}
       </section>
     )
   if (!category) return null
@@ -807,14 +854,14 @@ function Home() {
 }
 
 function QuestionnaireContext({ category, answers, step, total, onChange }: { category: Category; answers: Record<string, string>; step: number; total: number; onChange: () => void }) {
-  const visual = getCategoryVisual(category.id)
+  const visual = getCategoryVisual(category.id, category.imageUrl, category.imageHidden)
   const CategoryIcon = getCategoryIcon(category.id)
   return (
     <aside className={`question-category-card accent-${category.accent}`} aria-label={`Especialidad elegida: ${category.label}`}>
-      <picture className="question-category-photo" aria-hidden="true">
-        <source srcSet={visual.avif} type="image/avif" />
-        <img src={visual.webp} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
-      </picture>
+      {visual && <picture className="question-category-photo" aria-hidden="true">
+        {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
+        <img src={visual.src} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
+      </picture>}
       <div className="question-category-content">
         <span className="question-category-kicker">
           <CategoryIcon aria-hidden="true" /> Especialidad elegida
@@ -2174,7 +2221,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
   const refresh = async () => {
     if (!user) return
     const [nextProfile, nextRemote, nextPackages] = await Promise.all([
-      api<Profile>('/api/v1/me').catch(() => null),
+      api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
       api<any[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
       api<any[]>('/api/v1/packages').catch(() => []),
     ])
@@ -2188,7 +2235,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
     if (!user) return
     let current = true
     Promise.all([
-      api<Profile>('/api/v1/me').catch(() => null),
+      api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
       api<any[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
       api<any[]>('/api/v1/packages').catch(() => []),
     ]).then(([nextProfile, nextRemote, nextPackages]) => {
@@ -2243,11 +2290,14 @@ export function Account({ onAuth }: { onAuth: () => void }) {
           <p className="eyebrow">Área personal</p>
           <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
         </div>
-        {profile?.role === 'coach' && (
-          <Link className="login-button" to="/profesional">
-            <LayoutDashboard /> Panel profesional
-          </Link>
-        )}
+        {(profile?.admin_enabled || profile?.role === 'coach') && <div className="account-panel-actions">
+          {profile?.role === 'coach' && <Link className="login-button" to="/profesional">
+            <LayoutDashboard aria-hidden="true" /> Panel profesional
+          </Link>}
+          {profile?.admin_enabled && <Link className="login-button" to="/admin">
+            <ShieldCheck aria-hidden="true" /> Administración
+          </Link>}
+        </div>}
       </div>
       <AccountNavigation active="profile" />
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
@@ -3843,7 +3893,7 @@ function CredentialForm({ userId }: { userId: string }) {
   if (!loaded) return <LoadingBlock label="Consultando tu validación" />
   const hasCredential = Boolean(status?.credential)
   const hasVideo = Boolean(status?.video_path)
-  const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending' || status?.video_status === 'pending'
+  const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending'
   const progress = status?.verification_status === 'verified' ? 100 : status?.verification_status === 'under_review' ? 85 : Math.min(75, 15 + (hasCredential ? 35 : 0) + (hasVideo ? 25 : 0))
   const videoName = status?.video_path
     ?.split('/')
@@ -3876,7 +3926,7 @@ function CredentialForm({ userId }: { userId: string }) {
           </div>
           {waiting && (
             <p>
-              <Clock3 /> Tu título y tu vídeo están en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
+              <Clock3 /> Tu acreditación está en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
             </p>
           )}
           {status.verification_status === 'verified' && (
@@ -3908,7 +3958,7 @@ function CredentialForm({ userId }: { userId: string }) {
           <strong>{busy ? 'Subiendo…' : hasCredential ? 'Cambiar título o acreditación' : 'Subir título o acreditación'}</strong>
           {hasCredential ? (
             <span>
-              <b>{status?.credential?.title}</b> · {status?.credential?.status === 'pending' ? 'Pendiente de revisión' : status?.credential?.status}
+              <b>{status?.credential?.title}</b> · {status?.credential?.status === 'pending' ? 'Pendiente de revisión' : status?.credential?.status === 'approved' ? 'Aprobada' : 'Cambios solicitados'}
             </span>
           ) : (
             <span>PDF, JPG o PNG · máximo 10 MB</span>
@@ -3921,7 +3971,7 @@ function CredentialForm({ userId }: { userId: string }) {
           <strong>{videoBusy ? 'Subiendo vídeo…' : hasVideo ? 'Cambiar vídeo' : 'Añadir vídeo promocional'}</strong>
           {hasVideo ? (
             <span>
-              <b>{videoName || 'Vídeo enviado'}</b> · {status?.video_status === 'pending' ? 'Pendiente de revisión' : status?.video_status}
+              <b>{videoName || 'Vídeo enviado'}</b> · {status?.video_status === 'pending' ? 'Pendiente de revisión' : status?.video_status === 'approved' ? 'Aprobado' : 'Cambios solicitados'}
             </span>
           ) : (
             <span>MP4 o WebM · máximo 100 MB</span>
@@ -3930,6 +3980,9 @@ function CredentialForm({ userId }: { userId: string }) {
           <input type="file" accept="video/mp4,video/webm" onChange={uploadVideo} disabled={videoBusy || status?.verification_status === 'suspended'} />
         </label>
       </div>
+      {status?.video_status === 'rejected' && status.video_review_note && (
+        <p className="form-error"><strong>Cambios solicitados en el vídeo.</strong> {status.video_review_note}</p>
+      )}
     </section>
   )
 }
@@ -4049,16 +4102,50 @@ function ProForm({ title, intro, onSubmit, children }: { title: string; intro: s
   )
 }
 
-function Admin() {
-  const { user } = useAuth()
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [docs, setDocs] = useState<any[]>([])
-  const [videos, setVideos] = useState<any[]>([])
+function AdminRoute() {
+  const { user, loading } = useAuth()
+  const { search } = useLocation()
+  const userId = user?.id
+  const [access, setAccess] = useState<{ userId: string; profile: Profile | null } | null>(null)
+  useEffect(() => {
+    if (!userId) return
+    let controller: AbortController
+    const check = () => {
+      controller?.abort()
+      const request = new AbortController()
+      controller = request
+      api<Profile>('/api/v1/me', { signal: request.signal, cache: 'no-store' })
+        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, profile }) })
+        .catch(() => { if (!request.signal.aborted) setAccess({ userId, profile: null }) })
+    }
+    check()
+    window.addEventListener('focus', check)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', check)
+    }
+  }, [userId, search])
+  if (loading || (userId && access?.userId !== userId)) return <LoadingPage />
+  if (!userId || !access?.profile?.admin_enabled) return <Navigate to="/" replace />
+  return <Admin key={userId} userId={userId} profile={access.profile} />
+}
+
+const adminPermissionActions = {
+  grant: { roleClass: 'role-admin', button: 'Hacer administrador', title: '¿Conceder el permiso de administración?', body: 'podrá revisar archivos privados y moderar cuentas.', enabled: true },
+  maximum: { roleClass: 'role-maximum', button: 'Hacer administrador máximo', title: '¿Conceder el nivel máximo?', body: 'podrá conceder el nivel máximo y gestionar otros administradores.', enabled: true, maximum: true },
+  downgrade: { button: 'Quitar nivel máximo', title: '¿Retirar el nivel máximo?', body: 'conservará el acceso como administrador normal.', enabled: true, maximum: false },
+  revoke: { button: 'Retirar permiso de administración', title: '¿Retirar el permiso de administración?', body: 'perderá el acceso al panel de administración.', enabled: false },
+} as const
+
+type AdminPermissionAction = keyof typeof adminPermissionActions
+
+function Admin({ userId, profile }: { userId: string; profile: Profile }) {
+  const canManageAdmins = profile.admin_owner || profile.admin_maximum
   const [reports, setReports] = useState<any[]>([])
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
   const [sessionDisputes, setSessionDisputes] = useState<any[]>([])
-  const [catalog, setCatalog] = useState<any[]>([])
+  const [catalog, setCatalog] = useState<AdminCategory[] | null>(null)
   const [bookings, setBookings] = useState<any[]>([])
   const [payments, setPayments] = useState<any[]>([])
   const [users, setUsers] = useState<AdminUser[]>([])
@@ -4067,81 +4154,80 @@ function Admin() {
   const [accessFilter, setAccessFilter] = useState('all')
   const [verificationFilter, setVerificationFilter] = useState('all')
   const [adminError, setAdminError] = useState('')
-  const [tab, setTab] = useState('validation')
+  const [params, setParams] = useSearchParams()
+  const [permissionChange, setPermissionChange] = useState<{ target: AdminUser; action: AdminPermissionAction } | null>(null)
+  const [permissionBusy, setPermissionBusy] = useState(false)
+  const coachId = params.get('coach')
+  const tab = coachId ? 'validation' : params.get('tab') || 'validation'
+  const requestedPage = Number(params.get('page'))
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000 ? requestedPage : 1
+
   useEffect(() => {
-    if (!user) return
-    api<Profile>('/api/v1/me')
-      .then((item) => {
-        setProfile(item)
-        if (item.role !== 'admin') return
-        void Promise.all([api<any[]>('/api/v1/admin/credentials').then(setDocs), api<any[]>('/api/v1/admin/videos').then(setVideos), api<any[]>('/api/v1/admin/reports').then(setReports), api<ModerationSanction[]>('/api/v1/admin/sanctions').then(setSanctions), api<any[]>('/api/v1/admin/session-disputes').then(setSessionDisputes), api<any[]>('/api/v1/admin/categories').then(setCatalog), api<any[]>('/api/v1/admin/bookings').then(setBookings), api<any[]>('/api/v1/admin/payments').then(setPayments), api<AdminUser[]>('/api/v1/admin/users').then(setUsers)]).catch((error) => setAdminError(error instanceof Error ? error.message : 'No se pudo cargar el panel'))
-      })
-      .catch(() => undefined)
-  }, [user])
+    const controller = new AbortController()
+    const options = { signal: controller.signal, cache: 'no-store' } as const
+    void Promise.all([
+      api<any[]>('/api/v1/admin/reports', options).then(setReports),
+      api<ModerationSanction[]>('/api/v1/admin/sanctions', options).then(setSanctions),
+      api<any[]>('/api/v1/admin/session-disputes', options).then(setSessionDisputes),
+      api<AdminCategory[]>('/api/v1/admin/categories', options).then(setCatalog),
+      api<any[]>('/api/v1/admin/bookings', options).then(setBookings),
+      api<any[]>('/api/v1/admin/payments', options).then(setPayments),
+      api<AdminUser[]>('/api/v1/admin/users', options).then(setUsers),
+    ]).catch((error) => {
+      if (!controller.signal.aborted) setAdminError(error instanceof Error ? error.message : 'No se pudo cargar el panel')
+    })
+    return () => controller.abort()
+  }, [userId])
   const filteredUsers = useMemo(
     () =>
       users.filter((item) => {
         const query = userQuery.trim().toLocaleLowerCase('es')
         const matchesQuery = !query || item.display_name.toLocaleLowerCase('es').includes(query) || item.email?.toLocaleLowerCase('es').includes(query)
-        const matchesRole = roleFilter === 'all' || item.role === roleFilter
+        const matchesRole = roleFilter === 'all' ||
+          (roleFilter === 'maximum' && (item.admin_maximum || item.admin_owner)) ||
+          (roleFilter === 'admin' && item.admin_enabled) || item.role === roleFilter
         const matchesAccess = accessFilter === 'all' || (accessFilter === 'active' ? item.access_enabled : !item.access_enabled)
         const matchesVerification = verificationFilter === 'all' || (verificationFilter === 'not_coach' ? !item.coach : item.coach?.verification_status === verificationFilter)
         return matchesQuery && matchesRole && matchesAccess && matchesVerification
       }),
     [users, userQuery, roleFilter, accessFilter, verificationFilter],
   )
-  if (!user || profile?.role !== 'admin')
-    return (
-      <section className="access-denied">
-        <ShieldCheck />
-        <h1>Área de operaciones.</h1>
-        <p>Solo las cuentas administradoras pueden revisar títulos y validar entrenadores.</p>
-      </section>
-    )
-  const openPrivate = async (path: string) => {
-    try {
-      const result = await api<{ url: string }>(path)
-      window.open(result.url, '_blank', 'noopener,noreferrer')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo abrir')
-    }
+  const updateVerification = (coachId: string, status: string, note: string | null) => {
+    setUsers((items) => items.map((item) => item.id === coachId && item.coach
+      ? { ...item, coach: { ...item.coach, verification_status: status, verification_note: note } }
+      : item))
   }
-  const setCoachStatus = async (coachId: string, status: 'verified' | 'rejected' | 'suspended', note: string) => {
+  const setCoachStatus = async (coachId: string, status: 'verified' | 'suspended', note: string) => {
     try {
       await api(`/api/v1/admin/coaches/${coachId}/verification`, {
         method: 'PATCH',
         body: JSON.stringify({ status, note }),
       })
-      setUsers((items) =>
-        items.map((item) =>
-          item.id === coachId && item.coach
-            ? {
-                ...item,
-                coach: {
-                  ...item.coach,
-                  verification_status: status,
-                  verification_note: note,
-                },
-              }
-            : item,
-        ),
-      )
-      if (status === 'verified' || status === 'rejected') setDocs((items) => items.filter((item) => item.coach_id !== coachId))
-      toast.success(status === 'verified' ? 'Entrenador validado' : status === 'suspended' ? 'Validez profesional retirada' : 'Documentación rechazada')
+      updateVerification(coachId, status, note)
+      toast.success(status === 'verified' ? 'Entrenador validado' : 'Validez profesional retirada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar la validación')
     }
   }
-  const reviewVideo = async (coachId: string, status: 'approved' | 'rejected') => {
+  const setUserPermission = async () => {
+    if (!canManageAdmins || !permissionChange) return
+    const { target, action } = permissionChange
+    const decision = adminPermissionActions[action]
+    setPermissionBusy(true)
     try {
-      await api(`/api/v1/admin/videos/${coachId}`, {
+      const updated = await api<{ id: string; admin_enabled: boolean; admin_maximum?: boolean }>(`/api/v1/admin/users/${target.id}/permission`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, note: '' }),
+        body: JSON.stringify({ enabled: decision.enabled, maximum: 'maximum' in decision ? decision.maximum : undefined }),
       })
-      setVideos((items) => items.filter((item) => item.user_id !== coachId))
-      toast.success(status === 'approved' ? 'Vídeo aprobado' : 'Vídeo rechazado')
+      setUsers((items) => items.map((item) => item.id === updated.id
+        ? { ...item, admin_enabled: updated.admin_enabled, admin_maximum: updated.admin_maximum ?? false }
+        : item))
+      setPermissionChange(null)
+      toast.success('Permiso de administración actualizado')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo revisar el vídeo')
+      toast.error(error instanceof Error ? error.message : 'No se pudo cambiar el permiso')
+    } finally {
+      setPermissionBusy(false)
     }
   }
   const setUserAccess = async (item: AdminUser) => {
@@ -4219,36 +4305,6 @@ function Admin() {
       toast.error(error instanceof Error ? error.message : 'No se pudo resolver la incidencia')
     }
   }
-  const createCategory = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    const payload = {
-      slug: form.get('slug'),
-      name_es: form.get('name_es'),
-      name_en: form.get('name_en'),
-      sort_order: Number(form.get('sort_order')),
-      active: true,
-    }
-    try {
-      const row = await api('/api/v1/admin/categories', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
-      setCatalog((items) => [...items, row])
-      formElement.reset()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo crear')
-    }
-  }
-  const verificationLabels: Record<string, string> = {
-    draft: 'Sin enviar',
-    credentials_submitted: 'Pendiente',
-    under_review: 'En revisión',
-    verified: 'Válido',
-    rejected: 'Rechazado',
-    suspended: 'Suspendido',
-  }
   const sanctionLabels: Record<ModerationSanction['kind'], string> = {
     account: 'Cuenta suspendida',
     messaging: 'Sin mensajería',
@@ -4264,64 +4320,43 @@ function Admin() {
           {adminError}
         </p>
       )}
-      <div className="admin-tabs">
+      <nav className="admin-tabs" aria-label="Secciones de administración">
         {[
           ['validation', 'Validación'],
           ['users', 'Usuarios'],
           ['moderation', 'Moderación'],
           ['sessions', 'Incidencias'],
           ['feedback', 'Feedback'],
-          ['catalog', 'Taxonomía'],
+          ['catalog', 'Categorías'],
           ['matching', 'Matching'],
           ['business', 'Reservas y pagos'],
         ].map(([key, label]) => (
-          <button className={tab === key ? 'active' : ''} onClick={() => setTab(key)} key={key}>
+          <Link to={key === 'validation' ? '/admin' : `/admin?tab=${key}`} aria-current={tab === key ? 'page' : undefined} key={key}>
             {label}
-          </button>
+          </Link>
         ))}
-      </div>
-      {tab === 'feedback' && <FeedbackInbox key={user.id} />}
-      {tab === 'validation' && (
-        <>
-          <h2>Documentación profesional</h2>
-          <div className="admin-list">
-            {docs.map((item) => (
-              <article key={item.id}>
-                <FileCheck2 />
-                <div>
-                  <strong>{item.profile?.display_name || 'Entrenador sin nombre'}</strong>
-                  <span>
-                    {item.title} · enviado el {new Date(item.created_at).toLocaleDateString('es-ES')} · ID {item.coach_id.slice(0, 8)}
-                  </span>
-                </div>
-                <div>
-                  <button onClick={() => openPrivate(`/api/v1/admin/credentials/${item.id}/download`)}>Abrir</button>
-                  <button onClick={() => setCoachStatus(item.coach_id, 'verified', 'Documentación revisada')}>Aprobar</button>
-                  <button onClick={() => setCoachStatus(item.coach_id, 'rejected', 'Revisa y vuelve a enviar tu documentación')}>Rechazar</button>
-                </div>
-              </article>
-            ))}
-            {!docs.length && <Empty title="Sin títulos pendientes." copy="Las nuevas acreditaciones aparecerán aquí con el nombre del entrenador." />}
-          </div>
-          <h2>Vídeos pendientes</h2>
-          <div className="admin-list">
-            {videos.map((item) => (
-              <article key={item.user_id}>
-                <Video />
-                <div>
-                  <strong>{item.profiles?.display_name || 'Entrenador sin nombre'}</strong>
-                  <span>Vídeo promocional pendiente · ID {item.user_id.slice(0, 8)}</span>
-                </div>
-                <div>
-                  <button onClick={() => openPrivate(`/api/v1/admin/videos/${item.user_id}/download`)}>Abrir</button>
-                  <button onClick={() => reviewVideo(item.user_id, 'approved')}>Aprobar</button>
-                  <button onClick={() => reviewVideo(item.user_id, 'rejected')}>Rechazar</button>
-                </div>
-              </article>
-            ))}
-            {!videos.length && <Empty title="Sin vídeos pendientes." copy="Los vídeos enviados para revisión aparecerán aquí." />}
-          </div>
-        </>
+      </nav>
+      {canManageAdmins && permissionChange && <ConfirmDialog
+        kind="decision"
+        title={adminPermissionActions[permissionChange.action].title}
+        copy={`${permissionChange.target.display_name} ${adminPermissionActions[permissionChange.action].body}`}
+        confirmLabel={adminPermissionActions[permissionChange.action].button}
+        confirmClassName={permissionChange.action === 'grant' || permissionChange.action === 'maximum'
+          ? adminPermissionActions[permissionChange.action].roleClass : undefined}
+        busy={permissionBusy}
+        onCancel={() => setPermissionChange(null)}
+        onConfirm={() => void setUserPermission()}
+      />}
+      {tab === 'feedback' && <FeedbackInbox key={userId} />}
+      {tab === 'validation' && (coachId
+        ? <AdminCoachValidation
+            key={coachId}
+            coachId={coachId}
+            backTo={params.get('tab') === 'users' ? '/admin?tab=users' : `/admin?page=${page}`}
+            fromUsers={params.get('tab') === 'users'}
+            onVerificationChange={updateVerification}
+          />
+        : <AdminValidationQueue page={page} onPageChange={(nextPage) => setParams({ page: String(nextPage) })} />
       )}
       {tab === 'users' && (
         <>
@@ -4345,6 +4380,7 @@ function Admin() {
                 <option value="coach">Entrenadores</option>
                 <option value="consumer">Clientes</option>
                 <option value="admin">Administradores</option>
+                <option value="maximum">Administradores máximos y propietario</option>
               </select>
             </label>
             <label>
@@ -4362,7 +4398,7 @@ function Admin() {
                 <option value="verified">Válidos</option>
                 <option value="credentials_submitted">Pendientes</option>
                 <option value="under_review">En revisión</option>
-                <option value="rejected">Rechazados</option>
+                <option value="rejected">Cambios solicitados</option>
                 <option value="suspended">Suspendidos</option>
                 <option value="not_coach">No entrenadores</option>
               </select>
@@ -4378,16 +4414,34 @@ function Admin() {
                   <small>Alta: {item.created_at ? new Date(item.created_at).toLocaleDateString('es-ES') : 'sin fecha'}</small>
                 </div>
                 <div className="admin-user-badges">
-                  <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : item.role === 'admin' ? 'Administrador' : 'Cliente'}</span>
+                  <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : 'Cliente'}</span>
+                  {item.admin_enabled && <span className={`role-badge ${item.admin_owner || item.admin_maximum ? 'role-maximum' : 'role-admin'}`}>
+                    {item.admin_owner ? 'Cuenta propietaria' : item.admin_maximum ? 'Administrador máximo' : 'Administrador'}
+                  </span>}
                   <span className={`access-badge ${item.access_enabled ? 'active' : 'revoked'}`}>{item.access_enabled ? 'Acceso activo' : 'Acceso revocado'}</span>
                   {item.coach && <span className={`status-pill status-${item.coach.verification_status}`}>{verificationLabels[item.coach.verification_status] || item.coach.verification_status}</span>}
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
+                  {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
+                  {canManageAdmins && !item.admin_owner && item.id !== userId && (
+                    item.admin_maximum ? (profile.admin_owner && item.access_enabled &&
+                      <button onClick={() => setPermissionChange({ target: item, action: 'downgrade' })}>Quitar nivel máximo</button>
+                    ) : <>
+                      {item.admin_enabled
+                        ? <button onClick={() => setPermissionChange({ target: item, action: 'revoke' })}>Retirar permiso de administración</button>
+                        : item.access_enabled && item.account_confirmed &&
+                          <button className={adminPermissionActions.grant.roleClass} onClick={() => setPermissionChange({ target: item, action: 'grant' })}>Hacer administrador</button>}
+                      {profile.admin_maximum_available && item.access_enabled && item.account_confirmed &&
+                        <button className={adminPermissionActions.maximum.roleClass} onClick={() => setPermissionChange({ target: item, action: 'maximum' })}>Hacer administrador máximo</button>}
+                    </>
+                  )}
                   {item.coach && <button onClick={() => setCoachStatus(item.id, item.coach?.verification_status === 'verified' ? 'suspended' : 'verified', item.coach?.verification_status === 'verified' ? 'Validez retirada por administración' : 'Validez concedida por administración')}>{item.coach.verification_status === 'verified' ? 'Retirar validez' : 'Dar validez'}</button>}
-                  <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.id === user.id && item.access_enabled} title={item.id === user.id && item.access_enabled ? 'No puedes revocar tu propia cuenta' : undefined} onClick={() => setUserAccess(item)}>
-                    {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
-                  </button>
+                  {(!item.admin_owner || !item.access_enabled) && (
+                    <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.admin_enabled && item.access_enabled} title={item.admin_enabled && item.access_enabled ? 'Retira el permiso de administración antes de revocar el acceso' : undefined} onClick={() => setUserAccess(item)}>
+                      {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
@@ -4426,7 +4480,7 @@ function Admin() {
                   {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
                     <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
                       <div><p className="eyebrow">Aplicar medida manual</p><strong>Restringir temporalmente</strong></div>
-                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account">Suspender cuenta</option></select></label>
+                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
                       <label>Duración<select name="duration_hours" defaultValue="168"><option value="24">24 horas</option><option value="72">3 días</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option></select></label>
                       <label className="sanction-reason">Justificación<input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} /></label>
                       <Button type="submit">Aplicar medida</Button>
@@ -4486,26 +4540,11 @@ function Admin() {
           {!sessionDisputes.length && <Empty title="Sin sesiones en disputa." copy="Las versiones contradictorias aparecerán aquí para revisión." />}
         </div>
       )}
-      {tab === 'catalog' && (
-        <>
-          <form className="admin-form" onSubmit={createCategory}>
-            <input name="slug" placeholder="slug" required />
-            <input name="name_es" placeholder="Nombre ES" required />
-            <input name="name_en" placeholder="Name EN" required />
-            <input name="sort_order" type="number" defaultValue="100" />
-            <Button type="submit">Crear categoría</Button>
-          </form>
-          <div className="compact-list">
-            {catalog.map((item) => (
-              <div key={item.id}>
-                <strong>{item.name_es}</strong>
-                <span>
-                  {item.name_en} · {item.slug}
-                </span>
-              </div>
-            ))}
-          </div>
-        </>
+      {tab === 'catalog' && (catalog
+        ? <AdminCatalog categories={catalog} onSaved={(item) => setCatalog((items) => items?.some((existing) => existing.id === item.id)
+          ? items.map((existing) => existing.id === item.id ? item : existing)
+          : [...(items ?? []), item])} />
+        : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'matching' && (
         <>
@@ -4601,7 +4640,6 @@ function Footer({ onHelp }: { onHelp: () => void }) {
       <span>© 2026 CoachConnect</span>
       <div className="footer-links">
         <Link to="/profesional">Entrenadores</Link>
-        <Link to="/admin">Administración</Link>
         <button onClick={() => toast.info('Legal y privacidad estarán disponibles antes del lanzamiento público.')}>Privacidad</button>
         <button type="button" aria-haspopup="dialog" onClick={onHelp}>{t('help.label')}</button>
       </div>
