@@ -53,6 +53,7 @@ from .schemas import (
     MatchRequest,
     MatchResponse,
     MessageCreateRequest,
+    MfaNicknameRequest,
     NotificationPreferenceUpdateRequest,
     OAuthUrlResponse,
     PackageCheckoutRequest,
@@ -623,6 +624,53 @@ async def verify_my_mfa_recovery_code(
     )
     remaining = max(0, len(rows) - 1)
     return {"verified": True, "remaining": remaining}
+
+
+@app.get("/api/v1/me/mfa/nicknames", tags=["account"])
+async def my_mfa_nicknames(
+    auth_session: tuple[AuthUser, str | None] = Depends(current_user_pending_mfa),
+) -> dict[str, dict[str, str]]:
+    user, _ = auth_session
+    rows = await db.select(
+        "mfa_factor_nicknames",
+        select="factor_id,nickname",
+        user_id=f"eq.{user.id}",
+    )
+    return {"nicknames": {row["factor_id"]: row["nickname"] for row in rows if row.get("factor_id") and row.get("nickname")}}
+
+
+@app.put("/api/v1/me/mfa/factors/{factor_id}/nickname", tags=["account"])
+async def set_my_mfa_factor_nickname(
+    factor_id: UUID,
+    payload: MfaNicknameRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    factor_key = str(factor_id)
+    factors = await auth_admin_list_user_factors(user.id)
+    if not any(item.get("id") == factor_key for item in factors):
+        raise HTTPException(404, "No se encontró ese autenticador en tu cuenta")
+
+    cleaned = payload.nickname.strip()
+    if not cleaned:
+        await db.delete("mfa_factor_nicknames", factor_id=f"eq.{factor_key}", user_id=f"eq.{user.id}")
+        return {"factor_id": factor_key, "nickname": None}
+
+    updated_at = datetime.now(timezone.utc).isoformat()
+    await db.upsert(
+        "mfa_factor_nicknames",
+        {"factor_id": factor_key, "user_id": user.id, "nickname": cleaned, "updated_at": updated_at},
+        on_conflict="factor_id",
+    )
+    return {"factor_id": factor_key, "nickname": cleaned}
+
+
+@app.delete("/api/v1/me/mfa/factors/{factor_id}/nickname", tags=["account"])
+async def delete_my_mfa_factor_nickname(
+    factor_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, bool]:
+    await db.delete("mfa_factor_nicknames", factor_id=f"eq.{factor_id}", user_id=f"eq.{user.id}")
+    return {"deleted": True}
 
 
 @app.patch("/api/v1/me", tags=["account"])
@@ -2454,7 +2502,7 @@ def _can_manage_target_mfa(
 
 
 async def _build_admin_user_mfa_summary(actor_id: str, target_user_id: str) -> dict[str, Any]:
-    actor_perm, target_perm, profiles, factors, recovery_rows = await asyncio.gather(
+    actor_perm, target_perm, profiles, factors, recovery_rows, nickname_rows = await asyncio.gather(
         admin_permission(actor_id),
         admin_permission(target_user_id),
         db.select("profiles", select="id,display_name,role", id=f"eq.{target_user_id}"),
@@ -2465,16 +2513,27 @@ async def _build_admin_user_mfa_summary(actor_id: str, target_user_id: str) -> d
             user_id=f"eq.{target_user_id}",
             order="created_at.desc",
         ),
+        db.select(
+            "mfa_factor_nicknames",
+            select="factor_id,nickname",
+            user_id=f"eq.{target_user_id}",
+        ),
     )
     if not actor_perm:
         raise HTTPException(403, "Acceso reservado al equipo de CoachConnect")
     profile = profiles[0] if profiles else None
     can_manage, manage_reason = _can_manage_target_mfa(actor_id, actor_perm, target_user_id, target_perm)
     mfa_required = bool(target_perm or (profile and profile.get("role") == "admin"))
+    nicknames_by_factor = {
+        row["factor_id"]: row["nickname"]
+        for row in nickname_rows
+        if row.get("factor_id") and row.get("nickname")
+    }
     formatted_factors = [
         {
             "id": item.get("id"),
-            "friendly_name": item.get("friendly_name") or "",
+            "nickname": nicknames_by_factor.get(item.get("id")),
+            "friendly_name": nicknames_by_factor.get(item.get("id")) or item.get("friendly_name") or "",
             "factor_type": item.get("factor_type") or "totp",
             "status": item.get("status") or "unverified",
             "created_at": item.get("created_at"),
@@ -2514,6 +2573,7 @@ async def admin_reset_user_mfa_factor(
     if not can_manage:
         raise HTTPException(403, reason or "No tienes permisos para modificar el MFA de esta cuenta")
     await auth_admin_delete_user_factor(target_id, str(factor_id))
+    await db.delete("mfa_factor_nicknames", factor_id=f"eq.{factor_id}", user_id=f"eq.{target_id}")
     await db.insert("audit_logs", {
         "actor_id": user.id,
         "action": "user.mfa.factor_reset",

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Factor } from '@supabase/supabase-js'
 import {
-  AlertTriangle, Check, Copy, Download, KeyRound, LoaderCircle, Plus,
+  AlertTriangle, Check, Copy, Download, KeyRound, LoaderCircle, Pencil, Plus,
   RefreshCw, ShieldAlert, ShieldCheck, Smartphone, Sparkles, Trash2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -23,6 +23,7 @@ const MfaRequiredContext = createContext(false)
 
 function useTotpFactors(enabled = true) {
   const [factors, setFactors] = useState<TotpFactor[]>([])
+  const [nicknames, setNicknames] = useState<Record<string, string>>({})
   const [state, setState] = useState<'loading' | 'ready' | 'error'>(enabled ? 'loading' : 'ready')
   const [revision, setRevision] = useState(0)
   useEffect(() => {
@@ -30,10 +31,14 @@ function useTotpFactors(enabled = true) {
     let active = true
     async function load() {
       try {
-        const { data, error } = await supabase.auth.mfa.listFactors()
+        const [{ data, error }, nicknamesResponse] = await Promise.all([
+          supabase.auth.mfa.listFactors(),
+          api<{ nicknames?: Record<string, string> }>('/api/v1/me/mfa/nicknames').catch(() => ({ nicknames: {} })),
+        ])
         if (error) throw error
         if (active) {
           setFactors(data.totp)
+          setNicknames(nicknamesResponse?.nicknames ?? {})
           setState('ready')
         }
       } catch {
@@ -44,7 +49,22 @@ function useTotpFactors(enabled = true) {
     return () => { active = false }
   }, [enabled, revision])
 
-  return { factors, state, reload: () => { setState('loading'); setRevision((value) => value + 1) } }
+  function setNicknameLocal(factorId: string, nickname: string | null) {
+    setNicknames((prev) => {
+      const next = { ...prev }
+      if (nickname) next[factorId] = nickname
+      else delete next[factorId]
+      return next
+    })
+  }
+
+  return {
+    factors,
+    nicknames,
+    setNicknameLocal,
+    state,
+    reload: () => { setState('loading'); setRevision((value) => value + 1) },
+  }
 }
 
 function MfaRecoveryCodesView({
@@ -273,6 +293,7 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
   const { session } = useAuth()
   const cacheKey = session?.user.id || 'default'
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null)
+  const [nickname, setNickname] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -352,6 +373,17 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
 
   async function handleVerified() {
     pendingEnrollments.delete(cacheKey)
+    const trimmedNickname = nickname.trim()
+    if (enrollment && trimmedNickname) {
+      try {
+        await api(`/api/v1/me/mfa/factors/${enrollment.id}/nickname`, {
+          method: 'PUT',
+          body: JSON.stringify({ nickname: trimmedNickname }),
+        })
+      } catch {
+        // Keep verification flowing even if the optional nickname could not be saved immediately.
+      }
+    }
     await onVerified()
   }
 
@@ -422,6 +454,18 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
             </div>
           </div>
           <fieldset className="mfa-fieldset" disabled={busy}>
+            <label className="email-field mfa-code-label mfa-nickname-field">
+              {t('mfa.nicknameLabel')}
+              <input
+                name="nickname"
+                type="text"
+                maxLength={60}
+                autoComplete="off"
+                placeholder={t('mfa.nicknamePlaceholder')}
+                value={nickname}
+                onChange={(event) => setNickname(event.target.value)}
+              />
+            </label>
             <MfaCodeForm factorId={enrollment.id} submitLabel={t('mfa.activate')} onVerified={handleVerified} />
           </fieldset>
           {onCancel && (
@@ -437,7 +481,7 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
 
 function MfaChallenge({ onVerified }: { onVerified: () => void }) {
   const { t } = useTranslation()
-  const { factors, state, reload } = useTotpFactors()
+  const { factors, nicknames, state, reload } = useTotpFactors()
   const [selectedId, setSelectedId] = useState('')
   const [useRecoveryCode, setUseRecoveryCode] = useState(false)
   const factor = factors.find(({ id }) => id === selectedId) ?? factors[0]
@@ -480,7 +524,7 @@ function MfaChallenge({ onVerified }: { onVerified: () => void }) {
           <select value={factor.id} onChange={(event) => setSelectedId(event.target.value)}>
             {factors.map((item, index) => (
               <option key={item.id} value={item.id}>
-                {item.friendly_name || t('mfa.factorName', { count: index + 1 })}
+                {nicknames[item.id] || item.friendly_name || t('mfa.factorName', { count: index + 1 })}
               </option>
             ))}
           </select>
@@ -631,9 +675,13 @@ export function MfaSettings() {
   const { session } = useAuth()
   const enabled = hasSupabase && Boolean(session)
   const required = useContext(MfaRequiredContext)
-  const { factors, state, reload } = useTotpFactors(enabled)
+  const { factors, nicknames, setNicknameLocal, state, reload } = useTotpFactors(enabled)
   const [adding, setAdding] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
+  const [renameError, setRenameError] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -707,6 +755,26 @@ export function MfaSettings() {
     setMessage(t(isFirstFactor ? 'mfa.added' : 'mfa.backupAdded'))
   }
 
+  async function saveNickname(event: FormEvent<HTMLFormElement>, factorId: string) {
+    event.preventDefault()
+    setRenameBusy(true)
+    setRenameError('')
+    setMessage('')
+    try {
+      const response = await api<{ factor_id: string; nickname: string | null }>(
+        `/api/v1/me/mfa/factors/${factorId}/nickname`,
+        { method: 'PUT', body: JSON.stringify({ nickname: renameDraft.trim() }) },
+      )
+      setNicknameLocal(factorId, response.nickname)
+      setRenamingId(null)
+      setMessage(t('mfa.nicknameSaved'))
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : t('mfa.nicknameError'))
+    } finally {
+      setRenameBusy(false)
+    }
+  }
+
   async function remove(factorId: string) {
     setBusy(true)
     setError('')
@@ -714,6 +782,8 @@ export function MfaSettings() {
     try {
       const { error: removalError } = await supabase.auth.mfa.unenroll({ factorId })
       if (removalError && removalError.code !== 'mfa_factor_not_found') throw removalError
+      void api(`/api/v1/me/mfa/factors/${factorId}/nickname`, { method: 'DELETE' }).catch(() => undefined)
+      setNicknameLocal(factorId, null)
       setRemovingId(null)
       setMessage(t('mfa.removed'))
       reload()
@@ -828,51 +898,103 @@ export function MfaSettings() {
 
           {state === 'ready' && factors.length > 0 && (
             <ul className="mfa-factors">
-              {factors.map((factor, index) => (
-                <li key={factor.id}>
-                  <div className="mfa-factor-row">
-                    <div className="mfa-factor-left">
-                      <span className="mfa-factor-icon" aria-hidden="true">
-                        <Smartphone />
-                      </span>
-                      <div className="mfa-factor-meta">
-                        <strong>{factor.friendly_name || t('mfa.factorName', { count: index + 1 })}</strong>
-                        <small>{required && factors.length === 1 ? t('mfa.adminLastFactorNote') : t('mfa.factorKind')}</small>
+              {factors.map((factor, index) => {
+                const displayName = nicknames[factor.id] || factor.friendly_name || t('mfa.factorName', { count: index + 1 })
+                return (
+                  <li key={factor.id}>
+                    <div className="mfa-factor-row">
+                      <div className="mfa-factor-left">
+                        <span className="mfa-factor-icon" aria-hidden="true">
+                          <Smartphone />
+                        </span>
+                        <div className="mfa-factor-meta">
+                          <strong>{displayName}</strong>
+                          <small>{required && factors.length === 1 ? t('mfa.adminLastFactorNote') : t('mfa.factorKind')}</small>
+                        </div>
                       </div>
+                      {!adding && !removingId && !renamingId && !freshCodes && (
+                        <div className="mfa-factor-actions">
+                          <button
+                            className="login-button"
+                            type="button"
+                            onClick={() => {
+                              setRenameError('')
+                              setConfirmRegenerate(false)
+                              setRenameDraft(nicknames[factor.id] || factor.friendly_name || '')
+                              setRenamingId(factor.id)
+                            }}
+                          >
+                            <Pencil aria-hidden="true" />
+                            {t('mfa.rename')}
+                          </button>
+                          {(!required || factors.length > 1) && (
+                            <button
+                              className="login-button"
+                              type="button"
+                              onClick={() => { setError(''); setConfirmRegenerate(false); setRemovingId(factor.id) }}
+                            >
+                              <Trash2 aria-hidden="true" />
+                              {t('mfa.remove')}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    {!adding && !removingId && !freshCodes && (!required || factors.length > 1) && (
-                      <button
-                        className="login-button"
-                        type="button"
-                        onClick={() => { setError(''); setConfirmRegenerate(false); setRemovingId(factor.id) }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                        {t('mfa.remove')}
-                      </button>
+                    {renamingId === factor.id && (
+                      <form className="mfa-rename-form" onSubmit={(event) => void saveNickname(event, factor.id)}>
+                        <label className="email-field mfa-code-label">
+                          {t('mfa.nicknameLabel')}
+                          <input
+                            type="text"
+                            maxLength={60}
+                            autoComplete="off"
+                            autoFocus
+                            placeholder={t('mfa.nicknamePlaceholder')}
+                            value={renameDraft}
+                            disabled={renameBusy}
+                            onChange={(event) => setRenameDraft(event.target.value)}
+                          />
+                        </label>
+                        {renameError && <p className="mfa-error" role="alert">{renameError}</p>}
+                        <div className="mfa-actions">
+                          <Button type="submit" disabled={renameBusy}>
+                            {renameBusy && <LoaderCircle aria-hidden="true" className="spin" />}
+                            {t('mfa.saveNickname')}
+                          </Button>
+                          <button
+                            type="button"
+                            className="login-button"
+                            disabled={renameBusy}
+                            onClick={() => { setRenameError(''); setRenamingId(null) }}
+                          >
+                            {t('mfa.cancel')}
+                          </button>
+                        </div>
+                      </form>
                     )}
-                  </div>
-                  {removingId === factor.id && (
-                    <div className="mfa-remove">
-                      <p>{t(factors.length === 1 ? 'mfa.removeLastConfirm' : 'mfa.removeConfirm')}</p>
-                      {error && <p className="mfa-error" role="alert">{error}</p>}
-                      <div className="mfa-actions">
-                        <Button type="button" disabled={busy} onClick={() => void remove(factor.id)}>
-                          {busy && <LoaderCircle aria-hidden="true" className="spin" />}
-                          {t('mfa.confirmRemove')}
-                        </Button>
-                        <button
-                          type="button"
-                          className="login-button"
-                          disabled={busy}
-                          onClick={() => { setError(''); setRemovingId(null) }}
-                        >
-                          {t('mfa.cancel')}
-                        </button>
+                    {removingId === factor.id && (
+                      <div className="mfa-remove">
+                        <p>{t(factors.length === 1 ? 'mfa.removeLastConfirm' : 'mfa.removeConfirm')}</p>
+                        {error && <p className="mfa-error" role="alert">{error}</p>}
+                        <div className="mfa-actions">
+                          <Button type="button" disabled={busy} onClick={() => void remove(factor.id)}>
+                            {busy && <LoaderCircle aria-hidden="true" className="spin" />}
+                            {t('mfa.confirmRemove')}
+                          </Button>
+                          <button
+                            type="button"
+                            className="login-button"
+                            disabled={busy}
+                            onClick={() => { setError(''); setRemovingId(null) }}
+                          >
+                            {t('mfa.cancel')}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </li>
-              ))}
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
 

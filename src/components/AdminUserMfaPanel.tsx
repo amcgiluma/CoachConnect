@@ -16,6 +16,7 @@ export type AdminMfaTargetUser = {
 
 type AdminMfaFactor = {
   id: string
+  nickname?: string | null
   friendly_name: string
   factor_type: string
   status: string
@@ -216,64 +217,70 @@ export function AdminUserMfaPanel({
                   <p className="admin-mfa-empty">Esta cuenta no tiene ningún autenticador MFA registrado.</p>
                 ) : (
                   <ul className="admin-mfa-list">
-                    {summary.factors.map((factor, index) => (
-                      <li className="admin-mfa-item" key={factor.id}>
-                        <div className="admin-mfa-item-row">
-                          <div className="admin-mfa-item-meta">
-                            <span className="mfa-factor-icon" aria-hidden="true">
-                              <Smartphone />
-                            </span>
-                            <div>
-                              <strong>{factor.friendly_name || `App autenticadora ${index + 1}`}</strong>
-                              <small>
-                                {factor.factor_type.toUpperCase()} · {factor.status === 'verified' ? 'Verificado' : 'Pendiente'}
-                                {factor.created_at ? ` · Añadido el ${new Date(factor.created_at).toLocaleDateString('es-ES')}` : ''}
-                              </small>
+                    {summary.factors.map((factor, index) => {
+                      const label = factor.nickname || factor.friendly_name || `App autenticadora ${index + 1}`
+                      return (
+                        <li className="admin-mfa-item" key={factor.id}>
+                          <div className="admin-mfa-item-row">
+                            <div className="admin-mfa-item-meta">
+                              <span className="mfa-factor-icon" aria-hidden="true">
+                                <Smartphone />
+                              </span>
+                              <div>
+                                <div className="admin-mfa-item-title">
+                                  <strong>{label}</strong>
+                                  {factor.nickname && <span className="mfa-pill mfa-pill-info">Apodo del usuario</span>}
+                                </div>
+                                <small>
+                                  {factor.factor_type.toUpperCase()} · {factor.status === 'verified' ? 'Verificado' : 'Pendiente'}
+                                  {factor.created_at ? ` · Añadido el ${new Date(factor.created_at).toLocaleDateString('es-ES')}` : ''}
+                                </small>
+                              </div>
                             </div>
-                          </div>
-                          {summary.can_manage && confirmFactorId !== factor.id && (
-                            <button
-                              type="button"
-                              className="admin-mfa-danger-btn"
-                              disabled={Boolean(busyAction)}
-                              onClick={() => { setConfirmResetCodes(false); setConfirmFactorId(factor.id) }}
-                            >
-                              <Trash2 aria-hidden="true" />
-                              Quitar MFA
-                            </button>
-                          )}
-                        </div>
-
-                        {confirmFactorId === factor.id && (
-                          <div className="admin-mfa-confirm">
-                            <p>
-                              ¿Seguro que quieres quitar <strong>{factor.friendly_name || `App autenticadora ${index + 1}`}</strong>?
-                              {summary.mfa_required && verifiedFactors.length <= 1
-                                ? ' Al ser una cuenta de administración, tendrá que enrolar un nuevo autenticador al iniciar sesión.'
-                                : ' Este dispositivo dejará de servir para verificar la cuenta.'}
-                            </p>
-                            <div className="mfa-actions">
-                              <Button
-                                type="button"
-                                disabled={Boolean(busyAction)}
-                                onClick={() => void resetFactor(factor.id)}
-                              >
-                                {busyAction === `factor:${factor.id}` && <LoaderCircle aria-hidden="true" className="spin" />}
-                                Confirmar y quitar MFA
-                              </Button>
+                            {summary.can_manage && confirmFactorId !== factor.id && (
                               <button
                                 type="button"
-                                className="login-button"
+                                className="admin-mfa-danger-btn"
                                 disabled={Boolean(busyAction)}
-                                onClick={() => setConfirmFactorId(null)}
+                                onClick={() => { setConfirmResetCodes(false); setConfirmFactorId(factor.id) }}
                               >
-                                Cancelar
+                                <Trash2 aria-hidden="true" />
+                                Quitar MFA
                               </button>
-                            </div>
+                            )}
                           </div>
-                        )}
-                      </li>
-                    ))}
+
+                          {confirmFactorId === factor.id && (
+                            <div className="admin-mfa-confirm">
+                              <p>
+                                ¿Seguro que quieres quitar <strong>{label}</strong>?
+                                {summary.mfa_required && verifiedFactors.length <= 1
+                                  ? ' Al ser una cuenta de administración, tendrá que enrolar un nuevo autenticador al iniciar sesión.'
+                                  : ' Este dispositivo dejará de servir para verificar la cuenta.'}
+                              </p>
+                              <div className="mfa-actions">
+                                <Button
+                                  type="button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => void resetFactor(factor.id)}
+                                >
+                                  {busyAction === `factor:${factor.id}` && <LoaderCircle aria-hidden="true" className="spin" />}
+                                  Confirmar y quitar MFA
+                                </Button>
+                                <button
+                                  type="button"
+                                  className="login-button"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => setConfirmFactorId(null)}
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
               </section>
