@@ -11,6 +11,7 @@ import {
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
+import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
@@ -433,18 +434,20 @@ const calendarDaysFor = (view: CalendarView, anchor: Date) => {
 }
 
 function App() {
+  const [theme, setTheme] = useTheme()
   return (
     <AuthProvider>
       <BrowserRouter>
-        <CoachConnect />
+        <MfaSessionGate>
+          <CoachConnect theme={theme} onThemeChange={setTheme} />
+        </MfaSessionGate>
       </BrowserRouter>
     </AuthProvider>
   )
 }
 
-function CoachConnect() {
+function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThemeChange: (next: ThemePreference) => void }) {
   const [authOpen, setAuthOpen] = useState(false)
-  const [theme, setTheme] = useTheme()
   const [helpOpen, setHelpOpen] = useState(false)
   const location = useLocation()
   const isHomeRoute = location.pathname === '/'
@@ -454,7 +457,7 @@ function CoachConnect() {
         onAuth={() => setAuthOpen(true)}
         onHelp={() => setHelpOpen(true)}
         theme={theme}
-        onThemeChange={setTheme}
+        onThemeChange={onThemeChange}
       />
       <FeedbackReminderBanner />
       <main>
@@ -2248,6 +2251,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       </div>
       <AccountNavigation active="profile" />
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
+      {profile && <MfaSettings />}
       {reward && <section className={`client-reward-card tier-${reward.tier}`} id="cliente-rewards">
         <div className="client-reward-badge"><BadgeCheck /><span>{rewardLabels[reward.tier]}</span></div>
         <div>
