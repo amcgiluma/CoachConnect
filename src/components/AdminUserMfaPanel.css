@@ -204,6 +204,13 @@
   gap: 3px;
 }
 
+.admin-mfa-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .admin-mfa-item-meta strong {
   font-size: 14px;
   color: var(--ink);
