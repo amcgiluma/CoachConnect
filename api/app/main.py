@@ -1685,16 +1685,25 @@ async def create_conversation(payload: ConversationCreateRequest, user: AuthUser
 
 @app.get("/api/v1/conversations/{conversation_id}/messages", tags=["chat"])
 async def messages(conversation_id: str, user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
-    await assert_participant(conversation_id, user.id)
+    # Run authorization and message fetch together to avoid an extra Supabase
+    # round trip; never return rows unless assert_participant succeeds.
+    participant_result, rows_result = await asyncio.gather(
+        assert_participant(conversation_id, user.id),
+        db.select(
+            "messages",
+            conversation_id=f"eq.{conversation_id}",
+            order="created_at.desc",
+            limit="200",
+        ),
+        return_exceptions=True,
+    )
+    if isinstance(participant_result, BaseException):
+        raise participant_result
+    if isinstance(rows_result, BaseException):
+        raise rows_result
     # Bound the payload as conversations grow. Fetch newest-first so the limit
     # never hides recent messages, then restore chronological display order.
-    rows = await db.select(
-        "messages",
-        conversation_id=f"eq.{conversation_id}",
-        order="created_at.desc",
-        limit="200",
-    )
-    return list(reversed(rows))
+    return list(reversed(rows_result))
 
 
 @app.post("/api/v1/conversations/{conversation_id}/read", tags=["chat"])

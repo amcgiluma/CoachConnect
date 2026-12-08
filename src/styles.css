@@ -1,7 +1,7 @@
 @import './theme.css';
 :root { font-family: 'Manrope', system-ui, sans-serif; color: var(--ink); background: var(--bg); font-synthesis: none; text-rendering: optimizeLegibility; --radius: 18px; --display: 'Sora', sans-serif; --body: 'Manrope', system-ui, sans-serif; --mono: 'IBM Plex Mono', monospace; --ease: cubic-bezier(.22, .8, .24, 1); }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scrollbar-gutter: stable; }
 body { margin: 0; min-width: 320px; background: var(--bg); color: var(--ink); }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { color: var(--ink); }
@@ -200,6 +200,8 @@ h1 em, h2 em { color: var(--muted); font-style: normal; }
 .toast { position: fixed; bottom: 25px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--action-surface); color: var(--on-action); border-radius: 999px; padding: 12px 17px; display: flex; gap: 8px; align-items: center; font-size: 11px; box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-color) 17%, transparent); animation: rise .3s var(--ease) both; }.toast svg { color: var(--acid); }
 .modal-backdrop { position: fixed; inset: 0; z-index: 30; background: var(--scrim); display: grid; place-items: center; padding: 20px; }.login-modal { background: var(--bg); width: min(100%, 450px); padding: 36px; position: relative; box-shadow: 0 25px 70px color-mix(in srgb, var(--shadow-color) 25%, transparent); }.modal-close { position: absolute; top: 18px; right: 18px; border: 0; background: none; }.login-modal h2 { font: 700 34px/.98 var(--display); letter-spacing: -.09em; margin-bottom: 30px; }.oauth-button { width: 100%; min-height: 44px; background: var(--surface); border: 1px solid var(--control-border); display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 12px; font-weight: 700; }.apple-symbol { font-size: 13px; }.or-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 10px; margin: 25px 0; }.or-divider:before, .or-divider:after { content: ''; height: 1px; background: var(--line); flex: 1; }.email-field { display: grid; gap: 7px; font-size: 10px; color: var(--muted); }.email-field input { width: 100%; border: 1px solid var(--control-border); background: var(--control-fill); min-height: 44px; padding: 0 13px; }.modal-legal { color: var(--muted); font-size: 9px; line-height: 1.5; text-align: center; margin: 18px 0 0; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes account-enter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes account-panel-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes photo-reveal { from { opacity: .35; } to { opacity: 1; } }
 @keyframes category-guide { 0%, 100% { transform: translateY(0); box-shadow: 0 0 0 transparent; } 45% { transform: translateY(-7px); box-shadow: 0 0 0 3px #78766f44, 0 14px 28px #11120f18; } }
 @media (max-width: 850px) { .topbar { height: 67px; padding: 0 20px; }.top-actions { gap: 5px; }.text-button { display: none; }.mobile-only { display: grid; }.hero-screen, .question-screen, .results-screen, .profile-screen, .pro-screen { padding-left: 20px; padding-right: 20px; }.hero-screen { min-height: calc(100vh - 67px); padding-top: 35px; }.hero-copy h1 { font-size: clamp(52px, 16vw, 92px); }.hero-deck { font-size: 13px; max-width: 290px; }.hero-cta-row { align-items: flex-start; flex-direction: column; gap: 14px; }.hero-number { display: none; }.category-dock { margin-top: 65px; }.dock-heading { display: block; }.dock-heading strong { display: block; margin: 8px 0 4px; }.category-grid { grid-template-columns: repeat(2, 1fr); }.category-tile { min-height: 105px; padding: 13px; }.category-tile strong { font-size: 14px; }.question-progress { gap: 10px; }.question-progress > div { flex: 1; width: auto; }.question-wrap { margin-top: 9vh; }.question-content h2, .final-question h2 { font-size: 47px; }.results-title { align-items: start; }.results-title h1 { font-size: 47px; }.result-count { display: none; }.results-toolbar { margin-top: 42px; align-items: flex-start; gap: 15px; flex-direction: column; }.toolbar-right { width: 100%; justify-content: space-between; }.results-layout.with-map { grid-template-columns: 1fr; }.map-panel { min-height: 340px; order: -1; position: relative; top: auto; }.coach-card { padding: 18px; min-height: 0; }.coach-card .avatar { width: 45px; min-width: 45px; height: 45px; font-size: 11px; }.coach-card-top { display: block; }.rating { margin-top: 8px; }.coach-card h2 { font-size: 20px; }.coach-bio { font-size: 11px; }.coach-meta { gap: 7px 12px; }.coach-card-bottom { display: block; }.price-from { display: block; margin-top: 14px; }.card-arrow { top: 18px; right: 18px; }.profile-hero { margin: 45px auto 50px; display: grid; grid-template-columns: auto 1fr; }.profile-avatar { width: 75px; height: 75px; font-size: 20px; }.profile-title h1 { font-size: 45px; }.profile-title > p { font-size: 11px; }.profile-rating { flex-wrap: wrap; gap: 5px; }.verified-copy { margin: 3px 0 0; flex-basis: 100%; }.share-button { position: absolute; top: 0; right: 0; }.profile-grid { grid-template-columns: 1fr; gap: 40px; }.booking-card { position: static; order: -1; }.pro-header { align-items: flex-start; flex-direction: column; gap: 25px; margin-top: 45px; }.pro-header .back-link { position: static; }.pro-header h1 { font-size: 58px; }.pro-shell { grid-template-columns: 1fr; }.pro-sidebar { padding: 12px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }.pro-user, .pro-sidebar-foot { display: none; }.pro-sidebar > button { padding: 10px 5px; text-align: center; display: block; font-size: 9px; }.pro-sidebar > button small { display: block; width: fit-content; margin: 3px auto 0; }.pro-content { padding: 25px 18px; }.metric-grid { grid-template-columns: 1fr; }.pro-panels { grid-template-columns: 1fr; }.schedule-panel { grid-row: auto; }.footer { padding-left: 20px; padding-right: 20px; }.footer > span:last-child { display: none; }.footer-links { gap: 10px; } }
@@ -250,11 +252,29 @@ a { color: inherit; text-decoration: none; }
 .chat-open-link { border-top: 1px solid var(--line); color: var(--muted); display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 9px 14px; font-size: 9px; font-weight: 700; }
 .chat-open-link svg { width: 13px; }
 .account-screen, .messages-screen, .admin-screen { min-height: calc(100vh - 80px); max-width: 1160px; margin: auto; padding: 7vh 4vw 100px; }
+.account-shell { min-height: calc(100vh - 80px); max-width: 1160px; margin: auto; padding: 48px 4vw 100px; animation: account-enter .38s var(--ease) both; }
+.account-shell-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.account-shell-identity { display: flex; align-items: center; gap: 18px; min-width: 0; }
+.account-shell-identity > div { min-width: 0; }
+.account-shell-head .eyebrow { margin-bottom: 6px; }
+.account-shell-head h1 { font: 700 clamp(34px, 4.4vw, 56px)/.98 var(--display); letter-spacing: -.085em; margin-bottom: 0; overflow-wrap: anywhere; }
+.account-shell-avatar { width: 60px; height: 60px; font-size: 16px; box-shadow: 0 10px 24px color-mix(in srgb, var(--shadow-color) 8%, transparent); }
+.account-shell-panel { min-height: 420px; }
+.account-panel-stage { animation: account-panel-fade .2s var(--ease) both; }
+.account-section-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 24px; }
+.account-section-copy .eyebrow { margin-bottom: 5px; }
+.account-section-copy h2 { font: 700 clamp(24px, 2.6vw, 34px)/1.02 var(--display); letter-spacing: -.07em; margin-bottom: 0; }
 .account-head { display: flex; align-items: end; justify-content: space-between; gap: 30px; }
 .account-head h1, .messages-head h1, .admin-screen > h1 { font: 700 clamp(43px, 6vw, 78px)/.96 var(--display); letter-spacing: -.1em; margin-bottom: 0; }
-.account-tabs { display: flex; gap: 25px; border-bottom: 1px solid var(--line); margin: 55px 0 35px; }
-.account-tabs a { font-size: 11px; color: var(--muted); padding-bottom: 13px; border-bottom: 2px solid transparent; }
+.account-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 55px 0 35px; }
+.account-shell > .account-tabs { margin: 28px 0 32px; }
+.account-tabs a { min-height: 40px; display: inline-flex; align-items: center; font-size: 12px; color: var(--muted); padding: 8px 0 11px; margin-bottom: -1px; border-bottom: 2px solid transparent; white-space: nowrap; flex: 0 0 auto; transition: color .15s ease, border-color .15s ease; }
+.account-tabs a:hover { color: var(--ink); }
 .account-tabs a.active { color: var(--ink); border-color: var(--ink); font-weight: 800; }
+.account-shell-panel .pro-shell { max-width: none; margin: 0; border: 1px solid var(--line); }
+.account-shell-panel .package-reminder, .account-shell-panel .booking-perspective-note { margin-top: 0; }
+.account-shell-panel .communication-settings { margin: 0 0 32px; }
+.account-shell-panel .notification-list { margin-top: 0; }
 .messages-screen .messages-head { margin-bottom: 0; }
 .messages-screen .account-tabs { margin-top: 32px; }
 .pro-screen > .account-tabs { max-width: 1150px; margin: 0 auto 35px; }
@@ -990,8 +1010,13 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   .desktop-account { display: none; }
   .real-map .leaflet-map { height: 340px; }
   .account-screen, .messages-screen, .admin-screen { min-height: calc(100vh - 67px); padding-left: 20px; padding-right: 20px; }
+  .account-shell { min-height: calc(100vh - 67px); padding: 28px 20px 80px; }
+  .account-shell-head { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .account-shell-avatar { width: 48px; height: 48px; font-size: 13px; }
+  .account-shell > .account-tabs { margin: 22px 0 26px; }
+  .account-section-bar { align-items: flex-start; margin-bottom: 20px; }
   .account-head { align-items: start; flex-direction: column; }
-  .account-tabs { overflow-x: auto; gap: 18px; }
+  .account-tabs { overflow-x: auto; gap: 18px; scrollbar-width: thin; }
   .account-tabs a { white-space: nowrap; }
   .booking-row { grid-template-columns: 70px 1fr auto; gap: 12px; }
   .booking-row .login-button { grid-column: 2 / -1; justify-self: start; }
