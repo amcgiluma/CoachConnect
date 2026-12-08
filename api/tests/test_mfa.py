@@ -68,6 +68,33 @@ def test_current_user_allows_session_when_mfa_state_is_ready(monkeypatch) -> Non
     assert fake_client.calls[1][1]["Authorization"] == "Bearer valid-token"
 
 
+def test_current_user_coalesces_concurrent_requests_without_caching_stale_state(monkeypatch) -> None:
+    fake_client = _configure_auth(monkeypatch, _FakeResponse(200, {"state": "ready", "required": False}))
+    original_get = fake_client.get
+
+    async def slow_get(url: str, headers: dict[str, str] | None = None) -> _FakeResponse:
+        await asyncio.sleep(0.02)
+        return await original_get(url, headers)
+
+    monkeypatch.setattr(fake_client, "get", slow_get)
+
+    async def _run() -> None:
+        users = await asyncio.gather(
+            dependencies_module.current_user("Bearer burst-token"),
+            dependencies_module.current_user("Bearer burst-token"),
+            dependencies_module.current_user("Bearer burst-token"),
+        )
+        assert [u.id for u in users] == ["user-123", "user-123", "user-123"]
+        # One /auth/v1/user + one /rest/v1/rpc/account_mfa_status shared by all 3 concurrent callers
+        assert len(fake_client.calls) == 2
+
+        # A subsequent call after the burst finishes must verify live again (no stale cache)
+        await dependencies_module.current_user("Bearer burst-token")
+        assert len(fake_client.calls) == 4
+
+    asyncio.run(_run())
+
+
 @pytest.mark.parametrize(
     "mfa_payload",
     [

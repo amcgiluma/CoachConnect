@@ -19,32 +19,71 @@ type TotpEnrollment = { id: string; totp: { qr_code: string; secret: string } }
 type RecoveryStatus = { total: number; remaining: number; used: number; created_at: string | null }
 type RegenerateRecoveryResponse = RecoveryStatus & { codes: string[] }
 
-const MfaRequiredContext = createContext(false)
+type MfaSessionContextValue = {
+  required: boolean
+  cachedFactors: TotpFactor[] | null
+  setCachedFactors: (factors: TotpFactor[] | null) => void
+  cachedRecoveryStatus: RecoveryStatus | null
+  setCachedRecoveryStatus: (status: RecoveryStatus | null) => void
+}
 
-function useTotpFactors(enabled = true) {
-  const [factors, setFactors] = useState<TotpFactor[]>([])
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>(enabled ? 'loading' : 'ready')
+const MfaSessionContext = createContext<MfaSessionContextValue>({
+  required: false,
+  cachedFactors: null,
+  setCachedFactors: () => undefined,
+  cachedRecoveryStatus: null,
+  setCachedRecoveryStatus: () => undefined,
+})
+
+function useTotpFactors(
+  enabled = true,
+  initialFactors: TotpFactor[] | null = null,
+  onLoaded?: (factors: TotpFactor[]) => void,
+) {
+  const hasInitial = initialFactors !== null
+  const [factors, setFactors] = useState<TotpFactor[]>(() => initialFactors ?? [])
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>(enabled && !hasInitial ? 'loading' : 'ready')
   const [revision, setRevision] = useState(0)
+  const onLoadedRef = useRef(onLoaded)
+  onLoadedRef.current = onLoaded
+
+  useEffect(() => {
+    if (initialFactors !== null && state === 'loading') {
+      setFactors(initialFactors)
+      setState('ready')
+    }
+  }, [initialFactors, state])
+
   useEffect(() => {
     if (!enabled) return
     let active = true
     async function load() {
       try {
-        const { data, error } = await supabase.auth.mfa.listFactors()
-        if (error) throw error
+        const result = await supabase.auth.mfa.listFactors()
+        const data = result?.data
+        const error = result?.error
+        if (error || !data) throw error ?? new Error('mfa_list_failed')
         if (active) {
           setFactors(data.totp)
           setState('ready')
+          onLoadedRef.current?.(data.totp)
         }
       } catch {
-        if (active) setState('error')
+        if (active && !hasInitial) setState('error')
       }
     }
     void load()
     return () => { active = false }
-  }, [enabled, revision])
+  }, [enabled, revision, hasInitial])
 
-  return { factors, state, reload: () => { setState('loading'); setRevision((value) => value + 1) } }
+  return {
+    factors,
+    state,
+    reload: () => {
+      if (!factors.length) setState('loading')
+      setRevision((value) => value + 1)
+    },
+  }
 }
 
 function MfaRecoveryCodesView({
@@ -503,7 +542,11 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
   const [revision, setRevision] = useState(0)
   const [signOutError, setSignOutError] = useState(false)
   const [pendingRecoveryCodes, setPendingRecoveryCodes] = useState<string[] | null>(null)
-  const status = result?.accountId === accountId ? result?.status : undefined
+  const [cachedFactorsState, setCachedFactorsState] = useState<{ accountId: string; factors: TotpFactor[] } | null>(null)
+  const [cachedRecoveryState, setCachedRecoveryState] = useState<{ accountId: string; status: RecoveryStatus | null } | null>(null)
+  const status = accountId && result?.accountId === accountId ? result?.status : undefined
+  const cachedFactors = accountId && cachedFactorsState?.accountId === accountId ? cachedFactorsState.factors : null
+  const cachedRecoveryStatus = accountId && cachedRecoveryState?.accountId === accountId ? cachedRecoveryState.status : null
   const reload = () => {
     if (status === 'error') setResult(null)
     setRevision((value) => value + 1)
@@ -514,6 +557,8 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
       setResult(null)
       setSignOutError(false)
       setPendingRecoveryCodes(null)
+      setCachedFactorsState(null)
+      setCachedRecoveryState(null)
       return
     }
     let active = true
@@ -533,6 +578,20 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
     void check()
     return () => { active = false }
   }, [accountId, token, revision])
+
+  useEffect(() => {
+    if (!hasSupabase || !accountId || !status || status === 'error' || status.state !== 'ready') return
+    if (cachedFactorsState?.accountId === accountId) return
+    let active = true
+    void Promise.resolve(supabase.auth.mfa.listFactors())
+      .then((res) => {
+        if (active && res?.data && !res.error) {
+          setCachedFactorsState({ accountId, factors: res.data.totp })
+        }
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [accountId, status, cachedFactorsState?.accountId])
 
   async function handleMandatoryEnrollmentVerified() {
     try {
@@ -583,9 +642,24 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
 
   if (!hasSupabase || !session || (status && status !== 'error' && status.state === 'ready')) {
     return (
-      <MfaRequiredContext.Provider value={status && status !== 'error' ? status.required : false}>
+      <MfaSessionContext.Provider
+        value={{
+          required: status && status !== 'error' ? status.required : false,
+          cachedFactors,
+          setCachedFactors: (factors) => {
+            if (!accountId) return
+            if (factors === null) setCachedFactorsState(null)
+            else setCachedFactorsState({ accountId, factors })
+          },
+          cachedRecoveryStatus,
+          setCachedRecoveryStatus: (nextStatus) => {
+            if (!accountId) return
+            setCachedRecoveryState({ accountId, status: nextStatus })
+          },
+        }}
+      >
         {children}
-      </MfaRequiredContext.Provider>
+      </MfaSessionContext.Provider>
     )
   }
 
@@ -630,15 +704,21 @@ export function MfaSettings() {
   const { t } = useTranslation()
   const { session } = useAuth()
   const enabled = hasSupabase && Boolean(session)
-  const required = useContext(MfaRequiredContext)
-  const { factors, state, reload } = useTotpFactors(enabled)
+  const {
+    required,
+    cachedFactors,
+    setCachedFactors,
+    cachedRecoveryStatus,
+    setCachedRecoveryStatus,
+  } = useContext(MfaSessionContext)
+  const { factors, state, reload } = useTotpFactors(enabled, cachedFactors, setCachedFactors)
   const [adding, setAdding] = useState(false)
   const [removingId, setRemovingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
-  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus | null>(null)
+  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus | null>(() => cachedRecoveryStatus)
   const [confirmRegenerate, setConfirmRegenerate] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
   const [recoveryError, setRecoveryError] = useState('')
@@ -648,13 +728,21 @@ export function MfaSettings() {
 
   useEffect(() => {
     if (!enabled || state !== 'ready' || factors.length === 0) {
-      if (factors.length === 0) setRecoveryStatus(null)
+      if (state === 'ready' && factors.length === 0) {
+        setRecoveryStatus(null)
+        setCachedRecoveryStatus(null)
+      }
       return
     }
     let active = true
     void api<RecoveryStatus>('/api/v1/me/mfa/recovery-codes')
-      .then((data) => { if (active) setRecoveryStatus(data) })
-      .catch(() => { if (active) setRecoveryStatus(null) })
+      .then((data) => {
+        if (active) {
+          setRecoveryStatus(data)
+          setCachedRecoveryStatus(data)
+        }
+      })
+      .catch(() => { if (active && !cachedRecoveryStatus) setRecoveryStatus(null) })
     return () => { active = false }
   }, [enabled, state, factors.length])
 
@@ -669,12 +757,14 @@ export function MfaSettings() {
         method: 'POST',
       })
       setConfirmRegenerate(false)
-      setRecoveryStatus({
+      const nextRecovery = {
         total: response.total,
         remaining: response.remaining,
         used: response.used,
         created_at: response.created_at,
-      })
+      }
+      setRecoveryStatus(nextRecovery)
+      setCachedRecoveryStatus(nextRecovery)
       setFreshCodes(response.codes)
     } catch (err) {
       setRecoveryError(err instanceof Error ? err.message : t('mfa.recoveryGenerateError'))
@@ -692,12 +782,14 @@ export function MfaSettings() {
         const response = await api<RegenerateRecoveryResponse>('/api/v1/me/mfa/recovery-codes/regenerate', {
           method: 'POST',
         })
-        setRecoveryStatus({
+        const nextRecovery = {
           total: response.total,
           remaining: response.remaining,
           used: response.used,
           created_at: response.created_at,
-        })
+        }
+        setRecoveryStatus(nextRecovery)
+        setCachedRecoveryStatus(nextRecovery)
         setFreshCodes(response.codes)
         return
       } catch {
@@ -768,24 +860,24 @@ export function MfaSettings() {
         <div className="mfa-settings-body">
           <div className="mfa-settings-head">
             <div>
-              <div className="mfa-settings-badges">
-                {state === 'ready' && factors.length > 0 ? (
-                  <span className="mfa-pill mfa-pill-active">
-                    <ShieldCheck aria-hidden="true" />
-                    {t('mfa.activeBadge')}
-                  </span>
-                ) : (
-                  <span className="mfa-pill mfa-pill-warn">
-                    <ShieldAlert aria-hidden="true" />
-                    {t('mfa.recommendedBadge')}
-                  </span>
-                )}
-                {state === 'ready' && (
+              {state === 'ready' && (
+                <div className="mfa-settings-badges">
+                  {factors.length > 0 ? (
+                    <span className="mfa-pill mfa-pill-active">
+                      <ShieldCheck aria-hidden="true" />
+                      {t('mfa.activeBadge')}
+                    </span>
+                  ) : (
+                    <span className="mfa-pill mfa-pill-warn">
+                      <ShieldAlert aria-hidden="true" />
+                      {t('mfa.recommendedBadge')}
+                    </span>
+                  )}
                   <span className="mfa-pill">
                     {t('mfa.slotCount', { count: factors.length, max: MAX_TOTP_FACTORS })}
                   </span>
-                )}
-              </div>
+                </div>
+              )}
               <h2 id="account-mfa-title">{t('mfa.title')}</h2>
               <p>{t(required ? 'mfa.adminSettings' : 'mfa.settingsIntro')}</p>
             </div>

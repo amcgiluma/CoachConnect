@@ -287,4 +287,38 @@ describe('MfaSettings', () => {
     expect(screen.queryByRole('button', { name: 'Quitar' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Añadir 2º autenticador' }).length).toBeGreaterThan(0)
   })
+
+  it('does not flash the unconfigured warning while loading and keeps cached MFA state across tab remounts', async () => {
+    let resolveFactors!: (value: unknown) => void
+    const pendingFactors = new Promise((resolve) => { resolveFactors = resolve })
+    supabaseMock.rpc.mockResolvedValue({ data: { state: 'ready', required: false }, error: null })
+    supabaseMock.auth.mfa.listFactors.mockImplementation(() => pendingFactors)
+    apiMock.mockResolvedValue({ total: 8, remaining: 7, used: 1, created_at: '2026-12-07T15:00:00Z' })
+
+    const { rerender } = render(<MfaSessionGate><MfaSettings key="first" /></MfaSessionGate>)
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Verificación en dos pasos' })).toBeInTheDocument()
+    expect(screen.getByText('Comprobando tu verificación en dos pasos…')).toBeInTheDocument()
+    expect(screen.queryByText('Muy recomendable')).not.toBeInTheDocument()
+
+    resolveFactors({
+      data: {
+        totp: [{ id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Móvil personal' }],
+        all: [],
+      },
+      error: null,
+    })
+
+    expect(await screen.findByText('Móvil personal')).toBeInTheDocument()
+    expect(await screen.findByText('7 de 8 disponibles')).toBeInTheDocument()
+
+    // Remounting MfaSettings (e.g. navigating back to "Mi perfil") shows real state immediately
+    supabaseMock.auth.mfa.listFactors.mockImplementation(() => new Promise(() => undefined))
+    rerender(<MfaSessionGate><MfaSettings key="second" /></MfaSessionGate>)
+
+    expect(screen.getByText('Móvil personal')).toBeInTheDocument()
+    expect(screen.getByText('7 de 8 disponibles')).toBeInTheDocument()
+    expect(screen.queryByText('Muy recomendable')).not.toBeInTheDocument()
+    expect(screen.queryByText('Comprobando tu verificación en dos pasos…')).not.toBeInTheDocument()
+  })
 })

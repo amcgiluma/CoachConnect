@@ -78,13 +78,33 @@ describe('CoachConnect', () => {
     expect(screen.getAllByText('Sin sesiones')).toHaveLength(7)
   })
 
-  it('provides real navigation between profile, messages and professional profile', () => {
+  it('provides real navigation across all five user area tabs', () => {
     render(<MemoryRouter><AccountNavigation active="messages" /></MemoryRouter>)
 
     expect(screen.getByRole('link', { name: /mi perfil/i })).toHaveAttribute('href', '/cuenta')
+    expect(screen.getByRole('link', { name: /mis entrenamientos/i })).toHaveAttribute('href', '/reservas')
     expect(screen.getByRole('link', { name: /^mensajes$/i })).toHaveAttribute('href', '/mensajes')
+    expect(screen.getByRole('link', { name: /notificaciones/i })).toHaveAttribute('href', '/notificaciones')
     expect(screen.getByRole('link', { name: /perfil profesional/i })).toHaveAttribute('href', '/profesional')
     expect(screen.getByRole('link', { name: /^mensajes$/i })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('always returns to the initial home screen when clicking the CoachConnect brand icon', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: /fitness & fuerza/i }))
+    expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
+    expect(screen.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    fireEvent.click(screen.getByRole('link', { name: /eres entrenador/i }))
+    expect(window.location.pathname).toBe('/profesional')
+
+    fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
+    expect(screen.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
   })
 
   it('focuses profile editing at the end of the name and truly discards changes', async () => {

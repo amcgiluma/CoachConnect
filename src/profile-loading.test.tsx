@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import App, { Account, ProPortal } from './App'
+import App, { Account, ProPortal, Trainings } from './App'
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
 
@@ -42,21 +42,42 @@ async function resolveRequest(path: string, value: unknown) {
 }
 
 describe('profile loading transitions', () => {
-  it('never renders the email alias while the account profile is loading', async () => {
+  it('never renders the email alias while the account profile is loading and keeps profile separate from trainings', async () => {
     render(<MemoryRouter><Account onAuth={vi.fn()} /></MemoryRouter>)
 
     expect(screen.getByText('Preparando tu espacio')).toBeInTheDocument()
     expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
 
     await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', admin_enabled: true, email: 'correo@example.com', city: 'Madrid' })
+
+    expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Administración' })).toHaveAttribute('href', '/admin')
+    expect(screen.getByRole('link', { name: 'Mis entrenamientos' })).toHaveAttribute('href', '/reservas')
+    expect(screen.getByRole('link', { name: 'Notificaciones' })).toHaveAttribute('href', '/notificaciones')
+    expect(screen.getByRole('link', { name: 'Perfil profesional' })).toHaveAttribute('href', '/profesional')
+    expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Sesiones' })).not.toBeInTheDocument()
+
+    await resolveRequest('/api/v1/feedback/pending?perspective=consumer', {
+      items: [],
+      reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 },
+    })
+
+    expect(await screen.findByRole('heading', { name: /tu primera insignia está en camino/i })).toBeInTheDocument()
+  })
+
+  it('shows bookings and pending session feedback in the dedicated trainings tab', async () => {
+    render(<MemoryRouter initialEntries={['/reservas']}><Trainings onAuth={vi.fn()} /></MemoryRouter>)
+
     expect(screen.getByText('Preparando tu espacio')).toBeInTheDocument()
+
+    await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', email: 'correo@example.com', city: 'Madrid' })
     await resolveRequest('/api/v1/bookings?perspective=consumer', [])
     await resolveRequest('/api/v1/packages', [])
 
-    expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Administración' })).toHaveAttribute('href', '/admin')
-    expect(screen.getByRole('link', { name: 'Panel profesional' })).toHaveAttribute('href', '/profesional')
-    expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Mis entrenamientos' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sesiones' })).toBeInTheDocument()
 
     await resolveRequest('/api/v1/feedback/pending?perspective=consumer', {
       items: [{
@@ -74,6 +95,70 @@ describe('profile loading transitions', () => {
     expect(await screen.findByRole('heading', { name: /termina de cerrar tus entrenamientos/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /confirmar resultado/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /valorar entrenador/i })).toBeInTheDocument()
+  })
+
+  it('keeps the account navigation bar mounted without full-page loading when switching across all five tabs', async () => {
+    window.history.replaceState(null, '', '/cuenta')
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', admin_enabled: true, email: 'correo@example.com', city: 'Madrid' }
+      if (path === '/api/v1/feedback/pending' || path === '/api/v1/feedback/pending?perspective=consumer') {
+        return {
+          items: [],
+          reward: { qualifying_review_count: 2, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 },
+        }
+      }
+      if (path === '/api/v1/bookings?perspective=consumer') return []
+      if (path === '/api/v1/packages') return []
+      if (path === '/api/v1/conversations') return []
+      if (path === '/api/v1/blocks') return []
+      if (path === '/api/v1/notifications') return []
+      if (path === '/api/v1/notification-preferences') return []
+      if (path === '/api/v1/integrations') return { providers: [] }
+      if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', headline: 'Fuerza', bio: 'Entrenamiento funcional', city: 'Madrid', mode: 'hibrido', verification_status: 'verified', responds_now: true, rating: 5, review_count: 1, availability_rules: [{}] }
+      if (path === '/api/v1/coach/services') return [{ id: 'service-1' }]
+      if (path === '/api/v1/bookings?perspective=coach') return []
+      return []
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    const navBar = screen.getByRole('navigation', { name: /secciones de tu cuenta/i })
+    expect(within(navBar).getByRole('link', { name: 'Mi perfil' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Mis entrenamientos' }))
+    expect(await screen.findByRole('heading', { name: 'Mis entrenamientos' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
+    expect(screen.queryByText('Preparando tu espacio')).not.toBeInTheDocument()
+    expect(within(navBar).getByRole('link', { name: 'Mis entrenamientos' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Mensajes' }))
+    expect(await screen.findByRole('heading', { name: 'Tus conversaciones' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
+    expect(screen.queryByText('Preparando tu espacio')).not.toBeInTheDocument()
+
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Notificaciones' }))
+    expect(await screen.findByRole('heading', { name: 'Notificaciones' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
+    expect(screen.queryByText('Preparando tu espacio')).not.toBeInTheDocument()
+
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Perfil profesional' }))
+    expect(await screen.findByRole('heading', { name: /tu trabajo, bien visible/i })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
+    expect(screen.queryByText('Preparando tu espacio')).not.toBeInTheDocument()
+
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Mi perfil' }))
+    expect(await screen.findByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
+
+    fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
+    expect(await screen.findByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    // Re-entering "Mi cuenta" from home opens immediately from cache without full-page loading
+    fireEvent.click(screen.getByRole('link', { name: /mi cuenta/i }))
+    expect(screen.getByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    expect(screen.queryByText('Preparando tu espacio')).not.toBeInTheDocument()
   })
 
   it('uses the unknown-route redirect for a signed-in user without administration permission', async () => {
