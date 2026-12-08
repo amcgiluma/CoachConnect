@@ -12,6 +12,7 @@ import { Button } from './ui/button'
 import './AccountMfa.css'
 
 const MAX_TOTP_FACTORS = 2
+const MFA_STATUS_RETRY_DELAYS_MS = [0, 250, 750]
 
 type MfaStatus = { state: 'ready' | 'enroll' | 'verify'; required: boolean }
 type TotpFactor = Factor<'totp', 'verified'>
@@ -613,16 +614,25 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
     let active = true
     async function check() {
       try {
-        const { data, error } = await supabase.rpc('account_mfa_status')
-        if (error || !data || typeof data !== 'object' || Array.isArray(data)) throw error ?? new Error('Invalid MFA status')
-        const { state, required } = data
-        if ((state !== 'ready' && state !== 'verify' && state !== 'enroll') || typeof required !== 'boolean') {
-          throw new Error('Invalid MFA status')
+        for (const delay of MFA_STATUS_RETRY_DELAYS_MS) {
+          if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay))
+          if (!active) return
+
+          const { data, error } = await supabase.rpc('account_mfa_status')
+          // PostgREST can briefly reject a newly issued session token.
+          if (error?.code === 'PGRST303') continue
+          if (error || !data || typeof data !== 'object' || Array.isArray(data)) throw error ?? new Error('Invalid MFA status')
+          const { state, required } = data
+          if ((state !== 'ready' && state !== 'verify' && state !== 'enroll') || typeof required !== 'boolean') {
+            throw new Error('Invalid MFA status')
+          }
+          if (active && accountId) setResult({ accountId, status: { state, required } })
+          return
         }
-        if (active && accountId) setResult({ accountId, status: { state, required } })
       } catch {
-        if (active && accountId) setResult({ accountId, status: 'error' })
+        // A failed check must leave the session gated.
       }
+      if (active && accountId) setResult({ accountId, status: 'error' })
     }
     void check()
     return () => { active = false }
@@ -717,7 +727,18 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
     )
   }
 
-  const enrollmentRequired = status && status !== 'error' && status.state === 'enroll'
+  if (!status) {
+    return (
+      <main className="mfa-screen">
+        <p className="mfa-loading mfa-session-loading" role="status">
+          <LoaderCircle aria-hidden="true" className="spin" />
+          {t('mfa.sessionLoading')}
+        </p>
+      </main>
+    )
+  }
+
+  const enrollmentRequired = status !== 'error' && status.state === 'enroll'
   return (
     <main className="mfa-screen">
       <section className={`login-modal mfa-card ${enrollmentRequired ? 'mfa-card-wide' : ''}`} aria-labelledby="mfa-title">
@@ -731,11 +752,6 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
             <p className="mfa-error" role="alert">{t('mfa.statusError')}</p>
             <Button type="button" onClick={reload}>{t('mfa.retry')}</Button>
           </>
-        ) : !status ? (
-          <p className="mfa-loading" role="status">
-            <LoaderCircle aria-hidden="true" className="spin" />
-            {t('mfa.loading')}
-          </p>
         ) : enrollmentRequired ? (
           <>
             <p>{t('mfa.adminIntro')}</p>

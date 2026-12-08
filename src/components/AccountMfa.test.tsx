@@ -81,6 +81,22 @@ describe('MfaSessionGate', () => {
     expect(supabaseMock.rpc).not.toHaveBeenCalled()
   })
 
+  it('retries a rejected session token before showing the MFA screen', async () => {
+    supabaseMock.rpc
+      .mockResolvedValueOnce({ data: null, error: { code: 'PGRST303' } })
+      .mockResolvedValueOnce({ data: { state: 'ready', required: false }, error: null })
+
+    render(<MfaSessionGate><div>App protegida</div></MfaSessionGate>)
+
+    expect(screen.getByRole('status')).toHaveTextContent('Comprobando la sesión…')
+    expect(screen.queryByRole('heading', { name: 'Verificación en dos pasos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('App protegida')).not.toBeInTheDocument()
+
+    expect(await screen.findByText('App protegida')).toBeInTheDocument()
+    expect(supabaseMock.rpc).toHaveBeenCalledTimes(2)
+  })
+
   it('blocks access until a verified TOTP factor completes the challenge', async () => {
     supabaseMock.rpc
       .mockResolvedValueOnce({ data: { state: 'verify', required: false }, error: null })
@@ -215,15 +231,20 @@ describe('MfaSessionGate', () => {
     expect(await screen.findByText('Panel admin')).toBeInTheDocument()
   })
 
-  it('shows retry and local sign out when MFA status check fails', async () => {
+  it('shows retry and local sign out when the token is still rejected after retrying', async () => {
+    const rejected = { data: null, error: { code: 'PGRST303' } }
     supabaseMock.rpc
-      .mockResolvedValueOnce({ data: null, error: new Error('network') })
+      .mockResolvedValueOnce(rejected)
+      .mockResolvedValueOnce(rejected)
+      .mockResolvedValueOnce(rejected)
       .mockResolvedValueOnce({ data: { state: 'ready', required: false }, error: null })
     supabaseMock.auth.signOut.mockResolvedValue({ error: null })
 
     render(<MfaSessionGate><div>Espacio listo</div></MfaSessionGate>)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo comprobar el estado de la verificación en dos pasos.')
+    expect(await screen.findByRole('alert', {}, { timeout: 2000 })).toHaveTextContent('No se pudo comprobar el estado de la verificación en dos pasos.')
+    expect(screen.queryByText('Espacio listo')).not.toBeInTheDocument()
+    expect(supabaseMock.rpc).toHaveBeenCalledTimes(3)
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
     await waitFor(() => expect(supabaseMock.auth.signOut).toHaveBeenCalledWith({ scope: 'local' }))
 
