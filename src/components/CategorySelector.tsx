@@ -324,7 +324,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
         style={{
           '--photo-offset': `${16 * preview.direction}px`,
           '--step-dir': `${preview.direction || 1}`,
-          '--rotation-duration': `${rotationDelay}ms`,
         } as CSSProperties}
       >
         <div className="home-category-backdrop" ref={backdrop} aria-hidden="true">
@@ -380,7 +379,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                 const selected = index === preview.index
                 return (
                   <button
-                    className={`home-category-option${selected && rotating ? ' is-rotating' : ''}`}
+                    className="home-category-option"
                     type="button"
                     key={item.id}
                     role="radio"

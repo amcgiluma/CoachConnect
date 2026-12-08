@@ -433,15 +433,6 @@
   transform: scaleY(1);
 }
 
-.home-category-option[aria-checked='true'].is-rotating::before {
-  animation: home-rail-progress var(--rotation-duration, 6000ms) linear both;
-}
-
-@keyframes home-rail-progress {
-  from { transform: scaleY(0); }
-  to { transform: scaleY(1); }
-}
-
 .home-category-option[aria-checked='true'] svg {
   color: var(--category-accent, var(--acid));
   opacity: 1;
@@ -765,15 +756,6 @@
     transform: scaleX(1);
   }
 
-  .home-category-option[aria-checked='true'].is-rotating::before {
-    animation-name: home-rail-progress-x;
-  }
-
-  @keyframes home-rail-progress-x {
-    from { transform: scaleX(0); }
-    to { transform: scaleX(1); }
-  }
-
   .home-category-option:focus-visible {
     outline-offset: 0;
   }
@@ -840,7 +822,6 @@
   .home-category-photo.is-entering,
   .home-category-photo.is-previous,
   .home-category-copy-body,
-  .home-category-option[aria-checked='true'].is-rotating::before,
   .home-featured-cue.is-lit svg {
     animation: none;
     transition: none;
