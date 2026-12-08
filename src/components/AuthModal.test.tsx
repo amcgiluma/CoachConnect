@@ -1,0 +1,164 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { AuthApiError } from '@supabase/supabase-js'
+import { AuthModal } from './AuthModal'
+import { supabase } from '../lib/supabase'
+import i18n from '../i18n'
+
+vi.mock('../lib/supabase', () => ({
+  hasSupabase: true,
+  supabase: {
+    auth: {
+      signInWithPassword: vi.fn(),
+      resetPasswordForEmail: vi.fn(),
+      updateUser: vi.fn(),
+    },
+  },
+}))
+afterEach(async () => {
+  cleanup()
+  vi.clearAllMocks()
+  await i18n.changeLanguage('es')
+})
+
+it('shows a support action when password login returns user_banned', async () => {
+  vi.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+    data: { user: null, session: null },
+    error: new AuthApiError('User is banned', 403, 'user_banned'),
+  })
+  const onClose = vi.fn()
+  const onHelp = vi.fn()
+
+  render(<AuthModal onClose={onClose} onHelp={onHelp} />)
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'training@example.org' } })
+  fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'local-password' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Entrar' }))
+
+  const heading = await screen.findByRole('heading', { name: 'Tu cuenta está suspendida' })
+  expect(heading).toHaveFocus()
+  expect(onClose).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Contactar con soporte' }))
+  expect(onHelp).toHaveBeenCalledOnce()
+})
+
+it('lets users request a password recovery link from email sign-in keeping the typed email', async () => {
+  vi.mocked(supabase.auth.resetPasswordForEmail).mockResolvedValue({ data: {}, error: null })
+  const onClose = vi.fn()
+
+  render(<AuthModal onClose={onClose} onHelp={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'athlete@example.org' } })
+  fireEvent.click(screen.getByRole('button', { name: '¿Has olvidado tu contraseña?' }))
+
+  const heading = await screen.findByRole('heading', { name: 'Recupera tu contraseña.' })
+  expect(heading).toHaveFocus()
+  expect(screen.getByLabelText('Email')).toHaveValue('athlete@example.org')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace de recuperación' }))
+
+  await waitFor(() => expect(supabase.auth.resetPasswordForEmail).toHaveBeenCalledWith(
+    'athlete@example.org',
+    { redirectTo: `${window.location.origin}/?recovery-language=es` },
+  ))
+  expect(await screen.findByRole('heading', { name: 'Revisa tu correo.' })).toHaveFocus()
+  expect(screen.getByText(/athlete@example\.org/i)).toBeInTheDocument()
+  expect(onClose).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Volver a iniciar sesión' }))
+  expect(screen.getByRole('heading', { name: 'Vuelve a entrenar.' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Email')).toHaveValue('athlete@example.org')
+})
+
+it('requests the recovery email in the language selected on the page', async () => {
+  await i18n.changeLanguage('en')
+  vi.mocked(supabase.auth.resetPasswordForEmail).mockResolvedValue({ data: {}, error: null })
+
+  render(<AuthModal onClose={vi.fn()} onHelp={vi.fn()} initialMode="forgot" />)
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'athlete@example.org' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send recovery link' }))
+
+  await waitFor(() => expect(supabase.auth.resetPasswordForEmail).toHaveBeenCalledWith(
+    'athlete@example.org',
+    { redirectTo: `${window.location.origin}/?recovery-language=en` },
+  ))
+})
+
+it('hides the forgot password link in sign-up mode', () => {
+  render(<AuthModal onClose={vi.fn()} onHelp={vi.fn()} />)
+  expect(screen.getByRole('button', { name: '¿Has olvidado tu contraseña?' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Crear una cuenta nueva' }))
+  expect(screen.queryByRole('button', { name: '¿Has olvidado tu contraseña?' })).not.toBeInTheDocument()
+})
+
+it('distinguishes email provider quota limits from per-user cooldowns', async () => {
+  const onHelp = vi.fn()
+  vi.mocked(supabase.auth.resetPasswordForEmail).mockResolvedValueOnce({
+    data: null,
+    error: new AuthApiError('email rate limit exceeded', 429, 'over_email_send_rate_limit'),
+  }).mockResolvedValueOnce({
+    data: null,
+    error: new AuthApiError('For security purposes, you can only request this after 60 seconds.', 429, 'over_request_rate_limit'),
+  })
+
+  render(<AuthModal onClose={vi.fn()} onHelp={onHelp} initialMode="forgot" />)
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'athlete@example.org' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace de recuperación' }))
+
+  const quotaAlert = await screen.findByRole('alert')
+  expect(quotaAlert).toHaveTextContent(/límite temporal/i)
+  fireEvent.click(screen.getByRole('button', { name: 'Contactar con soporte' }))
+  expect(onHelp).toHaveBeenCalledOnce()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace de recuperación' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/espera un minuto/i)
+})
+
+it('validates and updates the password in recovery reset mode', async () => {
+  vi.mocked(supabase.auth.updateUser).mockResolvedValue({
+    data: { user: { id: 'user-1', email: 'athlete@example.org' } as never },
+    error: null,
+  })
+  const onClose = vi.fn()
+  const onRecoveryComplete = vi.fn()
+
+  render(
+    <AuthModal
+      onClose={onClose}
+      onHelp={vi.fn()}
+      initialMode="reset"
+      recoveryEmail="athlete@example.org"
+      onRecoveryComplete={onRecoveryComplete}
+    />,
+  )
+
+  expect(screen.getByRole('heading', { name: 'Crea una nueva contraseña.' })).toHaveFocus()
+  expect(screen.getByText(/athlete@example\.org/i)).toBeInTheDocument()
+
+  fireEvent.change(screen.getByLabelText('Nueva contraseña'), { target: { value: 'nuevaClave123' } })
+  fireEvent.change(screen.getByLabelText('Repite la nueva contraseña'), { target: { value: 'otraClave123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar nueva contraseña' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Las contraseñas no coinciden.')
+  expect(supabase.auth.updateUser).not.toHaveBeenCalled()
+
+  fireEvent.change(screen.getByLabelText('Repite la nueva contraseña'), { target: { value: 'nuevaClave123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar nueva contraseña' }))
+
+  await waitFor(() => expect(supabase.auth.updateUser).toHaveBeenCalledWith({ password: 'nuevaClave123' }))
+  expect(onRecoveryComplete).toHaveBeenCalledOnce()
+  expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('shows a clear message when the new password matches the current one', async () => {
+  vi.mocked(supabase.auth.updateUser).mockResolvedValue({
+    data: { user: null },
+    error: new AuthApiError('New password should be different from the old password.', 422, 'same_password'),
+  })
+
+  render(<AuthModal onClose={vi.fn()} onHelp={vi.fn()} initialMode="reset" />)
+  fireEvent.change(screen.getByLabelText('Nueva contraseña'), { target: { value: 'mismaClave123' } })
+  fireEvent.change(screen.getByLabelText('Repite la nueva contraseña'), { target: { value: 'mismaClave123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar nueva contraseña' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('La nueva contraseña debe ser distinta de la actual.')
+})

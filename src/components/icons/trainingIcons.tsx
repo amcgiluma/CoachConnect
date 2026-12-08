@@ -150,10 +150,49 @@ const optionIcons: Record<string, LucideIcon> = {
   Recovery: BatteryCharging,
 }
 
+export const trainingIconOptions = [
+  { id: 'dumbbell', name: 'Pesas', icon: Dumbbell },
+  { id: 'strength', name: 'Fuerza', icon: BicepsFlexed },
+  { id: 'scale', name: 'Báscula', icon: Scale },
+  { id: 'zap', name: 'Rayo', icon: Zap },
+  { id: 'standing', name: 'Figura de pie', icon: PersonStanding },
+  { id: 'swords', name: 'Espadas', icon: Swords },
+  { id: 'muay-thai', name: 'Muay Thai', icon: MuayThai },
+  { id: 'boxing', name: 'Guante de boxeo', icon: BoxingGlove },
+  { id: 'karate', name: 'Karate', icon: Karate },
+  { id: 'kung-fu', name: 'Kung fu', icon: KungFu },
+  { id: 'route', name: 'Ruta', icon: Route },
+  { id: 'footprints', name: 'Huellas', icon: Footprints },
+  { id: 'mountain', name: 'Montaña', icon: Mountain },
+  { id: 'bike', name: 'Bicicleta', icon: Bike },
+  { id: 'waves', name: 'Olas', icon: Waves },
+  { id: 'sun', name: 'Sol', icon: Sun },
+  { id: 'circle', name: 'Círculo', icon: CircleDot },
+  { id: 'stretch', name: 'Estiramiento', icon: MoveDiagonal2 },
+  { id: 'rotation', name: 'Rotación', icon: RotateCcw },
+  { id: 'trophy', name: 'Trofeo', icon: Trophy },
+  { id: 'football', name: 'Balón de fútbol', icon: FootballBall },
+  { id: 'padel', name: 'Pala de pádel', icon: PadelRacket },
+  { id: 'tennis', name: 'Raqueta de tenis', icon: TennisRacket },
+  { id: 'medal', name: 'Medalla', icon: Medal },
+  { id: 'goal', name: 'Portería', icon: Goal },
+  { id: 'target', name: 'Diana', icon: Target },
+  { id: 'waveform', name: 'Onda de sonido', icon: AudioWaveform },
+  { id: 'sparkles', name: 'Destellos', icon: Sparkles },
+  { id: 'music', name: 'Nota musical', icon: Music2 },
+  { id: 'trees', name: 'Árboles', icon: Trees },
+  { id: 'group', name: 'Grupo', icon: UsersRound },
+  { id: 'apple', name: 'Manzana', icon: Apple },
+  { id: 'calendar', name: 'Calendario', icon: CalendarDays },
+  { id: 'battery', name: 'Batería', icon: BatteryCharging },
+]
+
+const trainingIconsById = new Map(trainingIconOptions.map(({ id, icon }) => [id, icon]))
+
 export function getCategoryIcon(categoryId: string): LucideIcon {
   return categoryIcons[categoryId] || Sparkles
 }
 
-export function getTrainingIcon(label: string, categoryId?: string): LucideIcon {
-  return optionIcons[label] || (categoryId ? categoryIcons[categoryId] : undefined) || Sparkles
+export function getTrainingIcon(label: string, categoryId?: string, customIcon?: string | null): LucideIcon {
+  return (customIcon ? trainingIconsById.get(customIcon) : undefined) || optionIcons[label] || (categoryId ? categoryIcons[categoryId] : undefined) || Sparkles
 }

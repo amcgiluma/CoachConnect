@@ -44,7 +44,8 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const wheel = useRef({ time: -Infinity, lastSwitch: -Infinity, direction: 0, distance: 0, moved: false })
   const lastPageScroll = useRef(-Infinity)
   const touchSwipe = useRef({ active: false, startX: 0, startY: 0, lastX: 0, locked: false, horizontal: false })
-  const active = categories[preview.index]
+  const activeIndex = Math.min(preview.index, Math.max(0, categories.length - 1))
+  const active = categories[activeIndex]
   const rotating = playing && !reducedMotion && visible && inView
   const showFeaturedPreview = import.meta.env.DEV
 
@@ -298,6 +299,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   }
 
   const cueLit = downwardCue
+  if (!active) return null
 
   return (
     <section
@@ -322,9 +324,10 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
           <div className="home-category-ambient" />
           <div className="home-category-photos">
             {categories.map((item, index) => {
-              const visual = getCategoryVisual(item.id)
-              const selected = index === preview.index
-              const previous = index === preview.previous && preview.previous !== preview.index
+              const visual = getCategoryVisual(item.id, item.imageUrl, item.imageHidden)
+              if (!visual) return null
+              const selected = index === activeIndex
+              const previous = index === preview.previous && preview.previous !== activeIndex
               const stateClass = selected
                 ? `is-selected ${preview.direction ? 'is-entering' : 'is-first'}`
                 : previous
@@ -335,9 +338,9 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                   className={`home-category-photo${stateClass ? ` ${stateClass}` : ''}`}
                   key={item.id}
                 >
-                  <source srcSet={visual.avif} type="image/avif" />
+                  {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
                   <img
-                    src={visual.webp}
+                    src={visual.src}
                     alt=""
                     {...categoryImageSize}
                     {...{ fetchpriority: selected ? 'high' : 'auto' }}

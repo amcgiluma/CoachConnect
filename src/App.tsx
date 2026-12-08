@@ -1,16 +1,20 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import { createContext, Fragment, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
   ArrowLeft, ArrowRight, BadgeCheck, Ban, Bell, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Eye, FileCheck2, Globe2, Languages,
-  Dumbbell, Flag, LayoutDashboard, LoaderCircle, LogOut, MapPin, MessageCircle,
+  Dumbbell, Flag, LoaderCircle, LogOut, MapPin, MessageCircle,
   MessageSquareOff, Paperclip, Pencil, Plus, Send, Settings2, ShieldAlert, ShieldCheck, SunMoon,
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
+import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
+import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
+import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
@@ -62,6 +66,10 @@ export type Profile = {
   id: string
   display_name: string
   role: 'consumer' | 'coach' | 'admin'
+  admin_enabled?: boolean
+  admin_owner?: boolean
+  admin_maximum?: boolean
+  admin_maximum_available?: boolean
   email?: string | null
   city?: string | null
   avatar_url?: string | null
@@ -234,6 +242,10 @@ type AdminUser = {
   display_name: string
   email?: string | null
   role: Profile['role']
+  admin_enabled: boolean
+  admin_owner: boolean
+  admin_maximum: boolean
+  account_confirmed: boolean
   created_at?: string | null
   last_sign_in_at?: string | null
   access_enabled: boolean
@@ -432,72 +444,127 @@ const calendarDaysFor = (view: CalendarView, anchor: Date) => {
 }
 
 function App() {
+  const [theme, setTheme] = useTheme()
   return (
     <AuthProvider>
       <BrowserRouter>
-        <CoachConnect />
+        <MfaSessionGate>
+          <CoachConnect theme={theme} onThemeChange={setTheme} />
+        </MfaSessionGate>
       </BrowserRouter>
     </AuthProvider>
   )
 }
 
-function CoachConnect() {
-  const [authOpen, setAuthOpen] = useState(false)
-  const [theme, setTheme] = useTheme()
-  const [helpOpen, setHelpOpen] = useState(false)
+function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThemeChange: (next: ThemePreference) => void }) {
   const location = useLocation()
+  const navigate = useNavigate()
+  const { t } = useTranslation()
+  const { user, passwordRecovery, clearPasswordRecovery } = useAuth()
+  const [authDialog, setAuthDialog] = useState<'sign-in' | 'forgot' | 'suspended' | null>(null)
+  const [authNotice, setAuthNotice] = useState('')
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [homeResetVersion, setHomeResetVersion] = useState(0)
+  const handleGoHome = useCallback(() => {
+    setAuthDialog(null)
+    setHelpOpen(false)
+    setHomeResetVersion((value) => value + 1)
+  }, [])
+  useEffect(() => {
+    const query = new URLSearchParams(location.search)
+    const fragment = new URLSearchParams(location.hash.slice(1))
+    const bannedParams = [query, fragment].filter((params) => params.get('error_code') === 'user_banned')
+    const expiredParams = [query, fragment].filter((params) => params.get('error_code') === 'otp_expired')
+    const authParams = bannedParams.length ? bannedParams : expiredParams
+    if (!authParams.length) return
+    if (bannedParams.length) {
+      setAuthNotice('')
+      setAuthDialog('suspended')
+    } else {
+      setAuthNotice(t('auth.recoveryExpired'))
+      setAuthDialog('forgot')
+    }
+    for (const params of authParams) {
+      for (const key of ['error', 'error_code', 'error_description', 'sb']) params.delete(key)
+    }
+    const search = query.size ? `?${query}` : ''
+    const hash = authParams.includes(fragment) ? (fragment.size ? `#${fragment}` : '') : location.hash
+    navigate({ pathname: location.pathname, search, hash }, { replace: true })
+  }, [location.search, location.hash, location.pathname, navigate, t])
+  const openSignIn = () => {
+    setAuthNotice('')
+    setAuthDialog('sign-in')
+  }
+  const activeAuthDialog = passwordRecovery && user ? 'reset' : authDialog
+  const closeAuthDialog = () => {
+    setAuthDialog(null)
+    setAuthNotice('')
+    if (passwordRecovery) clearPasswordRecovery?.()
+  }
   const isHomeRoute = location.pathname === '/'
   return (
-    <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
-      <Header
-        onAuth={() => setAuthOpen(true)}
-        onHelp={() => setHelpOpen(true)}
-        theme={theme}
-        onThemeChange={setTheme}
-      />
-      <FeedbackReminderBanner />
-      <main>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/buscar" element={<Results />} />
-          <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/cuenta" element={<Account onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/reservas" element={<Account onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/mensajes" element={<Messages onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/profesional" element={<ProPortal onAuth={() => setAuthOpen(true)} />} />
-          <Route path="/admin" element={<Admin />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </main>
-      {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
-      {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
-      {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
-      <Toaster position="bottom-center" theme={theme} richColors closeButton />
-    </div>
+    <AccountWorkspaceProvider>
+      <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
+        <Header
+          onAuth={openSignIn}
+          onHelp={() => setHelpOpen(true)}
+          onHome={handleGoHome}
+          theme={theme}
+          onThemeChange={onThemeChange}
+        />
+        <FeedbackReminderBanner />
+        <main>
+          <Routes>
+            <Route path="/" element={<Home resetVersion={homeResetVersion} />} />
+            <Route path="/buscar" element={<Results />} />
+            <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={openSignIn} />} />
+            <Route element={<AccountLayout />}>
+              <Route path="/cuenta" element={<Account onAuth={openSignIn} />} />
+              <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
+              <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
+              <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
+              <Route path="/profesional" element={<ProPortal onAuth={openSignIn} />} />
+            </Route>
+            <Route path="/admin" element={<AdminRoute />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
+        {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
+        {activeAuthDialog && <AuthModal
+          key={`${activeAuthDialog}:${authNotice}`}
+          initialMode={activeAuthDialog}
+          initialNotice={activeAuthDialog === 'forgot' ? authNotice : ''}
+          recoveryEmail={activeAuthDialog === 'reset' ? (user?.email ?? '') : ''}
+          onRecoveryComplete={() => clearPasswordRecovery?.()}
+          onClose={closeAuthDialog}
+          onHelp={() => { closeAuthDialog(); setHelpOpen(true) }}
+        />}
+        {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+        <Toaster position="bottom-center" theme={theme} richColors closeButton />
+      </div>
+    </AccountWorkspaceProvider>
   )
 }
 
 function FeedbackReminderBanner() {
   const { user } = useAuth()
-  const location = useLocation()
   const [items, setItems] = useState<PendingFeedbackItem[]>([])
-  const load = () => {
-    if (!user) {
+  const load = useCallback(() => {
+    if (!user?.id) {
       setItems([])
       return
     }
     api<PendingFeedbackResponse>('/api/v1/feedback/pending')
       .then((data) => setItems(data.items))
       .catch(() => undefined)
-  }
+  }, [user?.id])
   useEffect(() => {
     load()
-  }, [user?.id, location.pathname, location.search])
+  }, [load])
   useEffect(() => {
     window.addEventListener('coachconnect:feedback-updated', load)
     return () => window.removeEventListener('coachconnect:feedback-updated', load)
-  }, [user?.id])
+  }, [load])
   if (!user || !items.length) return null
   const item = items[0]
   const pendingActions = Number(item.needs_outcome) + Number(item.needs_review)
@@ -512,13 +579,15 @@ function FeedbackReminderBanner() {
   </aside>
 }
 
-function Header({ onAuth, onHelp, theme, onThemeChange }: {
+function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
   onAuth: () => void
   onHelp: () => void
+  onHome: () => void
   theme: ThemePreference
   onThemeChange: (theme: ThemePreference) => void
 }) {
   const { user, signOut } = useAuth()
+  const workspace = useContext(AccountWorkspaceContext)
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
   const { t, i18n } = useTranslation()
@@ -539,7 +608,7 @@ function Header({ onAuth, onHelp, theme, onThemeChange }: {
   return (
     <>
       <header className="topbar">
-        <Link className="brand" to="/" aria-label="Volver a CoachConnect">
+        <Link className="brand" to="/" aria-label="Volver a CoachConnect" onClick={() => { setLogoutOpen(false); onHome() }}>
           <span className="brand-mark">
             <span />
           </span>
@@ -569,23 +638,45 @@ function Header({ onAuth, onHelp, theme, onThemeChange }: {
           <button type="button" className="header-help" aria-haspopup="dialog" onClick={onHelp}>
             {t('help.label')}
           </button>
-          <Link className="text-button subtle coach-nav-link" to="/profesional" aria-label={t('nav.coach')}>
+          <Link
+            className="text-button subtle coach-nav-link"
+            to="/profesional"
+            aria-label={t('nav.coach')}
+            onMouseEnter={() => workspace?.prefetchSection('professional')}
+            onFocus={() => workspace?.prefetchSection('professional')}
+          >
             <Zap />
             <span>{t('nav.coach')}</span>
           </Link>
           {user && (
-            <Link className="text-button subtle desktop-account" to="/mensajes">
+            <Link
+              className="text-button subtle desktop-account"
+              to="/mensajes"
+              onMouseEnter={() => workspace?.prefetchSection('messages')}
+              onFocus={() => workspace?.prefetchSection('messages')}
+            >
               {t('nav.messages')}
             </Link>
           )}
           {user && (
-            <Link className="icon-button" to="/notificaciones" aria-label={t('nav.notifications')}>
+            <Link
+              className="icon-button"
+              to="/notificaciones"
+              aria-label={t('nav.notifications')}
+              onMouseEnter={() => workspace?.prefetchSection('notifications')}
+              onFocus={() => workspace?.prefetchSection('notifications')}
+            >
               <Bell />
             </Link>
           )}
           {user ? (
             <div className="user-actions">
-              <Link className="login-button" to="/cuenta">
+              <Link
+                className="login-button"
+                to="/cuenta"
+                onMouseEnter={() => workspace?.prefetchSection('profile')}
+                onFocus={() => workspace?.prefetchSection('profile')}
+              >
                 <UserRound /> {t('nav.account')}
               </Link>
               <button className="icon-button logout-button" onClick={() => setLogoutOpen(true)} aria-label="Cerrar sesión">
@@ -604,7 +695,7 @@ function Header({ onAuth, onHelp, theme, onThemeChange }: {
   )
 }
 
-function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, kind = 'logout', onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; confirmClassName?: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) onCancel()
@@ -630,7 +721,7 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
           <button type="button" onClick={onCancel} disabled={busy}>
             Cancelar
           </button>
-          <Button onClick={onConfirm} disabled={busy} autoFocus>
+          <Button className={confirmClassName} onClick={onConfirm} disabled={busy} autoFocus>
             {busy && <LoaderCircle className="spin" />} {confirmLabel}
           </Button>
         </div>
@@ -639,12 +730,32 @@ function ConfirmDialog({ title, copy, confirmLabel, busy, kind = 'logout', onCan
   )
 }
 
-function Home() {
+type PublicCategory = {
+  id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[]
+  image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
+}
+
+function Home({ resetVersion = 0 }: { resetVersion?: number }) {
   const navigate = useNavigate()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const [publicCatalog, setPublicCatalog] = useState<PublicCategory[] | null>(null)
   const [step, setStep] = useState(0)
   const [category, setCategory] = useState<Category | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  useEffect(() => {
+    if (resetVersion === 0) return
+    setStep(0)
+    setCategory(null)
+    setAnswers({})
+    if (window.scrollY > 0) window.scrollTo({ top: 0 })
+  }, [resetVersion])
+  useEffect(() => {
+    const controller = new AbortController()
+    api<PublicCategory[]>('/api/v1/categories', { authenticated: false, cache: 'no-store', signal: controller.signal })
+      .then((rows) => { if (!controller.signal.aborted && Array.isArray(rows)) setPublicCatalog(rows) })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
   const begin = (item: Category) => {
     setCategory(item)
     setAnswers({ category: item.id })
@@ -663,26 +774,34 @@ function Home() {
       setStep((current) => current + 1)
     }
   }
-  const displayCategories = categories.map((item) => ({
-    ...item,
-    label: t(`home.categories.${item.id}.label`, { defaultValue: item.label }),
-    kicker: t(`home.categories.${item.id}.kicker`, {
-      defaultValue: item.kicker,
-    }),
-    examples: item.examples.map((example, index) =>
-      t(`home.categories.${item.id}.examples.${index}`, {
-        defaultValue: example,
-      }),
-    ),
-  }))
+  const currentCategories = publicCatalog?.map((row, index) => {
+    const existing = categories.find((item) => item.id === row.id)
+    return {
+      id: row.id, label: row.name, kicker: existing?.kicker ?? '',
+      accent: existing?.accent ?? categories[index % categories.length].accent, examples: row.subcategories,
+      imageUrl: row.image_url, imageHidden: row.image_hidden, subcategoryIcons: row.subcategory_icons,
+    }
+  }) ?? categories
+  const isEnglish = i18n.resolvedLanguage?.startsWith('en') ?? false
+  const displayCategories = currentCategories.map((item, index) => {
+    const row = publicCatalog?.[index]
+    return {
+      ...item,
+      label: row ? (isEnglish ? row.name_en : row.name) : t(`home.categories.${item.id}.label`, { defaultValue: item.label }),
+      kicker: t(`home.categories.${item.id}.kicker`, { defaultValue: item.kicker }),
+      examples: row
+        ? (isEnglish && row.subcategories_en?.length ? row.subcategories_en : row.subcategories)
+        : item.examples.map((example, option) => t(`home.categories.${item.id}.examples.${option}`, { defaultValue: example })),
+    }
+  })
   if (step === 0)
-    return (
+    return displayCategories.length ? (
       <CategorySelector
         categories={displayCategories}
         initialCategoryId={category?.id}
-        onSelect={(item) => begin(categories.find((categoryItem) => categoryItem.id === item.id) || item)}
+        onSelect={(item) => begin(currentCategories.find((categoryItem) => categoryItem.id === item.id) || item)}
       />
-    )
+    ) : <p>{t('home.noCategories')}</p>
   if (!category) return null
   const steps = getQuestionnaireSteps(category, answers)
   const current = steps[step - 1]
@@ -712,14 +831,14 @@ function Home() {
 }
 
 function QuestionnaireContext({ category, answers, step, total, onChange }: { category: Category; answers: Record<string, string>; step: number; total: number; onChange: () => void }) {
-  const visual = getCategoryVisual(category.id)
+  const visual = getCategoryVisual(category.id, category.imageUrl, category.imageHidden)
   const CategoryIcon = getCategoryIcon(category.id)
   return (
     <aside className={`question-category-card accent-${category.accent}`} aria-label={`Especialidad elegida: ${category.label}`}>
-      <picture className="question-category-photo" aria-hidden="true">
-        <source srcSet={visual.avif} type="image/avif" />
-        <img src={visual.webp} alt="" {...categoryImageSize} decoding="async" style={{ objectPosition: visual.objectPosition }} />
-      </picture>
+      {visual && <picture className="question-category-photo" aria-hidden="true">
+        {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
+        <img src={visual.src} alt="" {...categoryImageSize} decoding="async" style={{ objectPosition: visual.objectPosition }} />
+      </picture>}
       <div className="question-category-content">
         <span className="question-category-kicker">
           <CategoryIcon aria-hidden="true" /> Especialidad elegida
@@ -1279,7 +1398,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         const stored = JSON.parse(localStorage.getItem('coachconnect-demo-bookings') || '[]') as LocalBooking[]
         localStorage.setItem('coachconnect-demo-bookings', JSON.stringify([booking, ...stored]))
         toast.success('Reserva de demostración confirmada.')
-        navigate('/cuenta')
+        navigate('/reservas')
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo reservar')
@@ -1887,7 +2006,7 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
   const calendarUrl = `https://calendar.google.com/calendar/render?${new URLSearchParams({
     action: 'TEMPLATE', text: booking.coach_services?.name || 'Entrenamiento CoachConnect',
     dates: `${calendarStamp(startsAt)}/${calendarStamp(endsAt)}`,
-    details: booking.video_url || `${window.location.origin}/cuenta`,
+    details: booking.video_url || `${window.location.origin}/reservas`,
     location: booking.private_location ? `${booking.private_location.address_line}, ${booking.private_location.locality}` : booking.coach_services?.public_area_label || '',
   }).toString()}`
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !activeOutcome && !activeReview) onClose() }}>
@@ -1964,13 +2083,436 @@ function ReadonlyAccountEmail({ email }: { email?: string | null }) {
   return <div className="profile-readonly-field"><span>Correo de la cuenta</span><strong>{email || 'Correo no disponible'}</strong><small>El correo de acceso no se puede editar desde aquí.</small></div>
 }
 
-export function AccountNavigation({ active }: { active: 'profile' | 'messages' | 'professional' }) {
+export type AccountSection = 'profile' | 'trainings' | 'messages' | 'notifications' | 'professional'
+
+export function AccountNavigation({ active, onPrefetch }: { active: AccountSection; onPrefetch?: (section: AccountSection) => void }) {
   const links = [
     { key: 'profile', label: 'Mi perfil', to: '/cuenta' },
+    { key: 'trainings', label: 'Mis entrenamientos', to: '/reservas' },
     { key: 'messages', label: 'Mensajes', to: '/mensajes' },
+    { key: 'notifications', label: 'Notificaciones', to: '/notificaciones' },
     { key: 'professional', label: 'Perfil profesional', to: '/profesional' },
   ] as const
-  return <nav className={`account-tabs account-tabs-${active}`} aria-label="Secciones de tu cuenta">{links.map((link) => <Link key={link.key} className={active === link.key ? 'active' : undefined} aria-current={active === link.key ? 'page' : undefined} to={link.to}>{link.label}</Link>)}</nav>
+  return (
+    <nav className={`account-tabs account-tabs-${active}`} aria-label="Secciones de tu cuenta">
+      {links.map((link) => (
+        <Link
+          key={link.key}
+          className={active === link.key ? 'active' : undefined}
+          aria-current={active === link.key ? 'page' : undefined}
+          to={link.to}
+          onMouseEnter={() => onPrefetch?.(link.key)}
+          onFocus={() => onPrefetch?.(link.key)}
+        >
+          {link.label}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+type AccountWorkspaceContextValue = {
+  inShell: true
+  profile: Profile | null
+  profileReady: boolean
+  setProfile: Dispatch<SetStateAction<Profile | null>>
+  refreshProfile: () => Promise<Profile | null>
+  prefetchSection: (section: AccountSection) => void
+  warmAllSections: () => void
+  reward: ClientReward | null
+  pendingFeedback: PendingFeedbackItem[]
+  bookings: BookingRecord[]
+  setBookings: Dispatch<SetStateAction<BookingRecord[]>>
+  packages: any[]
+  trainingsReady: boolean
+  loadTrainings: (options?: { force?: boolean }) => Promise<void>
+  loadFeedbackSummary: (options?: { force?: boolean }) => Promise<void>
+  conversations: ConversationRecord[]
+  setConversations: Dispatch<SetStateAction<ConversationRecord[]>>
+  blockedUsers: BlockedUserRecord[]
+  setBlockedUsers: Dispatch<SetStateAction<BlockedUserRecord[]>>
+  messagesReady: boolean
+  messagesError: string
+  setMessagesError: Dispatch<SetStateAction<string>>
+  loadMessages: () => Promise<void>
+  messagesByConversation: Record<string, ChatMessage[]>
+  setMessagesForConversation: (conversationId: string, updater: (current: ChatMessage[]) => ChatMessage[]) => void
+  loadConversationMessages: (conversationId: string, options?: { force?: boolean }) => Promise<void>
+  notifications: any[]
+  setNotifications: Dispatch<SetStateAction<any[]>>
+  notificationsReady: boolean
+  notificationsError: string
+  loadNotifications: () => Promise<void>
+  notificationPreferences: NotificationPreference[]
+  setNotificationPreferences: Dispatch<SetStateAction<NotificationPreference[]>>
+  connectedIntegrations: ConnectedIntegration[]
+  setConnectedIntegrations: Dispatch<SetStateAction<ConnectedIntegration[]>>
+  loadCommunicationSettings: () => Promise<void>
+  proOverview: ProfessionalOverviewData | null
+  setProOverview: Dispatch<SetStateAction<ProfessionalOverviewData | null>>
+  proReady: boolean
+  loadProOverview: () => Promise<void>
+}
+
+const AccountWorkspaceContext = createContext<AccountWorkspaceContextValue | null>(null)
+
+function accountSectionForPath(pathname: string): AccountSection {
+  if (pathname.startsWith('/reservas')) return 'trainings'
+  if (pathname.startsWith('/mensajes')) return 'messages'
+  if (pathname.startsWith('/notificaciones')) return 'notifications'
+  if (pathname.startsWith('/profesional')) return 'professional'
+  return 'profile'
+}
+
+function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const userId = user?.id ?? null
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [profileLoadedFor, setProfileLoadedFor] = useState<string | null>(null)
+  const [reward, setReward] = useState<ClientReward | null>(null)
+  const [pendingFeedback, setPendingFeedback] = useState<PendingFeedbackItem[]>([])
+  const [bookings, setBookings] = useState<BookingRecord[]>([])
+  const [packages, setPackages] = useState<any[]>([])
+  const [trainingsLoadedFor, setTrainingsLoadedFor] = useState<string | null>(null)
+  const [conversations, setConversations] = useState<ConversationRecord[]>([])
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([])
+  const [messagesLoadedFor, setMessagesLoadedFor] = useState<string | null>(null)
+  const [messagesError, setMessagesError] = useState('')
+  const [messagesByConversation, setMessagesByConversation] = useState<Record<string, ChatMessage[]>>({})
+  const [notifications, setNotifications] = useState<any[]>([])
+  const [notificationsLoadedFor, setNotificationsLoadedFor] = useState<string | null>(null)
+  const [notificationsError, setNotificationsError] = useState('')
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreference[]>([])
+  const [connectedIntegrations, setConnectedIntegrations] = useState<ConnectedIntegration[]>([])
+  const [proOverview, setProOverview] = useState<ProfessionalOverviewData | null>(null)
+  const [proLoadedFor, setProLoadedFor] = useState<string | null>(null)
+  const activeUserRef = useRef<string | null>(userId)
+  const inFlightRef = useRef<Record<string, Promise<unknown> | undefined>>({})
+  const fetchedAtRef = useRef<Record<string, number>>({})
+  activeUserRef.current = userId
+
+  const runDeduplicated = useCallback(<T,>(key: string, task: () => Promise<T>, options?: { force?: boolean; staleMs?: number }): Promise<T | undefined> => {
+    const existing = inFlightRef.current[key] as Promise<T> | undefined
+    if (existing) return existing
+    const staleMs = options?.staleMs ?? 10000
+    const lastFetched = fetchedAtRef.current[key]
+    if (!options?.force && lastFetched && Date.now() - lastFetched < staleMs) {
+      return Promise.resolve(undefined)
+    }
+    const promise = task()
+      .then((result) => {
+        fetchedAtRef.current[key] = Date.now()
+        return result
+      })
+      .finally(() => {
+        if (inFlightRef.current[key] === promise) delete inFlightRef.current[key]
+      })
+    inFlightRef.current[key] = promise
+    return promise
+  }, [])
+
+  useEffect(() => {
+    inFlightRef.current = {}
+    fetchedAtRef.current = {}
+    setProfile(null)
+    setProfileLoadedFor(null)
+    setReward(null)
+    setPendingFeedback([])
+    setBookings([])
+    setPackages([])
+    setTrainingsLoadedFor(null)
+    setConversations([])
+    setBlockedUsers([])
+    setMessagesLoadedFor(null)
+    setMessagesError('')
+    setMessagesByConversation({})
+    setNotifications([])
+    setNotificationsLoadedFor(null)
+    setNotificationsError('')
+    setNotificationPreferences([])
+    setConnectedIntegrations([])
+    setProOverview(null)
+    setProLoadedFor(null)
+    if (!userId) return
+    let current = true
+    void runDeduplicated(
+      `profile:${userId}`,
+      () => api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
+      { force: true },
+    ).then((nextProfile) => {
+      if (!current) return
+      setProfile(nextProfile ?? null)
+      setProfileLoadedFor(userId)
+    })
+    return () => { current = false }
+  }, [userId, runDeduplicated])
+
+  const refreshProfile = useCallback(async () => {
+    if (!userId) return null
+    const next = await runDeduplicated(
+      `profile:${userId}`,
+      async () => {
+        const nextProfile = await api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null)
+        if (activeUserRef.current !== userId) return null
+        setProfile(nextProfile)
+        setProfileLoadedFor(userId)
+        return nextProfile
+      },
+      { force: true },
+    )
+    return next ?? null
+  }, [userId, runDeduplicated])
+
+  const loadFeedbackSummary = useCallback(async (options?: { force?: boolean }) => {
+    if (!userId) return
+    await runDeduplicated(`feedback:${userId}`, async () => {
+      try {
+        const feedback = await api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer')
+        if (activeUserRef.current !== userId) return
+        setReward(feedback.reward)
+        setPendingFeedback(feedback.items)
+      } catch {
+        return
+      }
+    }, options)
+  }, [userId, runDeduplicated])
+
+  const loadTrainings = useCallback(async (options?: { force?: boolean }) => {
+    if (!userId) return
+    await runDeduplicated(`trainings:${userId}`, async () => {
+      const [nextRemote, nextPackages] = await Promise.all([
+        api<BookingRecord[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
+        api<any[]>('/api/v1/packages').catch(() => []),
+      ])
+      if (activeUserRef.current !== userId) return
+      setBookings(nextRemote)
+      setPackages(nextPackages)
+      setTrainingsLoadedFor(userId)
+      void loadFeedbackSummary(options)
+    }, options)
+  }, [userId, loadFeedbackSummary, runDeduplicated])
+
+  const setMessagesForConversation = useCallback(
+    (conversationId: string, updater: (current: ChatMessage[]) => ChatMessage[]) => {
+      setMessagesByConversation((current) => ({
+        ...current,
+        [conversationId]: updater(current[conversationId] ?? []),
+      }))
+    },
+    [],
+  )
+
+  const loadConversationMessages = useCallback(async (conversationId: string, options?: { force?: boolean }) => {
+    if (!userId || !conversationId) return
+    await runDeduplicated(`conversation-messages:${userId}:${conversationId}`, async () => {
+      try {
+        const rows = await api<ChatMessage[]>(`/api/v1/conversations/${conversationId}/messages`)
+        if (activeUserRef.current !== userId) return
+        setMessagesByConversation((current) => ({ ...current, [conversationId]: rows }))
+        setMessagesError('')
+      } catch (error) {
+        if (activeUserRef.current !== userId) return
+        setMessagesError(error instanceof Error ? error.message : 'No se pudieron cargar los mensajes')
+      }
+    }, options)
+  }, [userId, runDeduplicated])
+
+  const loadMessages = useCallback(async () => {
+    if (!userId) return
+    await runDeduplicated(`messages:${userId}`, async () => {
+      try {
+        const [rows, blocks] = await Promise.all([
+          api<ConversationRecord[]>('/api/v1/conversations'),
+          api<BlockedUserRecord[]>('/api/v1/blocks'),
+        ])
+        if (activeUserRef.current !== userId) return
+        setConversations(rows)
+        setBlockedUsers(blocks)
+        setMessagesError('')
+        if (rows[0]?.id) void loadConversationMessages(rows[0].id)
+      } catch (error) {
+        if (activeUserRef.current !== userId) return
+        setMessagesError(error instanceof Error ? error.message : 'No se pudieron cargar las conversaciones')
+      } finally {
+        if (activeUserRef.current === userId) setMessagesLoadedFor(userId)
+      }
+    })
+  }, [userId, runDeduplicated, loadConversationMessages])
+
+  const loadNotifications = useCallback(async () => {
+    if (!userId) return
+    await runDeduplicated(`notifications:${userId}`, async () => {
+      try {
+        const rows = await api<any[]>('/api/v1/notifications')
+        if (activeUserRef.current !== userId) return
+        setNotifications(rows)
+        setNotificationsError('')
+      } catch (error) {
+        if (activeUserRef.current !== userId) return
+        setNotificationsError(error instanceof Error ? error.message : 'No se pudieron cargar las notificaciones')
+      } finally {
+        if (activeUserRef.current === userId) setNotificationsLoadedFor(userId)
+      }
+    })
+  }, [userId, runDeduplicated])
+
+  const loadCommunicationSettings = useCallback(async () => {
+    if (!userId) return
+    await runDeduplicated(`comms:${userId}`, async () => {
+      try {
+        const [nextPreferences, integrations] = await Promise.all([
+          api<NotificationPreference[]>('/api/v1/notification-preferences'),
+          api<{ providers: ConnectedIntegration[] }>('/api/v1/integrations'),
+        ])
+        if (activeUserRef.current !== userId) return
+        setNotificationPreferences(nextPreferences)
+        setConnectedIntegrations(integrations.providers)
+      } catch {
+        return
+      }
+    })
+  }, [userId, runDeduplicated])
+
+  const loadProOverview = useCallback(async () => {
+    if (!userId) return
+    await runDeduplicated(`pro:${userId}`, async () => {
+      const [coachProfile, services, coachBookings] = await Promise.all([
+        api<CoachProfileRecord & { availability_rules?: any[]; stripe_account_id?: string | null }>('/api/v1/coach/profile').catch(() => null),
+        api<CoachServiceRecord[]>('/api/v1/coach/services').catch(() => []),
+        api<BookingRecord[]>('/api/v1/bookings?perspective=coach').catch(() => []),
+      ])
+      if (activeUserRef.current !== userId) return
+      setProOverview({ coachProfile, services, bookings: coachBookings })
+      setProLoadedFor(userId)
+    })
+  }, [userId, runDeduplicated])
+
+  const prefetchSection = useCallback((section: AccountSection) => {
+    if (!userId) return
+    if (section === 'profile') void loadFeedbackSummary()
+    else if (section === 'trainings') void loadTrainings()
+    else if (section === 'messages') void loadMessages()
+    else if (section === 'notifications') {
+      void loadNotifications()
+      void loadCommunicationSettings()
+    } else if (section === 'professional') void loadProOverview()
+  }, [userId, loadFeedbackSummary, loadTrainings, loadMessages, loadNotifications, loadCommunicationSettings, loadProOverview])
+
+  const warmAllSections = useCallback(() => {
+    if (!userId) return
+    void loadFeedbackSummary()
+    void loadTrainings()
+    void loadMessages()
+    void loadNotifications()
+    void loadCommunicationSettings()
+    void loadProOverview()
+  }, [userId, loadFeedbackSummary, loadTrainings, loadMessages, loadNotifications, loadCommunicationSettings, loadProOverview])
+
+  const profileReady = Boolean(userId && profileLoadedFor === userId)
+
+  const value = useMemo<AccountWorkspaceContextValue>(() => ({
+    inShell: true,
+    profile,
+    profileReady,
+    setProfile,
+    refreshProfile,
+    prefetchSection,
+    warmAllSections,
+    reward,
+    pendingFeedback,
+    bookings,
+    setBookings,
+    packages,
+    trainingsReady: Boolean(userId && trainingsLoadedFor === userId),
+    loadTrainings,
+    loadFeedbackSummary,
+    conversations,
+    setConversations,
+    blockedUsers,
+    setBlockedUsers,
+    messagesReady: Boolean(userId && messagesLoadedFor === userId),
+    messagesError,
+    setMessagesError,
+    loadMessages,
+    messagesByConversation,
+    setMessagesForConversation,
+    loadConversationMessages,
+    notifications,
+    setNotifications,
+    notificationsReady: Boolean(userId && notificationsLoadedFor === userId),
+    notificationsError,
+    loadNotifications,
+    notificationPreferences,
+    setNotificationPreferences,
+    connectedIntegrations,
+    setConnectedIntegrations,
+    loadCommunicationSettings,
+    proOverview,
+    setProOverview,
+    proReady: Boolean(userId && proLoadedFor === userId),
+    loadProOverview,
+  }), [
+    profile, profileReady, refreshProfile, prefetchSection, warmAllSections, reward, pendingFeedback, bookings, packages, userId, trainingsLoadedFor,
+    loadTrainings, loadFeedbackSummary, conversations, blockedUsers, messagesLoadedFor, messagesError,
+    loadMessages, messagesByConversation, setMessagesForConversation, loadConversationMessages, notifications, notificationsLoadedFor, notificationsError, loadNotifications,
+    notificationPreferences, connectedIntegrations, loadCommunicationSettings, proOverview, proLoadedFor,
+    loadProOverview,
+  ])
+
+  return (
+    <AccountWorkspaceContext.Provider value={value}>
+      {children}
+    </AccountWorkspaceContext.Provider>
+  )
+}
+
+export function AccountLayout() {
+  const { user, loading } = useAuth()
+  const location = useLocation()
+  const workspace = useContext(AccountWorkspaceContext)
+  const userId = user?.id ?? null
+  const profile = workspace?.profile ?? null
+  const profileReady = workspace?.profileReady ?? false
+  const warmAllSections = workspace?.warmAllSections
+
+  useEffect(() => {
+    if (!userId || !profileReady || !warmAllSections) return
+    const timer = window.setTimeout(() => {
+      warmAllSections()
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [userId, profileReady, warmAllSections])
+
+  if (loading || (userId && !profileReady)) return <LoadingPage />
+  if (!user) return <Outlet />
+
+  const activeSection = accountSectionForPath(location.pathname)
+  return (
+    <section className="account-shell">
+      <header className="account-shell-head">
+        <div className="account-shell-identity">
+          {profile && <ProfileAvatar profile={profile} className="account-shell-avatar" />}
+          <div>
+            <p className="eyebrow">Área personal</p>
+            <h1>Hola, {profile?.display_name || 'bienvenido'}.</h1>
+          </div>
+        </div>
+        {profile?.admin_enabled && (
+          <div className="account-panel-actions">
+            <Link className="login-button" to="/admin">
+              <ShieldCheck aria-hidden="true" /> Administración
+            </Link>
+          </div>
+        )}
+      </header>
+      <AccountNavigation active={activeSection} onPrefetch={workspace?.prefetchSection} />
+      <div className="account-shell-panel">
+        <div className="account-panel-stage" key={activeSection}>
+          <Outlet />
+        </div>
+      </div>
+    </section>
+  )
 }
 
 export function AccountIdentity({ profile, userId, onSaved }: { profile: Profile; userId: string; onSaved: (profile: Profile) => void }) {
@@ -2062,50 +2604,157 @@ export function AccountIdentity({ profile, userId, onSaved }: { profile: Profile
 
 export function Account({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
+  const location = useLocation()
   const [accountSearch] = useSearchParams()
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [remote, setRemote] = useState<any[]>([])
-  const [packages, setPackages] = useState<any[]>([])
+  const workspace = useContext(AccountWorkspaceContext)
+  const [localProfile, setLocalProfile] = useState<Profile | null>(null)
+  const [localReward, setLocalReward] = useState<ClientReward | null>(null)
+  const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
+
+  const userId = user?.id ?? null
+  const inShell = Boolean(workspace?.inShell)
+  const profile = inShell ? workspace!.profile : localProfile
+  const setProfile = inShell ? workspace!.setProfile : setLocalProfile
+  const reward = inShell ? workspace!.reward : localReward
+  const loadFeedbackSummary = workspace?.loadFeedbackSummary
+
+  useEffect(() => {
+    if (!userId) return
+    if (loadFeedbackSummary) {
+      void loadFeedbackSummary()
+      return
+    }
+    let current = true
+    api<Profile>('/api/v1/me', { cache: 'no-store' })
+      .catch(() => null)
+      .then((nextProfile) => {
+        if (!current) return
+        setLocalProfile(nextProfile)
+        setLocalLoadedUserId(userId)
+      })
+    void api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer')
+      .then((feedback) => { if (current) setLocalReward(feedback.reward) })
+      .catch(() => undefined)
+    return () => { current = false }
+  }, [userId, loadFeedbackSummary])
+
+  if (accountSearch.get('booking')) {
+    return <Navigate to={`/reservas${location.search}`} replace />
+  }
+  if (!inShell && (loading || (user && localLoadedUserId !== user.id))) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Tu perfil y seguridad, en un sitio." />
+
+  const content = (
+    <>
+      <div className="account-section-bar">
+        <div className="account-section-copy">
+          <p className="eyebrow">Cuenta y seguridad</p>
+          <h2>Mi perfil</h2>
+        </div>
+      </div>
+      {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
+      {profile && <MfaSettings />}
+      {reward && <section className={`client-reward-card tier-${reward.tier}`} id="cliente-rewards">
+        <div className="client-reward-badge"><BadgeCheck /><span>{rewardLabels[reward.tier]}</span></div>
+        <div>
+          <p className="eyebrow">Cliente que aporta confianza</p>
+          <h2>{reward.tier === 'standard' ? 'Tu primera insignia está en camino.' : `Nivel ${rewardLabels[reward.tier]}`}</h2>
+          <p>{reward.qualifying_review_count} entrenamientos valorados · comisión para el entrenador: {reward.effective_platform_fee_percent}% en tus próximas compras.</p>
+          {reward.next_tier_at && <progress value={reward.qualifying_review_count} max={reward.next_tier_at} aria-label={`Progreso al siguiente nivel: ${reward.qualifying_review_count} de ${reward.next_tier_at}`} />}
+          <small>{reward.next_tier_at ? `Te faltan ${reward.next_tier_at - reward.qualifying_review_count} valoraciones válidas para el siguiente nivel.` : 'Has alcanzado el nivel máximo.'}</small>
+        </div>
+      </section>}
+    </>
+  )
+
+  if (inShell) return content
+
+  return (
+    <section className="account-screen">
+      <div className="account-head">
+        <div>
+          <p className="eyebrow">Área personal</p>
+          <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
+        </div>
+        {profile?.admin_enabled && <div className="account-panel-actions">
+          <Link className="login-button" to="/admin">
+            <ShieldCheck aria-hidden="true" /> Administración
+          </Link>
+        </div>}
+      </div>
+      <AccountNavigation active="profile" />
+      {content}
+    </section>
+  )
+}
+
+export function Trainings({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  const [accountSearch] = useSearchParams()
+  const workspace = useContext(AccountWorkspaceContext)
+  const [localProfile, setLocalProfile] = useState<Profile | null>(null)
+  const [localRemote, setLocalRemote] = useState<BookingRecord[]>([])
+  const [localPackages, setLocalPackages] = useState<any[]>([])
+  const [localPendingFeedback, setLocalPendingFeedback] = useState<PendingFeedbackItem[]>([])
+  const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
   const [activeReview, setActiveReview] = useState<BookingRecord | null>(null)
   const [activeOutcome, setActiveOutcome] = useState<BookingRecord | null>(null)
   const [activeCancellation, setActiveCancellation] = useState<BookingRecord | null>(null)
   const [activeBookingDetails, setActiveBookingDetails] = useState<BookingRecord | null>(null)
-  const [reward, setReward] = useState<ClientReward | null>(null)
-  const [pendingFeedback, setPendingFeedback] = useState<PendingFeedbackItem[]>([])
-  const [loadedUserId, setLoadedUserId] = useState<string | null>(null)
   const openedBookingRef = useRef<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
   const local = useMemo(() => JSON.parse(localStorage.getItem('coachconnect-demo-bookings') || '[]') as LocalBooking[], [])
+
+  const userId = user?.id ?? null
+  const inShell = Boolean(workspace?.inShell)
+  const profile = inShell ? workspace!.profile : localProfile
+  const remote = inShell ? workspace!.bookings : localRemote
+  const setRemote = inShell ? workspace!.setBookings : setLocalRemote
+  const packages = inShell ? workspace!.packages : localPackages
+  const pendingFeedback = inShell ? workspace!.pendingFeedback : localPendingFeedback
+  const trainingsReady = inShell ? workspace!.trainingsReady : Boolean(userId && localLoadedUserId === userId)
+  const loadTrainings = workspace?.loadTrainings
+
   const refresh = async () => {
-    if (!user) return
+    if (!userId) return
+    if (loadTrainings) {
+      await loadTrainings({ force: true })
+      return
+    }
     const [nextProfile, nextRemote, nextPackages] = await Promise.all([
-      api<Profile>('/api/v1/me').catch(() => null),
-      api<any[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
+      api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
+      api<BookingRecord[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
       api<any[]>('/api/v1/packages').catch(() => []),
     ])
-    setProfile(nextProfile)
-    setRemote(nextRemote)
-    setPackages(nextPackages)
-    setLoadedUserId(user.id)
-    void api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer').then((feedback) => { setReward(feedback.reward); setPendingFeedback(feedback.items) }).catch(() => undefined)
+    setLocalProfile(nextProfile)
+    setLocalRemote(nextRemote)
+    setLocalPackages(nextPackages)
+    setLocalLoadedUserId(userId)
+    void api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer').then((feedback) => setLocalPendingFeedback(feedback.items)).catch(() => undefined)
   }
+
   useEffect(() => {
-    if (!user) return
+    if (!userId) return
+    if (loadTrainings) {
+      void loadTrainings()
+      return
+    }
     let current = true
     Promise.all([
-      api<Profile>('/api/v1/me').catch(() => null),
-      api<any[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
+      api<Profile>('/api/v1/me', { cache: 'no-store' }).catch(() => null),
+      api<BookingRecord[]>('/api/v1/bookings?perspective=consumer').catch(() => []),
       api<any[]>('/api/v1/packages').catch(() => []),
     ]).then(([nextProfile, nextRemote, nextPackages]) => {
       if (!current) return
-      setProfile(nextProfile)
-      setRemote(nextRemote)
-      setPackages(nextPackages)
-      setLoadedUserId(user.id)
+      setLocalProfile(nextProfile)
+      setLocalRemote(nextRemote)
+      setLocalPackages(nextPackages)
+      setLocalLoadedUserId(userId)
     })
-    void api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer').then((feedback) => { if (current) { setReward(feedback.reward); setPendingFeedback(feedback.items) } }).catch(() => undefined)
+    void api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer').then((feedback) => { if (current) setLocalPendingFeedback(feedback.items) }).catch(() => undefined)
     return () => { current = false }
-  }, [user])
+  }, [userId, loadTrainings])
+
   useEffect(() => {
     const bookingId = accountSearch.get('booking')
     if (!bookingId || openedBookingRef.current === bookingId || !remote.length) return
@@ -2115,12 +2764,15 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       setActiveBookingDetails(booking)
     }
   }, [accountSearch, remote])
+
   useEffect(() => {
     const interval = window.setInterval(() => setClock(Date.now()), 60000)
     return () => window.clearInterval(interval)
   }, [])
-  if (loading || (user && loadedUserId !== user.id)) return <LoadingPage />
+
+  if (!inShell && (loading || (user && !trainingsReady))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Tus reservas, en un sitio." />
+
   const cancelBooking = async (bookingId: string, reason: string) => {
     try {
       await api(`/api/v1/bookings/${bookingId}/cancel`, {
@@ -2134,6 +2786,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       throw error
     }
   }
+
   const sortedRemote = [...remote].sort((left, right) => {
     const leftUpcoming = left.status !== 'cancelled' && new Date(left.ends_at).getTime() >= clock
     const rightUpcoming = right.status !== 'cancelled' && new Date(right.ends_at).getTime() >= clock
@@ -2141,6 +2794,215 @@ export function Account({ onAuth }: { onAuth: () => void }) {
     const difference = new Date(left.starts_at).getTime() - new Date(right.starts_at).getTime()
     return leftUpcoming ? difference : -difference
   })
+
+  const content = (
+    <>
+      <div className="account-section-bar">
+        <div className="account-section-copy">
+          <p className="eyebrow">Calendario y sesiones</p>
+          <h2>Mis entrenamientos</h2>
+        </div>
+      </div>
+      {!trainingsReady ? (
+        <LoadingBlock label="Cargando tus entrenamientos" />
+      ) : (
+        <>
+          {pendingFeedback.length > 0 && <section className="pending-feedback-manager client-pending-feedback" aria-labelledby="client-pending-feedback-title">
+            <div>
+              <p className="eyebrow">Acciones pendientes</p>
+              <h2 id="client-pending-feedback-title">Termina de cerrar tus entrenamientos.</h2>
+              <p>Tienes {pendingFeedback.length === 1 ? 'una sesión pendiente' : `${pendingFeedback.length} sesiones pendientes`} de confirmar o valorar.</p>
+            </div>
+            {pendingFeedback.map((item) => <article key={item.booking.id}>
+              <button className="pending-feedback-main" onClick={() => setActiveBookingDetails(item.booking)}>
+                <CalendarDays />
+                <span>
+                  <strong>{item.booking.coach_services?.name || 'Sesión de entrenamiento'}</strong>
+                  <small>{item.booking.coach_profiles?.profiles?.display_name || 'Entrenador CoachConnect'} · {new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</small>
+                </span>
+                <ArrowRight />
+              </button>
+              <div>
+                {item.needs_outcome && <Button onClick={() => setActiveOutcome(item.booking)}>Confirmar resultado</Button>}
+                {item.needs_review && <button className="text-button visible-text-button" onClick={() => setActiveReview(item.booking)}><Star /> Valorar entrenador</button>}
+              </div>
+            </article>)}
+          </section>}
+          {profile?.role === 'coach' && <div className="booking-perspective-note"><UserRound /><span><strong>Estas son tus reservas como cliente.</strong> Las sesiones que impartes están separadas en tu <Link to="/profesional">perfil profesional</Link>.</span></div>}
+          {packages.some((item) => item.status === 'active' && item.offer_type !== 'recurring_plan' && (item.session_credits?.some((credit: any) => credit.status === 'available') || item.used_sessions < item.total_sessions)) && (
+            <a className="package-reminder" href="#mis-bonos">
+              <CreditCard />
+              <span><strong>Tienes sesiones de bono sin fecha.</strong> Comprar el bono no reserva los días: elige cada clase desde “Mis bonos y planes”.</span>
+              <ArrowRight />
+            </a>
+          )}
+          {remote.length > 0 && <SessionCalendar bookings={remote} perspective="consumer" onSelect={setActiveBookingDetails} />}
+          <section className="booking-list">
+            <div className="section-title">
+              <h2>Sesiones</h2>
+              <span>{remote.length + local.length} en total</span>
+            </div>
+            {!remote.length && !local.length && (
+              <Empty
+                title="Todavía no has reservado."
+                copy="Encuentra a tu entrenador y elige el primer hueco que te venga bien."
+                action={
+                  <Link className="button button-primary button-md" to="/">
+                    Buscar entrenador
+                  </Link>
+                }
+              />
+            )}
+            {local.map((item) => (
+              <article className="booking-row" key={item.id}>
+                <div className="date-block">
+                  <strong>{item.startsAt.split(' · ')[0]}</strong>
+                  <span>{item.startsAt.split(' · ')[1]}</span>
+                </div>
+                <div>
+                  <p className="eyebrow">{item.status === 'confirmed' ? 'Confirmada · Demo' : item.status}</p>
+                  <h3>{item.coachName}</h3>
+                  <span>{item.serviceName}</span>
+                </div>
+                <strong>{item.amount} €</strong>
+              </article>
+            ))}
+            {sortedRemote.map((item: BookingRecord & any, index) => {
+              const ownReport = item.session_reports?.some((report: any) => report.author_id === user.id)
+              const ownReview = item.reviews?.some((review: any) => review.author_id === user.id)
+              const startsAt = new Date(item.starts_at).getTime()
+              const endsAt = new Date(item.ends_at).getTime()
+              const canCancel = ['pending_payment', 'confirmed'].includes(item.status) && startsAt - clock >= 86400000
+              const inProgress = item.status === 'confirmed' && startsAt <= clock && endsAt > clock
+              const attended = ['attended', 'attended_with_issues', 'assumed_attended'].includes(item.outcome_status || '')
+              const statusLabel = item.status === 'cancelled'
+                ? 'Cancelada'
+                : inProgress
+                  ? 'En curso'
+                  : item.status === 'confirmed'
+                    ? 'Confirmada'
+                    : item.status === 'completed' && item.outcome_finalized_at
+                      ? 'Resultado confirmado'
+                      : item.status === 'completed' && ownReport
+                        ? 'Tu resultado está enviado'
+                        : item.status === 'completed'
+                          ? 'Sesión terminada · confirma qué ocurrió'
+                          : item.status.replaceAll('_', ' ')
+              const section = item.status !== 'cancelled' && endsAt >= clock ? 'Próximas sesiones' : 'Historial'
+              const previous = sortedRemote[index - 1]
+              const previousSection = previous && previous.status !== 'cancelled' && new Date(previous.ends_at).getTime() >= clock ? 'Próximas sesiones' : 'Historial'
+              const day = new Date(item.starts_at).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+              const previousDay = previous ? new Date(previous.starts_at).toLocaleDateString('es-ES') : ''
+              const currentDay = new Date(item.starts_at).toLocaleDateString('es-ES')
+              return (
+                <div className="booking-day-group" key={item.id}>
+                  {section !== previousSection && <h3 className="booking-section-heading">{section}</h3>}
+                  {(section !== previousSection || currentDay !== previousDay) && <p className="booking-day-heading">{day}</p>}
+                  <article className="booking-row">
+                    <div className="date-block">
+                      <strong>
+                        {new Date(item.starts_at).toLocaleDateString('es-ES', {
+                          day: '2-digit',
+                          month: 'short',
+                        })}
+                      </strong>
+                      <span>
+                        {new Date(item.starts_at).toLocaleTimeString('es-ES', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="eyebrow">{statusLabel}</p>
+                      <h3>{item.coach_profiles?.profiles?.display_name || 'Entrenador CoachConnect'}</h3>
+                      <span>
+                        {item.coach_services?.name}
+                        {item.outcome_finalized_at && item.outcome_status ? ` · ${item.outcome_status.replaceAll('_', ' ')}` : ''}
+                      </span>
+                      {inProgress && <small className="booking-guidance">Podrás confirmar qué ocurrió cuando termine a las {new Date(item.ends_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.</small>}
+                      {item.status === 'completed' && ownReport && !item.outcome_finalized_at && <small className="booking-guidance">Esperando la confirmación de la otra persona; si no responde, se cerrará automáticamente en 48 h.</small>}
+                    </div>
+                    <strong>{item.amount_cents / 100} €</strong>
+                    <div className="booking-actions">
+                      {item.video_url && (
+                        <a className="login-button" href={item.video_url} target="_blank" rel="noreferrer">
+                          <Video /> Entrar
+                        </a>
+                      )}
+                      {canCancel && (
+                        <button className="text-button visible-text-button" onClick={() => setActiveCancellation(item)}>
+                          Cancelar
+                        </button>
+                      )}
+                      {['pending_payment', 'confirmed'].includes(item.status) && !canCancel && (
+                        <span className="locked-action">
+                          <ShieldCheck /> Cancelación cerrada
+                        </span>
+                      )}
+                      {item.status === 'completed' && !ownReport && !item.outcome_finalized_at && (
+                        <button className="text-button visible-text-button" onClick={() => setActiveOutcome(item)}>
+                          Confirmar resultado
+                        </button>
+                      )}
+                      {item.status === 'completed' && !ownReview && (attended || item.session_reports?.some((report: any) => report.author_id === user.id && ['attended', 'attended_with_issues'].includes(report.outcome))) && (
+                        <button className="text-button visible-text-button" onClick={() => setActiveReview(item)}>
+                          Valorar
+                        </button>
+                      )}
+                      {ownReview && (
+                        <span className="locked-action">
+                          <Check /> Valoración guardada
+                        </span>
+                      )}
+                    </div>
+                  </article>
+                </div>
+              )
+            })}
+          </section>
+          {packages.length > 0 && (
+            <section className="package-list" id="mis-bonos">
+              <div className="section-title">
+                <h2>Mis bonos y planes</h2>
+              </div>
+              {packages.map((item) => {
+                const available = item.session_credits?.filter((credit: any) => credit.status === 'available').length ?? Math.max(0, item.total_sessions - item.used_sessions)
+                return (
+                  <article key={item.id}>
+                    <div>
+                      <p className="eyebrow">
+                        {item.offer_type === 'recurring_plan' ? 'Serie programada' : 'Bono flexible'} · {item.status}
+                      </p>
+                      <h3>{item.coach_services?.name}</h3>
+                      <span>
+                        {item.offer_type === 'recurring_plan'
+                          ? `${item.total_sessions} sesiones con fechas ya programadas; consúltalas arriba. Pago único, sin renovación automática.`
+                          : `${available} de ${item.total_sessions} sesiones por reservar; elige ahora una fecha para cada crédito.`}
+                        {item.expires_at ? ` · válido hasta ${new Date(item.expires_at).toLocaleDateString('es-ES')}` : ''}
+                      </span>
+                    </div>
+                    {item.status === 'active' && item.offer_type !== 'recurring_plan' && (
+                      <Link className="login-button" to={`/entrenadores/${item.coach_id}?package=${item.id}&service=${item.service_id}`}>
+                        Reservar una sesión · {available} quedan <ArrowRight />
+                      </Link>
+                    )}
+                  </article>
+                )
+              })}
+            </section>
+          )}
+          {activeReview && <ReviewDialog booking={activeReview} isCoach={false} onClose={() => setActiveReview(null)} onSaved={refresh} />}
+          {activeOutcome && <OutcomeDialog booking={activeOutcome} onClose={() => setActiveOutcome(null)} onSaved={refresh} />}
+          {activeCancellation && <CancellationDialog booking={activeCancellation} onClose={() => setActiveCancellation(null)} onConfirm={(reason) => cancelBooking(activeCancellation.id, reason)} />}
+          {activeBookingDetails && <BookingDetailsDialog booking={activeBookingDetails} perspective="consumer" currentUserId={user.id} onClose={() => setActiveBookingDetails(null)} onSaved={() => { setActiveBookingDetails(null); void refresh() }} />}
+        </>
+      )}
+    </>
+  )
+
+  if (inShell) return content
+
   return (
     <section className="account-screen">
       <div className="account-head">
@@ -2148,213 +3010,14 @@ export function Account({ onAuth }: { onAuth: () => void }) {
           <p className="eyebrow">Área personal</p>
           <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
         </div>
-        {profile?.role === 'coach' && (
-          <Link className="login-button" to="/profesional">
-            <LayoutDashboard /> Panel profesional
+        {profile?.admin_enabled && <div className="account-panel-actions">
+          <Link className="login-button" to="/admin">
+            <ShieldCheck aria-hidden="true" /> Administración
           </Link>
-        )}
+        </div>}
       </div>
-      <AccountNavigation active="profile" />
-      {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
-      {reward && <section className={`client-reward-card tier-${reward.tier}`} id="cliente-rewards">
-        <div className="client-reward-badge"><BadgeCheck /><span>{rewardLabels[reward.tier]}</span></div>
-        <div>
-          <p className="eyebrow">Cliente que aporta confianza</p>
-          <h2>{reward.tier === 'standard' ? 'Tu primera insignia está en camino.' : `Nivel ${rewardLabels[reward.tier]}`}</h2>
-          <p>{reward.qualifying_review_count} entrenamientos valorados · comisión para el entrenador: {reward.effective_platform_fee_percent}% en tus próximas compras.</p>
-          {reward.next_tier_at && <progress value={reward.qualifying_review_count} max={reward.next_tier_at} aria-label={`Progreso al siguiente nivel: ${reward.qualifying_review_count} de ${reward.next_tier_at}`} />}
-          <small>{reward.next_tier_at ? `Te faltan ${reward.next_tier_at - reward.qualifying_review_count} valoraciones válidas para el siguiente nivel.` : 'Has alcanzado el nivel máximo.'}</small>
-        </div>
-      </section>}
-      {pendingFeedback.length > 0 && <section className="pending-feedback-manager client-pending-feedback" aria-labelledby="client-pending-feedback-title">
-        <div>
-          <p className="eyebrow">Acciones pendientes</p>
-          <h2 id="client-pending-feedback-title">Termina de cerrar tus entrenamientos.</h2>
-          <p>Tienes {pendingFeedback.length === 1 ? 'una sesión pendiente' : `${pendingFeedback.length} sesiones pendientes`} de confirmar o valorar.</p>
-        </div>
-        {pendingFeedback.map((item) => <article key={item.booking.id}>
-          <button className="pending-feedback-main" onClick={() => setActiveBookingDetails(item.booking)}>
-            <CalendarDays />
-            <span>
-              <strong>{item.booking.coach_services?.name || 'Sesión de entrenamiento'}</strong>
-              <small>{item.booking.coach_profiles?.profiles?.display_name || 'Entrenador CoachConnect'} · {new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</small>
-            </span>
-            <ArrowRight />
-          </button>
-          <div>
-            {item.needs_outcome && <Button onClick={() => setActiveOutcome(item.booking)}>Confirmar resultado</Button>}
-            {item.needs_review && <button className="text-button visible-text-button" onClick={() => setActiveReview(item.booking)}><Star /> Valorar entrenador</button>}
-          </div>
-        </article>)}
-      </section>}
-      {profile?.role === 'coach' && <div className="booking-perspective-note"><UserRound /><span><strong>Estas son tus reservas como cliente.</strong> Las sesiones que impartes están separadas en el <Link to="/profesional">panel profesional</Link>.</span></div>}
-      {packages.some((item) => item.status === 'active' && item.offer_type !== 'recurring_plan' && (item.session_credits?.some((credit: any) => credit.status === 'available') || item.used_sessions < item.total_sessions)) && (
-        <a className="package-reminder" href="#mis-bonos">
-          <CreditCard />
-          <span><strong>Tienes sesiones de bono sin fecha.</strong> Comprar el bono no reserva los días: elige cada clase desde “Mis bonos y planes”.</span>
-          <ArrowRight />
-        </a>
-      )}
-      {remote.length > 0 && <SessionCalendar bookings={remote} perspective="consumer" onSelect={setActiveBookingDetails} />}
-      <section className="booking-list">
-        <div className="section-title">
-          <h2>Sesiones</h2>
-          <span>{remote.length + local.length} en total</span>
-        </div>
-        {!remote.length && !local.length && (
-          <Empty
-            title="Todavía no has reservado."
-            copy="Encuentra a tu entrenador y elige el primer hueco que te venga bien."
-            action={
-              <Link className="button button-primary button-md" to="/">
-                Buscar entrenador
-              </Link>
-            }
-          />
-        )}
-        {local.map((item) => (
-          <article className="booking-row" key={item.id}>
-            <div className="date-block">
-              <strong>{item.startsAt.split(' · ')[0]}</strong>
-              <span>{item.startsAt.split(' · ')[1]}</span>
-            </div>
-            <div>
-              <p className="eyebrow">{item.status === 'confirmed' ? 'Confirmada · Demo' : item.status}</p>
-              <h3>{item.coachName}</h3>
-              <span>{item.serviceName}</span>
-            </div>
-            <strong>{item.amount} €</strong>
-          </article>
-        ))}
-        {sortedRemote.map((item: BookingRecord & any, index) => {
-          const ownReport = item.session_reports?.some((report: any) => report.author_id === user.id)
-          const ownReview = item.reviews?.some((review: any) => review.author_id === user.id)
-          const startsAt = new Date(item.starts_at).getTime()
-          const endsAt = new Date(item.ends_at).getTime()
-          const canCancel = ['pending_payment', 'confirmed'].includes(item.status) && startsAt - clock >= 86400000
-          const inProgress = item.status === 'confirmed' && startsAt <= clock && endsAt > clock
-          const attended = ['attended', 'attended_with_issues', 'assumed_attended'].includes(item.outcome_status || '')
-          const statusLabel = item.status === 'cancelled'
-            ? 'Cancelada'
-            : inProgress
-              ? 'En curso'
-              : item.status === 'confirmed'
-                ? 'Confirmada'
-                : item.status === 'completed' && item.outcome_finalized_at
-                  ? 'Resultado confirmado'
-                  : item.status === 'completed' && ownReport
-                    ? 'Tu resultado está enviado'
-                    : item.status === 'completed'
-                      ? 'Sesión terminada · confirma qué ocurrió'
-                      : item.status.replaceAll('_', ' ')
-          const section = item.status !== 'cancelled' && endsAt >= clock ? 'Próximas sesiones' : 'Historial'
-          const previous = sortedRemote[index - 1]
-          const previousSection = previous && previous.status !== 'cancelled' && new Date(previous.ends_at).getTime() >= clock ? 'Próximas sesiones' : 'Historial'
-          const day = new Date(item.starts_at).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-          const previousDay = previous ? new Date(previous.starts_at).toLocaleDateString('es-ES') : ''
-          const currentDay = new Date(item.starts_at).toLocaleDateString('es-ES')
-          return (
-            <div className="booking-day-group" key={item.id}>
-              {section !== previousSection && <h3 className="booking-section-heading">{section}</h3>}
-              {(section !== previousSection || currentDay !== previousDay) && <p className="booking-day-heading">{day}</p>}
-            <article className="booking-row">
-              <div className="date-block">
-                <strong>
-                  {new Date(item.starts_at).toLocaleDateString('es-ES', {
-                    day: '2-digit',
-                    month: 'short',
-                  })}
-                </strong>
-                <span>
-                  {new Date(item.starts_at).toLocaleTimeString('es-ES', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              </div>
-              <div>
-                <p className="eyebrow">{statusLabel}</p>
-                <h3>{item.coach_profiles?.profiles?.display_name || 'Entrenador CoachConnect'}</h3>
-                <span>
-                  {item.coach_services?.name}
-                  {item.outcome_finalized_at && item.outcome_status ? ` · ${item.outcome_status.replaceAll('_', ' ')}` : ''}
-                </span>
-                {inProgress && <small className="booking-guidance">Podrás confirmar qué ocurrió cuando termine a las {new Date(item.ends_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.</small>}
-                {item.status === 'completed' && ownReport && !item.outcome_finalized_at && <small className="booking-guidance">Esperando la confirmación de la otra persona; si no responde, se cerrará automáticamente en 48 h.</small>}
-              </div>
-              <strong>{item.amount_cents / 100} €</strong>
-              <div className="booking-actions">
-                {item.video_url && (
-                  <a className="login-button" href={item.video_url} target="_blank" rel="noreferrer">
-                    <Video /> Entrar
-                  </a>
-                )}
-                {canCancel && (
-                  <button className="text-button visible-text-button" onClick={() => setActiveCancellation(item)}>
-                    Cancelar
-                  </button>
-                )}
-                {['pending_payment', 'confirmed'].includes(item.status) && !canCancel && (
-                  <span className="locked-action">
-                    <ShieldCheck /> Cancelación cerrada
-                  </span>
-                )}
-                {item.status === 'completed' && !ownReport && !item.outcome_finalized_at && (
-                  <button className="text-button visible-text-button" onClick={() => setActiveOutcome(item)}>
-                    Confirmar resultado
-                  </button>
-                )}
-                {item.status === 'completed' && !ownReview && (attended || item.session_reports?.some((report: any) => report.author_id === user.id && ['attended', 'attended_with_issues'].includes(report.outcome))) && (
-                  <button className="text-button visible-text-button" onClick={() => setActiveReview(item)}>
-                    Valorar
-                  </button>
-                )}
-                {ownReview && (
-                  <span className="locked-action">
-                    <Check /> Valoración guardada
-                  </span>
-                )}
-              </div>
-            </article>
-            </div>
-          )
-        })}
-      </section>
-      {packages.length > 0 && (
-        <section className="package-list" id="mis-bonos">
-          <div className="section-title">
-            <h2>Mis bonos y planes</h2>
-          </div>
-          {packages.map((item) => {
-            const available = item.session_credits?.filter((credit: any) => credit.status === 'available').length ?? Math.max(0, item.total_sessions - item.used_sessions)
-            return (
-              <article key={item.id}>
-                <div>
-                  <p className="eyebrow">
-                    {item.offer_type === 'recurring_plan' ? 'Serie programada' : 'Bono flexible'} · {item.status}
-                  </p>
-                  <h3>{item.coach_services?.name}</h3>
-                  <span>
-                    {item.offer_type === 'recurring_plan'
-                      ? `${item.total_sessions} sesiones con fechas ya programadas; consúltalas arriba. Pago único, sin renovación automática.`
-                      : `${available} de ${item.total_sessions} sesiones por reservar; elige ahora una fecha para cada crédito.`}
-                    {item.expires_at ? ` · válido hasta ${new Date(item.expires_at).toLocaleDateString('es-ES')}` : ''}
-                  </span>
-                </div>
-                {item.status === 'active' && item.offer_type !== 'recurring_plan' && (
-                  <Link className="login-button" to={`/entrenadores/${item.coach_id}?package=${item.id}&service=${item.service_id}`}>
-                    Reservar una sesión · {available} quedan <ArrowRight />
-                  </Link>
-                )}
-              </article>
-            )
-          })}
-        </section>
-      )}
-      {activeReview && <ReviewDialog booking={activeReview} isCoach={false} onClose={() => setActiveReview(null)} onSaved={refresh} />}
-      {activeOutcome && <OutcomeDialog booking={activeOutcome} onClose={() => setActiveOutcome(null)} onSaved={refresh} />}
-      {activeCancellation && <CancellationDialog booking={activeCancellation} onClose={() => setActiveCancellation(null)} onConfirm={(reason) => cancelBooking(activeCancellation.id, reason)} />}
-      {activeBookingDetails && <BookingDetailsDialog booking={activeBookingDetails} perspective="consumer" currentUserId={user.id} onClose={() => setActiveBookingDetails(null)} onSaved={() => { setActiveBookingDetails(null); void refresh() }} />}
+      <AccountNavigation active="trainings" />
+      {content}
     </section>
   )
 }
@@ -2362,51 +3025,99 @@ export function Account({ onAuth }: { onAuth: () => void }) {
 function Messages({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   const [search, setSearch] = useSearchParams()
-  const [conversations, setConversations] = useState<ConversationRecord[]>([])
-  const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([])
-  const [active, setActive] = useState<string | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [conversationsLoading, setConversationsLoading] = useState(true)
-  const [messagesLoading, setMessagesLoading] = useState(false)
+  const workspace = useContext(AccountWorkspaceContext)
+  const inShell = Boolean(workspace?.inShell)
+  const [localConversations, setLocalConversations] = useState<ConversationRecord[]>([])
+  const [localBlockedUsers, setLocalBlockedUsers] = useState<BlockedUserRecord[]>([])
+  const [localConversationsLoading, setLocalConversationsLoading] = useState(true)
+  const [localLoadError, setLocalLoadError] = useState('')
+  const conversations = inShell ? workspace!.conversations : localConversations
+  const setConversations = inShell ? workspace!.setConversations : setLocalConversations
+  const blockedUsers = inShell ? workspace!.blockedUsers : localBlockedUsers
+  const setBlockedUsers = inShell ? workspace!.setBlockedUsers : setLocalBlockedUsers
+  const conversationsLoading = inShell ? !workspace!.messagesReady : localConversationsLoading
+  const loadError = inShell ? workspace!.messagesError : localLoadError
+  const setLoadError = inShell ? workspace!.setMessagesError : setLocalLoadError
+  const userId = user?.id ?? null
+  const loadMessages = workspace?.loadMessages
+  const loadConversationMessages = workspace?.loadConversationMessages
+  const setMessagesForConversation = workspace?.setMessagesForConversation
+  const [active, setActive] = useState<string | null>(() => {
+    const requested = search.get('conversation')
+    return conversations.find((item) => item.id === requested)?.id || conversations[0]?.id || null
+  })
+  const [localMessages, setLocalMessages] = useState<ChatMessage[]>([])
+  const [localMessagesLoading, setLocalMessagesLoading] = useState(false)
+  const hasCachedMessages = Boolean(inShell && active && Object.prototype.hasOwnProperty.call(workspace!.messagesByConversation, active))
+  const messages = inShell ? (active ? workspace!.messagesByConversation[active] ?? [] : []) : localMessages
+  const messagesLoading = inShell ? Boolean(active && !hasCachedMessages) : localMessagesLoading
+  const updateActiveMessages = useCallback(
+    (updater: (current: ChatMessage[]) => ChatMessage[]) => {
+      if (inShell && active && setMessagesForConversation) {
+        setMessagesForConversation(active, updater)
+        return
+      }
+      setLocalMessages(updater)
+    },
+    [inShell, active, setMessagesForConversation],
+  )
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loadError, setLoadError] = useState('')
   const [showBlocked, setShowBlocked] = useState(false)
   const [reportContext, setReportContext] = useState<{ messageId?: string } | null>(null)
   useEffect(() => {
-    if (!user) return
-    let current = true
-    setConversationsLoading(true)
-    Promise.all([api<ConversationRecord[]>('/api/v1/conversations'), api<BlockedUserRecord[]>('/api/v1/blocks')])
-      .then(([rows, blocks]) => {
-        if (!current) return
-        setConversations(rows)
-        setBlockedUsers(blocks)
-        const requested = search.get('conversation')
-        setActive(rows.find((item) => item.id === requested)?.id || rows[0]?.id || null)
-        setLoadError('')
-      })
-      .catch((error) => { if (current) setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar las conversaciones') })
-      .finally(() => { if (current) setConversationsLoading(false) })
-    return () => { current = false }
-  }, [user])
-  useEffect(() => {
-    if (!active) {
-      setMessagesLoading(false)
+    if (!userId) return
+    if (loadMessages) {
+      void loadMessages()
       return
     }
     let current = true
-    setMessagesLoading(true)
-    setMessages([])
-    api<ChatMessage[]>(`/api/v1/conversations/${active}/messages`)
-      .then((rows) => {
+    setLocalConversationsLoading(true)
+    Promise.all([api<ConversationRecord[]>('/api/v1/conversations'), api<BlockedUserRecord[]>('/api/v1/blocks')])
+      .then(([rows, blocks]) => {
         if (!current) return
-        setMessages(rows)
-        setLoadError('')
-        void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
+        setLocalConversations(rows)
+        setLocalBlockedUsers(blocks)
+        setLocalLoadError('')
       })
-      .catch((error) => { if (current) setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar los mensajes') })
-      .finally(() => { if (current) setMessagesLoading(false) })
+      .catch((error) => { if (current) setLocalLoadError(error instanceof Error ? error.message : 'No se pudieron cargar las conversaciones') })
+      .finally(() => { if (current) setLocalConversationsLoading(false) })
+    return () => { current = false }
+  }, [userId, loadMessages])
+  useEffect(() => {
+    const requested = search.get('conversation')
+    if (requested && conversations.some((item) => item.id === requested)) {
+      setActive((current) => (current === requested ? current : requested))
+      return
+    }
+    setActive((current) => {
+      if (current && conversations.some((item) => item.id === current)) return current
+      return conversations[0]?.id || null
+    })
+  }, [conversations, search])
+  useEffect(() => {
+    if (!active) {
+      setLocalMessagesLoading(false)
+      return
+    }
+    let current = true
+    if (loadConversationMessages) {
+      void loadConversationMessages(active).then(() => {
+        if (current) void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
+      })
+    } else {
+      setLocalMessagesLoading(true)
+      setLocalMessages([])
+      api<ChatMessage[]>(`/api/v1/conversations/${active}/messages`)
+        .then((rows) => {
+          if (!current) return
+          setLocalMessages(rows)
+          setLoadError('')
+          void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
+        })
+        .catch((error) => { if (current) setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar los mensajes') })
+        .finally(() => { if (current) setLocalMessagesLoading(false) })
+    }
     const channel = supabase
       .channel(`conversation:${active}`)
       .on(
@@ -2419,8 +3130,9 @@ function Messages({ onAuth }: { onAuth: () => void }) {
         },
         (payload) => {
           const incoming = payload.new as ChatMessage
-          setMessages((current) => mergeMessage(current, incoming))
-          if (incoming.sender_id !== user?.id) void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
+          if (setMessagesForConversation) setMessagesForConversation(active, (items) => mergeMessage(items, incoming))
+          else setLocalMessages((items) => mergeMessage(items, incoming))
+          if (incoming.sender_id !== userId) void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
         },
       )
       .subscribe()
@@ -2428,8 +3140,8 @@ function Messages({ onAuth }: { onAuth: () => void }) {
       current = false
       void supabase.removeChannel(channel)
     }
-  }, [active])
-  if (loading) return <LoadingPage />
+  }, [active, userId, loadConversationMessages, setMessagesForConversation, setLoadError])
+  if (!inShell && loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Habla directamente con tu entrenador." />
   const chooseConversation = (id: string) => {
     setActive(id)
@@ -2448,19 +3160,19 @@ function Messages({ onAuth }: { onAuth: () => void }) {
       created_at: new Date().toISOString(),
       delivery_status: 'sending',
     }
-    setMessages((items) => [...items, optimistic])
+    updateActiveMessages((items) => [...items, optimistic])
     setBody('')
     setBusy(true)
     try {
       const row = await api<ChatMessage>(`/api/v1/conversations/${active}/messages`, { method: 'POST', body: JSON.stringify({ body: text }) })
-      setMessages((items) =>
+      updateActiveMessages((items) =>
         mergeMessage(
           items.filter((item) => item.id !== optimisticId),
           row,
         ),
       )
     } catch (error) {
-      setMessages((items) => items.filter((item) => item.id !== optimisticId))
+      updateActiveMessages((items) => items.filter((item) => item.id !== optimisticId))
       setBody(text)
       toast.error(error instanceof Error ? error.message : 'No se pudo enviar')
     } finally {
@@ -2481,7 +3193,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
         method: 'POST',
         body: JSON.stringify({ body: file.name, attachment_path: path }),
       })
-      setMessages((items) => mergeMessage(items, row))
+      updateActiveMessages((items) => mergeMessage(items, row))
     } catch (apiError) {
       toast.error(apiError instanceof Error ? apiError.message : 'No se pudo adjuntar')
     }
@@ -2562,12 +3274,12 @@ function Messages({ onAuth }: { onAuth: () => void }) {
       setBusy(false)
     }
   }
-  return (
-    <section className="messages-screen">
-      <div className="messages-head">
-        <div>
+  const content = (
+    <>
+      <div className="account-section-bar">
+        <div className="account-section-copy">
           <p className="eyebrow">Mensajería privada</p>
-          <h1>Tus conversaciones.</h1>
+          <h2>Tus conversaciones</h2>
         </div>
         <button className={`blocked-users-toggle ${showBlocked ? 'active' : ''}`} onClick={() => setShowBlocked((value) => !value)} aria-expanded={showBlocked}>
           <UserRoundX />
@@ -2575,7 +3287,6 @@ function Messages({ onAuth }: { onAuth: () => void }) {
           <strong>{blockedUsers.length}</strong>
         </button>
       </div>
-      <AccountNavigation active="messages" />
       {loadError && <p className="inbox-error" role="alert">{loadError}</p>}
       {showBlocked && (
         <section className="blocked-users-panel" aria-label="Usuarios bloqueados">
@@ -2601,9 +3312,18 @@ function Messages({ onAuth }: { onAuth: () => void }) {
           {conversationsLoading ? <LoadingBlock label="Cargando conversaciones" /> : conversations.map((item) => {
             const other = item.consumer_id === user.id ? item.coach : item.consumer
             return (
-              <button className={active === item.id ? 'active' : ''} key={item.id} onClick={() => chooseConversation(item.id)}>
+              <button
+                className={active === item.id ? 'active' : ''}
+                key={item.id}
+                onClick={() => chooseConversation(item.id)}
+                onMouseEnter={() => loadConversationMessages && void loadConversationMessages(item.id)}
+                onFocus={() => loadConversationMessages && void loadConversationMessages(item.id)}
+              >
                 <span className="avatar">{(other?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
-                <span><strong>{other?.display_name || 'CoachConnect'}</strong><small>{item.blocked_by_me ? 'Bloqueado por ti' : item.blocked_me ? 'Mensajería no disponible' : 'Conversación segura'}</small></span>
+                <span>
+                  <strong>{other?.display_name || 'CoachConnect'}</strong>
+                  {(item.blocked_by_me || item.blocked_me) && <small>{item.blocked_by_me ? 'Bloqueado por ti' : 'Mensajería no disponible'}</small>}
+                </span>
                 {(item.blocked_by_me || item.blocked_me) && <Ban className="conversation-blocked-icon" />}
               </button>
             )
@@ -2662,6 +3382,13 @@ function Messages({ onAuth }: { onAuth: () => void }) {
           </form>
         </div>
       )}
+    </>
+  )
+  if (inShell) return content
+  return (
+    <section className="messages-screen">
+      <AccountNavigation active="messages" />
+      {content}
     </section>
   )
 }
@@ -2679,18 +3406,29 @@ type ConnectedIntegration = {
 }
 
 function CommunicationSettings() {
-  const [preferences, setPreferences] = useState<NotificationPreference[]>([])
-  const [connections, setConnections] = useState<ConnectedIntegration[]>([])
+  const workspace = useContext(AccountWorkspaceContext)
+  const inShell = Boolean(workspace?.inShell)
+  const [localPreferences, setLocalPreferences] = useState<NotificationPreference[]>([])
+  const [localConnections, setLocalConnections] = useState<ConnectedIntegration[]>([])
+  const preferences = inShell ? workspace!.notificationPreferences : localPreferences
+  const setPreferences = inShell ? workspace!.setNotificationPreferences : setLocalPreferences
+  const connections = inShell ? workspace!.connectedIntegrations : localConnections
+  const setConnections = inShell ? workspace!.setConnectedIntegrations : setLocalConnections
+  const loadCommunicationSettings = workspace?.loadCommunicationSettings
   const [busyKey, setBusyKey] = useState('')
   useEffect(() => {
+    if (loadCommunicationSettings) {
+      void loadCommunicationSettings()
+      return
+    }
     Promise.all([
       api<NotificationPreference[]>('/api/v1/notification-preferences'),
       api<{ providers: ConnectedIntegration[] }>('/api/v1/integrations'),
     ]).then(([nextPreferences, integrations]) => {
-      setPreferences(nextPreferences)
-      setConnections(integrations.providers)
+      setLocalPreferences(nextPreferences)
+      setLocalConnections(integrations.providers)
     }).catch(() => undefined)
-  }, [])
+  }, [loadCommunicationSettings])
   const updatePreference = async (preference: NotificationPreference, channel: 'email_enabled' | 'in_app_enabled') => {
     const next = { ...preference, [channel]: !preference[channel] }
     setBusyKey(`${preference.category}:${channel}`)
@@ -2746,52 +3484,68 @@ function CommunicationSettings() {
 
 function Notifications({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
-  const [items, setItems] = useState<any[]>([])
-  const [itemsLoading, setItemsLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+  const navigate = useNavigate()
+  const workspace = useContext(AccountWorkspaceContext)
+  const inShell = Boolean(workspace?.inShell)
+  const [localItems, setLocalItems] = useState<any[]>([])
+  const [localItemsLoading, setLocalItemsLoading] = useState(true)
+  const [localLoadError, setLocalLoadError] = useState('')
+  const items = inShell ? workspace!.notifications : localItems
+  const setItems = inShell ? workspace!.setNotifications : setLocalItems
+  const userId = user?.id ?? null
+  const itemsLoading = inShell ? !workspace!.notificationsReady : localItemsLoading
+  const loadError = inShell ? workspace!.notificationsError : localLoadError
+  const loadNotifications = workspace?.loadNotifications
   useEffect(() => {
-    if (!user) {
-      setItemsLoading(false)
+    if (!userId) {
+      setLocalItemsLoading(false)
       return
     }
-    setItemsLoading(true)
-    setLoadError('')
-    api<any[]>('/api/v1/notifications')
-      .then(setItems)
-      .catch((error) => setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar las notificaciones'))
-      .finally(() => setItemsLoading(false))
+    if (loadNotifications) {
+      void loadNotifications()
+    } else {
+      setLocalItemsLoading(true)
+      setLocalLoadError('')
+      api<any[]>('/api/v1/notifications')
+        .then(setLocalItems)
+        .catch((error) => setLocalLoadError(error instanceof Error ? error.message : 'No se pudieron cargar las notificaciones'))
+        .finally(() => setLocalItemsLoading(false))
+    }
     const channel = supabase
-      .channel(`notifications:${user.id}`)
+      .channel(`notifications:${userId}`)
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'notifications',
-          filter: `user_id=eq.${user.id}`,
+          filter: `user_id=eq.${userId}`,
         },
-        (payload) => setItems((current) => [payload.new, ...current]),
+        (payload) => setItems((current) => [payload.new, ...current.filter((item) => item.id !== (payload.new as any)?.id)]),
       )
       .subscribe()
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [user])
-  if (loading) return <LoadingPage />
+  }, [userId, loadNotifications, setItems])
+  if (!inShell && loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Tus avisos importantes, sin ruido." />
   const open = async (item: any) => {
     if (!item.read_at) {
       await api(`/api/v1/notifications/${item.id}/read`, { method: 'PATCH' })
       setItems((current) => current.map((currentItem) => (currentItem.id === item.id ? { ...currentItem, read_at: new Date().toISOString() } : currentItem)))
     }
-    if (item.action_url) window.location.assign(item.action_url)
+    if (item.action_url) {
+      if (item.action_url.startsWith('/')) navigate(item.action_url)
+      else window.location.assign(item.action_url)
+    }
   }
-  return (
-    <section className="account-screen">
-      <div className="account-head">
-        <div>
+  const content = (
+    <>
+      <div className="account-section-bar">
+        <div className="account-section-copy">
           <p className="eyebrow">Actividad</p>
-          <h1>Notificaciones.</h1>
+          <h2>Notificaciones</h2>
         </div>
       </div>
       <CommunicationSettings />
@@ -2809,24 +3563,50 @@ function Notifications({ onAuth }: { onAuth: () => void }) {
         {loadError && !itemsLoading && <p className="form-error" role="alert">{loadError}</p>}
         {!itemsLoading && !loadError && !items.length && <Empty title="Todo al día." copy="Aquí aparecerán mensajes, reservas y cambios importantes." />}
       </div>
+    </>
+  )
+  if (inShell) return content
+  return (
+    <section className="account-screen">
+      <div className="account-head">
+        <div>
+          <p className="eyebrow">Actividad</p>
+          <h1>Notificaciones.</h1>
+        </div>
+      </div>
+      <AccountNavigation active="notifications" />
+      {content}
     </section>
   )
 }
 
 export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [overviewData, setOverviewData] = useState<ProfessionalOverviewData | null>(null)
-  const [loadedUserId, setLoadedUserId] = useState<string | null>(null)
+  const workspace = useContext(AccountWorkspaceContext)
+  const inShell = Boolean(workspace?.inShell)
+  const [localProfile, setLocalProfile] = useState<Profile | null>(null)
+  const [localOverviewData, setLocalOverviewData] = useState<ProfessionalOverviewData | null>(null)
+  const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
   const [portalSearch, setPortalSearch] = useSearchParams()
   const tab = portalSearch.get('tab') || 'overview'
+  const profile = inShell ? workspace!.profile : localProfile
+  const setProfile = inShell ? workspace!.setProfile : setLocalProfile
+  const userId = user?.id ?? null
+  const overviewData = inShell ? workspace!.proOverview : localOverviewData
+  const setOverviewData = inShell ? workspace!.setProOverview : setLocalOverviewData
+  const proReady = inShell ? workspace!.proReady : Boolean(userId && localLoadedUserId === userId)
+  const loadProOverview = workspace?.loadProOverview
   const setTab = (nextTab: string) => {
     const next = new URLSearchParams(portalSearch)
     next.set('tab', nextTab)
     setPortalSearch(next)
   }
   useEffect(() => {
-    if (!user) return
+    if (!userId) return
+    if (loadProOverview) {
+      void loadProOverview()
+      return
+    }
     let current = true
     Promise.all([
       api<Profile>('/api/v1/me').catch(() => null),
@@ -2835,15 +3615,80 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
       api<BookingRecord[]>('/api/v1/bookings?perspective=coach').catch(() => []),
     ]).then(([nextProfile, coachProfile, services, bookings]) => {
       if (!current) return
-      setProfile(nextProfile)
-      setOverviewData({ coachProfile, services, bookings })
-      setLoadedUserId(user.id)
+      setLocalProfile(nextProfile)
+      setLocalOverviewData({ coachProfile, services, bookings })
+      setLocalLoadedUserId(userId)
     })
     return () => { current = false }
-  }, [user])
-  if (loading || (user && loadedUserId !== user.id)) return <LoadingPage />
+  }, [userId, loadProOverview])
+  if (!inShell && (loading || (user && !proReady))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Tu trabajo. Sin perseguir al algoritmo." coach />
-  return <section className="pro-screen"><div className="pro-header"><div className="pro-header-profile">{profile && <ProfileAvatar profile={profile} />}<div><p className="eyebrow">CoachConnect para profesionales</p><h1>Tu trabajo.<br /><em>Bien visible.</em></h1></div></div><div className="pro-header-actions">{profile?.role === 'coach' && <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}><Eye /> Ver como cliente</Link>}<Link className="back-link" to="/"><ArrowLeft /> Volver a la web</Link></div></div><AccountNavigation active="professional" /><div className="pro-shell"><aside className="pro-sidebar"><div className="pro-user">{profile && <ProfileAvatar profile={profile} className="pro-user-avatar" />}<div><strong>{profile?.display_name || user.email}</strong><span>{profile?.role === 'coach' ? 'Perfil profesional' : 'Completa tu alta'}</span></div></div>{[['overview', 'Resumen'], ['requests', 'Solicitudes'], ['reviews', 'Valoraciones'], ['profile', 'Perfil'], ['services', 'Servicios'], ['availability', 'Agenda'], ['validation', 'Validación'], ['integrations', 'Pagos y vídeo']].map(([key, label]) => <button className={tab === key ? 'active' : ''} onClick={() => setTab(key)} key={key}>{label}</button>)}<div className="pro-sidebar-foot"><ShieldCheck /> Datos protegidos</div></aside><div className="pro-content">{tab === 'overview' && overviewData && <ProOverview profile={profile} userId={user.id} onTab={setTab} data={overviewData} />}{tab === 'requests' && <BookingRequestsPanel />}{tab === 'reviews' && <CoachReviewsPanel />}{tab === 'profile' && <CoachOnboarding accountProfile={profile} current={overviewData?.coachProfile || null} onSaved={(saved) => { setOverviewData((data) => data ? { ...data, coachProfile: { ...data.coachProfile, ...saved } as ProfessionalOverviewData['coachProfile'] } : data); void api<Profile>('/api/v1/me').then(setProfile) }} />}{tab === 'services' && <ServicesForm />}{tab === 'availability' && <AvailabilityForm />}{tab === 'validation' && <CredentialForm userId={user.id} />}{tab === 'integrations' && <Integrations />}</div></div></section>
+  const shellBody = !proReady ? (
+    <LoadingBlock label="Preparando tu panel profesional" />
+  ) : (
+    <div className="pro-shell">
+      <aside className="pro-sidebar">
+        <div className="pro-user">
+          {profile && <ProfileAvatar profile={profile} className="pro-user-avatar" />}
+          <div>
+            <strong>{profile?.display_name || user.email}</strong>
+            <span>{profile?.role === 'coach' ? 'Perfil profesional' : 'Completa tu alta'}</span>
+          </div>
+        </div>
+        {[['overview', 'Resumen'], ['requests', 'Solicitudes'], ['reviews', 'Valoraciones'], ['profile', 'Perfil'], ['services', 'Servicios'], ['availability', 'Agenda'], ['validation', 'Validación'], ['integrations', 'Pagos y vídeo']].map(([key, label]) => (
+          <button className={tab === key ? 'active' : ''} onClick={() => setTab(key)} key={key}>{label}</button>
+        ))}
+        <div className="pro-sidebar-foot"><ShieldCheck /> Datos protegidos</div>
+      </aside>
+      <div className="pro-content">
+        {tab === 'overview' && overviewData && <ProOverview profile={profile} userId={user.id} onTab={setTab} data={overviewData} />}
+        {tab === 'requests' && <BookingRequestsPanel />}
+        {tab === 'reviews' && <CoachReviewsPanel />}
+        {tab === 'profile' && <CoachOnboarding accountProfile={profile} current={overviewData?.coachProfile || null} onSaved={(saved) => { setOverviewData((data) => data ? { ...data, coachProfile: { ...data.coachProfile, ...saved } as ProfessionalOverviewData['coachProfile'] } : data); void api<Profile>('/api/v1/me').then(setProfile) }} />}
+        {tab === 'services' && <ServicesForm />}
+        {tab === 'availability' && <AvailabilityForm />}
+        {tab === 'validation' && <CredentialForm userId={user.id} />}
+        {tab === 'integrations' && <Integrations />}
+      </div>
+    </div>
+  )
+  if (inShell) {
+    return (
+      <>
+        <div className="account-section-bar">
+          <div className="account-section-copy">
+            <p className="eyebrow">CoachConnect para profesionales</p>
+            <h2>Tu trabajo, bien visible</h2>
+          </div>
+          {profile?.role === 'coach' && (
+            <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}>
+              <Eye /> Ver como cliente
+            </Link>
+          )}
+        </div>
+        {shellBody}
+      </>
+    )
+  }
+  return (
+    <section className="pro-screen">
+      <div className="pro-header">
+        <div className="pro-header-profile">
+          {profile && <ProfileAvatar profile={profile} />}
+          <div>
+            <p className="eyebrow">CoachConnect para profesionales</p>
+            <h1>Tu trabajo.<br /><em>Bien visible.</em></h1>
+          </div>
+        </div>
+        <div className="pro-header-actions">
+          {profile?.role === 'coach' && <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}><Eye /> Ver como cliente</Link>}
+          <Link className="back-link" to="/"><ArrowLeft /> Volver a la web</Link>
+        </div>
+      </div>
+      <AccountNavigation active="professional" />
+      {shellBody}
+    </section>
+  )
 }
 
 function ProOverview({ profile, userId, onTab, data }: { profile: Profile | null; userId: string; onTab: (tab: string) => void; data: ProfessionalOverviewData }) {
@@ -3747,7 +4592,7 @@ function CredentialForm({ userId }: { userId: string }) {
   if (!loaded) return <LoadingBlock label="Consultando tu validación" />
   const hasCredential = Boolean(status?.credential)
   const hasVideo = Boolean(status?.video_path)
-  const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending' || status?.video_status === 'pending'
+  const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending'
   const progress = status?.verification_status === 'verified' ? 100 : status?.verification_status === 'under_review' ? 85 : Math.min(75, 15 + (hasCredential ? 35 : 0) + (hasVideo ? 25 : 0))
   const videoName = status?.video_path
     ?.split('/')
@@ -3780,7 +4625,7 @@ function CredentialForm({ userId }: { userId: string }) {
           </div>
           {waiting && (
             <p>
-              <Clock3 /> Tu título y tu vídeo están en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
+              <Clock3 /> Tu acreditación está en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
             </p>
           )}
           {status.verification_status === 'verified' && (
@@ -3812,7 +4657,7 @@ function CredentialForm({ userId }: { userId: string }) {
           <strong>{busy ? 'Subiendo…' : hasCredential ? 'Cambiar título o acreditación' : 'Subir título o acreditación'}</strong>
           {hasCredential ? (
             <span>
-              <b>{status?.credential?.title}</b> · {status?.credential?.status === 'pending' ? 'Pendiente de revisión' : status?.credential?.status}
+              <b>{status?.credential?.title}</b> · {status?.credential?.status === 'pending' ? 'Pendiente de revisión' : status?.credential?.status === 'approved' ? 'Aprobada' : 'Cambios solicitados'}
             </span>
           ) : (
             <span>PDF, JPG o PNG · máximo 10 MB</span>
@@ -3825,7 +4670,7 @@ function CredentialForm({ userId }: { userId: string }) {
           <strong>{videoBusy ? 'Subiendo vídeo…' : hasVideo ? 'Cambiar vídeo' : 'Añadir vídeo promocional'}</strong>
           {hasVideo ? (
             <span>
-              <b>{videoName || 'Vídeo enviado'}</b> · {status?.video_status === 'pending' ? 'Pendiente de revisión' : status?.video_status}
+              <b>{videoName || 'Vídeo enviado'}</b> · {status?.video_status === 'pending' ? 'Pendiente de revisión' : status?.video_status === 'approved' ? 'Aprobado' : 'Cambios solicitados'}
             </span>
           ) : (
             <span>MP4 o WebM · máximo 100 MB</span>
@@ -3834,6 +4679,9 @@ function CredentialForm({ userId }: { userId: string }) {
           <input type="file" accept="video/mp4,video/webm" onChange={uploadVideo} disabled={videoBusy || status?.verification_status === 'suspended'} />
         </label>
       </div>
+      {status?.video_status === 'rejected' && status.video_review_note && (
+        <p className="form-error"><strong>Cambios solicitados en el vídeo.</strong> {status.video_review_note}</p>
+      )}
     </section>
   )
 }
@@ -3953,16 +4801,60 @@ function ProForm({ title, intro, onSubmit, children }: { title: string; intro: s
   )
 }
 
-function Admin() {
-  const { user } = useAuth()
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [docs, setDocs] = useState<any[]>([])
-  const [videos, setVideos] = useState<any[]>([])
+function AdminRoute() {
+  const { user, loading } = useAuth()
+  const { search } = useLocation()
+  const workspace = useContext(AccountWorkspaceContext)
+  const userId = user?.id
+  const refreshProfile = workspace?.refreshProfile
+  const [access, setAccess] = useState<{ userId: string; profile: Profile | null } | null>(null)
+  useEffect(() => {
+    if (!userId) return
+    if (refreshProfile) {
+      const check = () => { void refreshProfile() }
+      check()
+      window.addEventListener('focus', check)
+      return () => { window.removeEventListener('focus', check) }
+    }
+    let controller: AbortController
+    const check = () => {
+      controller?.abort()
+      const request = new AbortController()
+      controller = request
+      api<Profile>('/api/v1/me', { signal: request.signal, cache: 'no-store' })
+        .then((profile) => { if (!request.signal.aborted) setAccess({ userId, profile }) })
+        .catch(() => { if (!request.signal.aborted) setAccess({ userId, profile: null }) })
+    }
+    check()
+    window.addEventListener('focus', check)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', check)
+    }
+  }, [userId, search, refreshProfile])
+  const profileReady = workspace ? workspace.profileReady : access?.userId === userId
+  const activeProfile = workspace ? workspace.profile : access?.profile
+  if (loading || (userId && !profileReady)) return <LoadingPage />
+  if (!userId || !activeProfile?.admin_enabled) return <Navigate to="/" replace />
+  return <Admin key={userId} userId={userId} profile={activeProfile} />
+}
+
+const adminPermissionActions = {
+  grant: { roleClass: 'role-admin', button: 'Hacer administrador', title: '¿Conceder el permiso de administración?', body: 'podrá revisar archivos privados y moderar cuentas.', enabled: true },
+  maximum: { roleClass: 'role-maximum', button: 'Hacer administrador máximo', title: '¿Conceder el nivel máximo?', body: 'podrá conceder el nivel máximo y gestionar otros administradores.', enabled: true, maximum: true },
+  downgrade: { button: 'Quitar nivel máximo', title: '¿Retirar el nivel máximo?', body: 'conservará el acceso como administrador normal.', enabled: true, maximum: false },
+  revoke: { button: 'Retirar permiso de administración', title: '¿Retirar el permiso de administración?', body: 'perderá el acceso al panel de administración.', enabled: false },
+} as const
+
+type AdminPermissionAction = keyof typeof adminPermissionActions
+
+function Admin({ userId, profile }: { userId: string; profile: Profile }) {
+  const canManageAdmins = profile.admin_owner || profile.admin_maximum
   const [reports, setReports] = useState<any[]>([])
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
   const [sessionDisputes, setSessionDisputes] = useState<any[]>([])
-  const [catalog, setCatalog] = useState<any[]>([])
+  const [catalog, setCatalog] = useState<AdminCategory[] | null>(null)
   const [bookings, setBookings] = useState<any[]>([])
   const [payments, setPayments] = useState<any[]>([])
   const [users, setUsers] = useState<AdminUser[]>([])
@@ -3971,81 +4863,81 @@ function Admin() {
   const [accessFilter, setAccessFilter] = useState('all')
   const [verificationFilter, setVerificationFilter] = useState('all')
   const [adminError, setAdminError] = useState('')
-  const [tab, setTab] = useState('validation')
+  const [params, setParams] = useSearchParams()
+  const [permissionChange, setPermissionChange] = useState<{ target: AdminUser; action: AdminPermissionAction } | null>(null)
+  const [permissionBusy, setPermissionBusy] = useState(false)
+  const [mfaTargetUser, setMfaTargetUser] = useState<AdminMfaTargetUser | null>(null)
+  const coachId = params.get('coach')
+  const tab = coachId ? 'validation' : params.get('tab') || 'validation'
+  const requestedPage = Number(params.get('page'))
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000 ? requestedPage : 1
+
   useEffect(() => {
-    if (!user) return
-    api<Profile>('/api/v1/me')
-      .then((item) => {
-        setProfile(item)
-        if (item.role !== 'admin') return
-        void Promise.all([api<any[]>('/api/v1/admin/credentials').then(setDocs), api<any[]>('/api/v1/admin/videos').then(setVideos), api<any[]>('/api/v1/admin/reports').then(setReports), api<ModerationSanction[]>('/api/v1/admin/sanctions').then(setSanctions), api<any[]>('/api/v1/admin/session-disputes').then(setSessionDisputes), api<any[]>('/api/v1/admin/categories').then(setCatalog), api<any[]>('/api/v1/admin/bookings').then(setBookings), api<any[]>('/api/v1/admin/payments').then(setPayments), api<AdminUser[]>('/api/v1/admin/users').then(setUsers)]).catch((error) => setAdminError(error instanceof Error ? error.message : 'No se pudo cargar el panel'))
-      })
-      .catch(() => undefined)
-  }, [user])
+    const controller = new AbortController()
+    const options = { signal: controller.signal, cache: 'no-store' } as const
+    void Promise.all([
+      api<any[]>('/api/v1/admin/reports', options).then(setReports),
+      api<ModerationSanction[]>('/api/v1/admin/sanctions', options).then(setSanctions),
+      api<any[]>('/api/v1/admin/session-disputes', options).then(setSessionDisputes),
+      api<AdminCategory[]>('/api/v1/admin/categories', options).then(setCatalog),
+      api<any[]>('/api/v1/admin/bookings', options).then(setBookings),
+      api<any[]>('/api/v1/admin/payments', options).then(setPayments),
+      api<AdminUser[]>('/api/v1/admin/users', options).then(setUsers),
+    ]).catch((error) => {
+      if (!controller.signal.aborted) setAdminError(error instanceof Error ? error.message : 'No se pudo cargar el panel')
+    })
+    return () => controller.abort()
+  }, [userId])
   const filteredUsers = useMemo(
     () =>
       users.filter((item) => {
         const query = userQuery.trim().toLocaleLowerCase('es')
         const matchesQuery = !query || item.display_name.toLocaleLowerCase('es').includes(query) || item.email?.toLocaleLowerCase('es').includes(query)
-        const matchesRole = roleFilter === 'all' || item.role === roleFilter
+        const matchesRole = roleFilter === 'all' ||
+          (roleFilter === 'maximum' && (item.admin_maximum || item.admin_owner)) ||
+          (roleFilter === 'admin' && item.admin_enabled) || item.role === roleFilter
         const matchesAccess = accessFilter === 'all' || (accessFilter === 'active' ? item.access_enabled : !item.access_enabled)
         const matchesVerification = verificationFilter === 'all' || (verificationFilter === 'not_coach' ? !item.coach : item.coach?.verification_status === verificationFilter)
         return matchesQuery && matchesRole && matchesAccess && matchesVerification
       }),
     [users, userQuery, roleFilter, accessFilter, verificationFilter],
   )
-  if (!user || profile?.role !== 'admin')
-    return (
-      <section className="access-denied">
-        <ShieldCheck />
-        <h1>Área de operaciones.</h1>
-        <p>Solo las cuentas administradoras pueden revisar títulos y validar entrenadores.</p>
-      </section>
-    )
-  const openPrivate = async (path: string) => {
-    try {
-      const result = await api<{ url: string }>(path)
-      window.open(result.url, '_blank', 'noopener,noreferrer')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo abrir')
-    }
+  const updateVerification = (coachId: string, status: string, note: string | null) => {
+    setUsers((items) => items.map((item) => item.id === coachId && item.coach
+      ? { ...item, coach: { ...item.coach, verification_status: status, verification_note: note } }
+      : item))
   }
-  const setCoachStatus = async (coachId: string, status: 'verified' | 'rejected' | 'suspended', note: string) => {
+  const setCoachStatus = async (coachId: string, status: 'verified' | 'suspended', note: string) => {
     try {
       await api(`/api/v1/admin/coaches/${coachId}/verification`, {
         method: 'PATCH',
         body: JSON.stringify({ status, note }),
       })
-      setUsers((items) =>
-        items.map((item) =>
-          item.id === coachId && item.coach
-            ? {
-                ...item,
-                coach: {
-                  ...item.coach,
-                  verification_status: status,
-                  verification_note: note,
-                },
-              }
-            : item,
-        ),
-      )
-      if (status === 'verified' || status === 'rejected') setDocs((items) => items.filter((item) => item.coach_id !== coachId))
-      toast.success(status === 'verified' ? 'Entrenador validado' : status === 'suspended' ? 'Validez profesional retirada' : 'Documentación rechazada')
+      updateVerification(coachId, status, note)
+      toast.success(status === 'verified' ? 'Entrenador validado' : 'Validez profesional retirada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar la validación')
     }
   }
-  const reviewVideo = async (coachId: string, status: 'approved' | 'rejected') => {
+  const setUserPermission = async () => {
+    if (!canManageAdmins || !permissionChange) return
+    const { target, action } = permissionChange
+    const decision = adminPermissionActions[action]
+    setPermissionBusy(true)
     try {
-      await api(`/api/v1/admin/videos/${coachId}`, {
+      const updated = await api<{ id: string; admin_enabled: boolean; admin_maximum?: boolean }>(`/api/v1/admin/users/${target.id}/permission`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, note: '' }),
+        body: JSON.stringify({ enabled: decision.enabled, maximum: 'maximum' in decision ? decision.maximum : undefined }),
       })
-      setVideos((items) => items.filter((item) => item.user_id !== coachId))
-      toast.success(status === 'approved' ? 'Vídeo aprobado' : 'Vídeo rechazado')
+      setUsers((items) => items.map((item) => item.id === updated.id
+        ? { ...item, admin_enabled: updated.admin_enabled, admin_maximum: updated.admin_maximum ?? false }
+        : item))
+      setPermissionChange(null)
+      toast.success('Permiso de administración actualizado')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo revisar el vídeo')
+      toast.error(error instanceof Error ? error.message : 'No se pudo cambiar el permiso')
+    } finally {
+      setPermissionBusy(false)
     }
   }
   const setUserAccess = async (item: AdminUser) => {
@@ -4123,36 +5015,6 @@ function Admin() {
       toast.error(error instanceof Error ? error.message : 'No se pudo resolver la incidencia')
     }
   }
-  const createCategory = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    const payload = {
-      slug: form.get('slug'),
-      name_es: form.get('name_es'),
-      name_en: form.get('name_en'),
-      sort_order: Number(form.get('sort_order')),
-      active: true,
-    }
-    try {
-      const row = await api('/api/v1/admin/categories', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      })
-      setCatalog((items) => [...items, row])
-      formElement.reset()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo crear')
-    }
-  }
-  const verificationLabels: Record<string, string> = {
-    draft: 'Sin enviar',
-    credentials_submitted: 'Pendiente',
-    under_review: 'En revisión',
-    verified: 'Válido',
-    rejected: 'Rechazado',
-    suspended: 'Suspendido',
-  }
   const sanctionLabels: Record<ModerationSanction['kind'], string> = {
     account: 'Cuenta suspendida',
     messaging: 'Sin mensajería',
@@ -4168,64 +5030,43 @@ function Admin() {
           {adminError}
         </p>
       )}
-      <div className="admin-tabs">
+      <nav className="admin-tabs" aria-label="Secciones de administración">
         {[
           ['validation', 'Validación'],
           ['users', 'Usuarios'],
           ['moderation', 'Moderación'],
           ['sessions', 'Incidencias'],
           ['feedback', 'Feedback'],
-          ['catalog', 'Taxonomía'],
+          ['catalog', 'Categorías'],
           ['matching', 'Matching'],
           ['business', 'Reservas y pagos'],
         ].map(([key, label]) => (
-          <button className={tab === key ? 'active' : ''} onClick={() => setTab(key)} key={key}>
+          <Link to={key === 'validation' ? '/admin' : `/admin?tab=${key}`} aria-current={tab === key ? 'page' : undefined} key={key}>
             {label}
-          </button>
+          </Link>
         ))}
-      </div>
-      {tab === 'feedback' && <FeedbackInbox key={user.id} />}
-      {tab === 'validation' && (
-        <>
-          <h2>Documentación profesional</h2>
-          <div className="admin-list">
-            {docs.map((item) => (
-              <article key={item.id}>
-                <FileCheck2 />
-                <div>
-                  <strong>{item.profile?.display_name || 'Entrenador sin nombre'}</strong>
-                  <span>
-                    {item.title} · enviado el {new Date(item.created_at).toLocaleDateString('es-ES')} · ID {item.coach_id.slice(0, 8)}
-                  </span>
-                </div>
-                <div>
-                  <button onClick={() => openPrivate(`/api/v1/admin/credentials/${item.id}/download`)}>Abrir</button>
-                  <button onClick={() => setCoachStatus(item.coach_id, 'verified', 'Documentación revisada')}>Aprobar</button>
-                  <button onClick={() => setCoachStatus(item.coach_id, 'rejected', 'Revisa y vuelve a enviar tu documentación')}>Rechazar</button>
-                </div>
-              </article>
-            ))}
-            {!docs.length && <Empty title="Sin títulos pendientes." copy="Las nuevas acreditaciones aparecerán aquí con el nombre del entrenador." />}
-          </div>
-          <h2>Vídeos pendientes</h2>
-          <div className="admin-list">
-            {videos.map((item) => (
-              <article key={item.user_id}>
-                <Video />
-                <div>
-                  <strong>{item.profiles?.display_name || 'Entrenador sin nombre'}</strong>
-                  <span>Vídeo promocional pendiente · ID {item.user_id.slice(0, 8)}</span>
-                </div>
-                <div>
-                  <button onClick={() => openPrivate(`/api/v1/admin/videos/${item.user_id}/download`)}>Abrir</button>
-                  <button onClick={() => reviewVideo(item.user_id, 'approved')}>Aprobar</button>
-                  <button onClick={() => reviewVideo(item.user_id, 'rejected')}>Rechazar</button>
-                </div>
-              </article>
-            ))}
-            {!videos.length && <Empty title="Sin vídeos pendientes." copy="Los vídeos enviados para revisión aparecerán aquí." />}
-          </div>
-        </>
+      </nav>
+      {canManageAdmins && permissionChange && <ConfirmDialog
+        kind="decision"
+        title={adminPermissionActions[permissionChange.action].title}
+        copy={`${permissionChange.target.display_name} ${adminPermissionActions[permissionChange.action].body}`}
+        confirmLabel={adminPermissionActions[permissionChange.action].button}
+        confirmClassName={permissionChange.action === 'grant' || permissionChange.action === 'maximum'
+          ? adminPermissionActions[permissionChange.action].roleClass : undefined}
+        busy={permissionBusy}
+        onCancel={() => setPermissionChange(null)}
+        onConfirm={() => void setUserPermission()}
+      />}
+      {tab === 'feedback' && <FeedbackInbox key={userId} />}
+      {tab === 'validation' && (coachId
+        ? <AdminCoachValidation
+            key={coachId}
+            coachId={coachId}
+            backTo={params.get('tab') === 'users' ? '/admin?tab=users' : `/admin?page=${page}`}
+            fromUsers={params.get('tab') === 'users'}
+            onVerificationChange={updateVerification}
+          />
+        : <AdminValidationQueue page={page} onPageChange={(nextPage) => setParams({ page: String(nextPage) })} />
       )}
       {tab === 'users' && (
         <>
@@ -4249,6 +5090,7 @@ function Admin() {
                 <option value="coach">Entrenadores</option>
                 <option value="consumer">Clientes</option>
                 <option value="admin">Administradores</option>
+                <option value="maximum">Administradores máximos y propietario</option>
               </select>
             </label>
             <label>
@@ -4266,7 +5108,7 @@ function Admin() {
                 <option value="verified">Válidos</option>
                 <option value="credentials_submitted">Pendientes</option>
                 <option value="under_review">En revisión</option>
-                <option value="rejected">Rechazados</option>
+                <option value="rejected">Cambios solicitados</option>
                 <option value="suspended">Suspendidos</option>
                 <option value="not_coach">No entrenadores</option>
               </select>
@@ -4282,21 +5124,41 @@ function Admin() {
                   <small>Alta: {item.created_at ? new Date(item.created_at).toLocaleDateString('es-ES') : 'sin fecha'}</small>
                 </div>
                 <div className="admin-user-badges">
-                  <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : item.role === 'admin' ? 'Administrador' : 'Cliente'}</span>
+                  <span className={`role-badge role-${item.role}`}>{item.role === 'coach' ? 'Entrenador' : 'Cliente'}</span>
+                  {item.admin_enabled && <span className={`role-badge ${item.admin_owner || item.admin_maximum ? 'role-maximum' : 'role-admin'}`}>
+                    {item.admin_owner ? 'Cuenta propietaria' : item.admin_maximum ? 'Administrador máximo' : 'Administrador'}
+                  </span>}
                   <span className={`access-badge ${item.access_enabled ? 'active' : 'revoked'}`}>{item.access_enabled ? 'Acceso activo' : 'Acceso revocado'}</span>
                   {item.coach && <span className={`status-pill status-${item.coach.verification_status}`}>{verificationLabels[item.coach.verification_status] || item.coach.verification_status}</span>}
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
+                  <button type="button" onClick={() => setMfaTargetUser(item)}>Gestionar MFA</button>
+                  {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
+                  {canManageAdmins && !item.admin_owner && item.id !== userId && (
+                    item.admin_maximum ? (profile.admin_owner && item.access_enabled &&
+                      <button onClick={() => setPermissionChange({ target: item, action: 'downgrade' })}>Quitar nivel máximo</button>
+                    ) : <>
+                      {item.admin_enabled
+                        ? <button onClick={() => setPermissionChange({ target: item, action: 'revoke' })}>Retirar permiso de administración</button>
+                        : item.access_enabled && item.account_confirmed &&
+                          <button className={adminPermissionActions.grant.roleClass} onClick={() => setPermissionChange({ target: item, action: 'grant' })}>Hacer administrador</button>}
+                      {profile.admin_maximum_available && item.access_enabled && item.account_confirmed &&
+                        <button className={adminPermissionActions.maximum.roleClass} onClick={() => setPermissionChange({ target: item, action: 'maximum' })}>Hacer administrador máximo</button>}
+                    </>
+                  )}
                   {item.coach && <button onClick={() => setCoachStatus(item.id, item.coach?.verification_status === 'verified' ? 'suspended' : 'verified', item.coach?.verification_status === 'verified' ? 'Validez retirada por administración' : 'Validez concedida por administración')}>{item.coach.verification_status === 'verified' ? 'Retirar validez' : 'Dar validez'}</button>}
-                  <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.id === user.id && item.access_enabled} title={item.id === user.id && item.access_enabled ? 'No puedes revocar tu propia cuenta' : undefined} onClick={() => setUserAccess(item)}>
-                    {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
-                  </button>
+                  {(!item.admin_owner || !item.access_enabled) && (
+                    <button className={item.access_enabled ? 'danger-action' : ''} disabled={item.admin_enabled && item.access_enabled} title={item.admin_enabled && item.access_enabled ? 'Retira el permiso de administración antes de revocar el acceso' : undefined} onClick={() => setUserAccess(item)}>
+                      {item.access_enabled ? 'Revocar acceso' : 'Restaurar acceso'}
+                    </button>
+                  )}
                 </div>
               </article>
             ))}
             {!filteredUsers.length && <Empty title="Ningún usuario coincide." copy="Prueba a cambiar los filtros o el texto de búsqueda." />}
           </div>
+          {mfaTargetUser && <AdminUserMfaPanel user={mfaTargetUser} onClose={() => setMfaTargetUser(null)} />}
         </>
       )}
       {tab === 'moderation' && (
@@ -4330,7 +5192,7 @@ function Admin() {
                   {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
                     <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
                       <div><p className="eyebrow">Aplicar medida manual</p><strong>Restringir temporalmente</strong></div>
-                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account">Suspender cuenta</option></select></label>
+                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
                       <label>Duración<select name="duration_hours" defaultValue="168"><option value="24">24 horas</option><option value="72">3 días</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option></select></label>
                       <label className="sanction-reason">Justificación<input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} /></label>
                       <Button type="submit">Aplicar medida</Button>
@@ -4390,26 +5252,11 @@ function Admin() {
           {!sessionDisputes.length && <Empty title="Sin sesiones en disputa." copy="Las versiones contradictorias aparecerán aquí para revisión." />}
         </div>
       )}
-      {tab === 'catalog' && (
-        <>
-          <form className="admin-form" onSubmit={createCategory}>
-            <input name="slug" placeholder="slug" required />
-            <input name="name_es" placeholder="Nombre ES" required />
-            <input name="name_en" placeholder="Name EN" required />
-            <input name="sort_order" type="number" defaultValue="100" />
-            <Button type="submit">Crear categoría</Button>
-          </form>
-          <div className="compact-list">
-            {catalog.map((item) => (
-              <div key={item.id}>
-                <strong>{item.name_es}</strong>
-                <span>
-                  {item.name_en} · {item.slug}
-                </span>
-              </div>
-            ))}
-          </div>
-        </>
+      {tab === 'catalog' && (catalog
+        ? <AdminCatalog categories={catalog} onSaved={(item) => setCatalog((items) => items?.some((existing) => existing.id === item.id)
+          ? items.map((existing) => existing.id === item.id ? item : existing)
+          : [...(items ?? []), item])} />
+        : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'matching' && (
         <>
@@ -4505,7 +5352,6 @@ function Footer({ onHelp }: { onHelp: () => void }) {
       <span>© 2026 CoachConnect</span>
       <div className="footer-links">
         <Link to="/profesional">Entrenadores</Link>
-        <Link to="/admin">Administración</Link>
         <button onClick={() => toast.info('Legal y privacidad estarán disponibles antes del lanzamiento público.')}>Privacidad</button>
         <button type="button" aria-haspopup="dialog" onClick={onHelp}>{t('help.label')}</button>
       </div>

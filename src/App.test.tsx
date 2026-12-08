@@ -78,13 +78,34 @@ describe('CoachConnect', () => {
     expect(screen.getAllByText('Sin sesiones')).toHaveLength(7)
   })
 
-  it('provides real navigation between profile, messages and professional profile', () => {
+  it('provides real navigation across all five user area tabs', () => {
     render(<MemoryRouter><AccountNavigation active="messages" /></MemoryRouter>)
 
     expect(screen.getByRole('link', { name: /mi perfil/i })).toHaveAttribute('href', '/cuenta')
+    expect(screen.getByRole('link', { name: /mis entrenamientos/i })).toHaveAttribute('href', '/reservas')
     expect(screen.getByRole('link', { name: /^mensajes$/i })).toHaveAttribute('href', '/mensajes')
+    expect(screen.getByRole('link', { name: /notificaciones/i })).toHaveAttribute('href', '/notificaciones')
     expect(screen.getByRole('link', { name: /perfil profesional/i })).toHaveAttribute('href', '/profesional')
     expect(screen.getByRole('link', { name: /^mensajes$/i })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('always returns to the initial home screen when clicking the CoachConnect brand icon', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
+    expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
+    expect(screen.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+
+    fireEvent.click(screen.getByRole('link', { name: /eres entrenador/i }))
+    expect(window.location.pathname).toBe('/profesional')
+
+    fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
+    expect(screen.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
   })
 
   it('focuses profile editing at the end of the name and truly discards changes', async () => {
@@ -134,6 +155,42 @@ describe('CoachConnect', () => {
     fireEvent.click(screen.getByRole('button', { name: /danza urbana/i }))
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
     expect(screen.queryByText(/objetivo/i)).not.toBeInTheDocument()
+  })
+
+  it('uses the live subcategories for the opening questionnaire', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => [{
+        id: 'martial', name: 'Artes marciales', name_en: 'Martial arts',
+        subcategories: ['Jiu-jitsu'], subcategories_en: ['Jiu-jitsu'], subcategory_icons: ['bike'],
+        image_url: 'https://example.org/catalogue.jpg', image_hidden: false,
+      }],
+    } as Response)
+    render(<App />)
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /running & resistencia/i })).not.toBeInTheDocument())
+    expect(document.querySelector('.home-category-photo.is-selected img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
+    fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
+    expect(screen.getByRole('button', { name: /jiu-jitsu/i }).querySelector('.lucide-bike')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /muay thai/i })).not.toBeInTheDocument()
+  })
+
+  it('opens the suspension notice on return from Google and clears the error URL', async () => {
+    window.history.replaceState({}, '', '/?error=access_denied&error_code=user_banned#error_code=user_banned&error_description=User+is+banned')
+    render(<App />)
+    const notice = await screen.findByRole('heading', { name: 'Tu cuenta está suspendida' })
+    expect(notice).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Contactar con soporte' })).toBeInTheDocument()
+    expect(window.location.search + window.location.hash).toBe('')
+  })
+
+  it('opens password recovery with an expiry notice when returning from an expired recovery link', async () => {
+    window.history.replaceState({}, '', '/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
+    render(<App />)
+    const heading = await screen.findByRole('heading', { name: 'Recupera tu contraseña.' })
+    expect(heading).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent(/enlace de recuperación ha caducado/i)
+    expect(window.location.search + window.location.hash).toBe('')
   })
 
   it('does not force the viewport to the top between questionnaire answers', () => {
