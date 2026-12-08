@@ -1,0 +1,1005 @@
+import { useMemo, useState, type FormEvent } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  Clock3,
+  Globe2,
+  Layers,
+  LoaderCircle,
+  MapPin,
+  Repeat,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react'
+import type { Mode } from '../data'
+import { Button } from './ui/button'
+import {
+  ServiceSpecialtyPicker,
+  type ServiceCategoryGroup,
+  type ServiceSpecialtyItem,
+} from './ServiceSpecialtyPicker'
+
+export type ServiceWizardRecord = {
+  id: string
+  category_id: string
+  name: string
+  description: string
+  mode: Mode
+  duration_minutes: number
+  price_cents: number
+  package_size: number
+  offer_type: 'single' | 'flex_pack' | 'recurring_plan'
+  booking_mode: 'instant' | 'request'
+  acceptance_window_hours?: number
+  request_booking_notice_minutes?: number
+  expiry_days?: number | null
+  cadence_weeks?: number | null
+  recurring_schedule_mode?: 'fixed' | 'flexible'
+  booking_window_days?: number
+  available_weekdays?: number[]
+  available_start_time?: string
+  available_end_time?: string
+  categories?: { slug?: string; name_es?: string } | null
+  location_policy?: 'fixed_private' | 'travel' | 'agreed'
+  public_area_label?: string | null
+  private_location?: {
+    address_line: string
+    locality: string
+    postal_code?: string
+    instructions?: string
+  } | null
+}
+
+type ServiceWizardProps = {
+  groups: ServiceCategoryGroup[]
+  editing: ServiceWizardRecord | null
+  busy: boolean
+  canCancel: boolean
+  onCancel: () => void
+  onSubmit: (payload: Record<string, unknown>) => Promise<void> | void
+}
+
+const WEEKDAY_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
+const WEEKDAY_NAMES = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+const DURATION_PRESETS = [30, 45, 60, 90]
+
+function formatWeekdaysSummary(days: number[]) {
+  if (!days.length) return 'Sin días seleccionados'
+  if (days.length === 7) return 'Todos los días'
+  if (days.length === 5 && days.every((day, idx) => day === idx)) return 'De lunes a viernes'
+  if (days.length === 2 && days[0] === 5 && days[1] === 6) return 'Sábado y domingo'
+  return days.map((day) => WEEKDAY_NAMES[day]).filter(Boolean).join(', ')
+}
+
+function formatEur(amount: number) {
+  return amount.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
+}
+
+function Time24Control({
+  value,
+  onChange,
+  label,
+}: {
+  value: string
+  onChange: (value: string) => void
+  label: string
+}) {
+  const [hour = '09', minute = '00'] = value.slice(0, 5).split(':')
+  const hours = Array.from({ length: 24 }, (_, idx) => String(idx).padStart(2, '0'))
+  const minutes = ['00', '15', '30', '45']
+  const minuteOptions = minutes.includes(minute) ? minutes : [...minutes, minute].sort()
+  return (
+    <span className="time-24-field" role="group" aria-label={label}>
+      <select
+        aria-label={`${label}: hora`}
+        value={hour}
+        onChange={(event) => onChange(`${event.target.value}:${minute}`)}
+      >
+        {hours.map((item) => (
+          <option value={item} key={item}>{item}</option>
+        ))}
+      </select>
+      <span aria-hidden="true">:</span>
+      <select
+        aria-label={`${label}: minutos`}
+        value={minute}
+        onChange={(event) => onChange(`${hour}:${event.target.value}`)}
+      >
+        {minuteOptions.map((item) => (
+          <option value={item} key={item}>{item}</option>
+        ))}
+      </select>
+    </span>
+  )
+}
+
+const STEPS = [
+  { id: 1, title: 'Qué ofreces', subtitle: 'Especialidad, detalle y lugar' },
+  { id: 2, title: 'Formato y precio', subtitle: 'Tipo de oferta, tarifa y reserva' },
+  { id: 3, title: 'Horario y reglas', subtitle: 'Días, franja y confirmación' },
+] as const
+
+export function ServiceWizard({
+  groups,
+  editing,
+  busy,
+  canCancel,
+  onCancel,
+  onSubmit,
+}: ServiceWizardProps) {
+  const isEditing = Boolean(editing)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [maxUnlocked, setMaxUnlocked] = useState<1 | 2 | 3>(isEditing ? 3 : 1)
+  const [stepError, setStepError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+
+  // Step 1 fields
+  const [categoryId, setCategoryId] = useState(editing?.category_id || '')
+  const [selectedSpecialty, setSelectedSpecialty] = useState<ServiceSpecialtyItem | null>(null)
+  const [name, setName] = useState(editing?.name || '')
+  const [description, setDescription] = useState(editing?.description || '')
+  const [serviceMode, setServiceMode] = useState<Mode>(editing?.mode || 'online')
+  const [locationPolicy, setLocationPolicy] = useState<'fixed_private' | 'travel' | 'agreed'>(
+    editing?.location_policy || 'agreed',
+  )
+  const [publicAreaLabel, setPublicAreaLabel] = useState(editing?.public_area_label || '')
+  const [privateAddressLine, setPrivateAddressLine] = useState(editing?.private_location?.address_line || '')
+  const [privateLocality, setPrivateLocality] = useState(editing?.private_location?.locality || '')
+  const [privatePostalCode, setPrivatePostalCode] = useState(editing?.private_location?.postal_code || '')
+  const [privateInstructions, setPrivateInstructions] = useState(editing?.private_location?.instructions || '')
+
+  // Step 2 fields
+  const [offerType, setOfferType] = useState<'single' | 'flex_pack' | 'recurring_plan'>(
+    editing?.offer_type || (editing && editing.package_size > 1 ? 'flex_pack' : 'single'),
+  )
+  const [durationMinutes, setDurationMinutes] = useState(editing?.duration_minutes || 60)
+  const [priceText, setPriceText] = useState(editing ? String(editing.price_cents / 100) : '')
+  const [packageSize, setPackageSize] = useState(editing?.package_size && editing.package_size > 1 ? editing.package_size : 4)
+  const [expiryDays, setExpiryDays] = useState(editing?.expiry_days || 90)
+  const [recurringScheduleMode, setRecurringScheduleMode] = useState<'fixed' | 'flexible'>(
+    editing?.recurring_schedule_mode || 'fixed',
+  )
+  const [cadenceWeeks, setCadenceWeeks] = useState(editing?.cadence_weeks || 1)
+  const [bookingMode, setBookingMode] = useState<'instant' | 'request'>(editing?.booking_mode || 'instant')
+  const [requestNoticeHours, setRequestNoticeHours] = useState(
+    Math.round((editing?.request_booking_notice_minutes || 2160) / 60),
+  )
+
+  // Step 3 fields
+  const [availableWeekdays, setAvailableWeekdays] = useState<number[]>(
+    editing?.available_weekdays || [0, 1, 2, 3, 4],
+  )
+  const [availableStartTime, setAvailableStartTime] = useState(
+    editing?.available_start_time?.slice(0, 5) || '09:00',
+  )
+  const [availableEndTime, setAvailableEndTime] = useState(
+    editing?.available_end_time?.slice(0, 5) || '19:00',
+  )
+  const [bookingWindowDays, setBookingWindowDays] = useState(editing?.booking_window_days || 60)
+
+  const resolvedSpecialty = useMemo(() => {
+    if (selectedSpecialty && selectedSpecialty.id === categoryId) return selectedSpecialty
+    for (const group of groups) {
+      const match = group.subcategories.find((item) => item.id === categoryId)
+      if (match) return match
+    }
+    return null
+  }, [groups, categoryId, selectedSpecialty])
+
+  const parsedPrice = Number(priceText.replace(',', '.'))
+  const pricePerSession =
+    offerType !== 'single' && Number.isFinite(parsedPrice) && parsedPrice > 0 && packageSize > 0
+      ? parsedPrice / packageSize
+      : null
+
+  const clearFieldError = (key: string) => {
+    setFieldErrors((current) => {
+      if (!current[key]) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+    setStepError('')
+  }
+
+  const validateStep = (targetStep: 1 | 2 | 3): boolean => {
+    const errors: Record<string, string> = {}
+
+    if (targetStep === 1) {
+      if (!categoryId) errors.category_id = 'Elige una especialidad para continuar.'
+      if (name.trim().length < 3) errors.name = 'Escribe un nombre descriptivo de al menos 3 caracteres.'
+      if (serviceMode !== 'online' && locationPolicy !== 'agreed' && !publicAreaLabel.trim()) {
+        errors.public_area_label = 'Indica una zona pública aproximada para que el cliente sepa dónde entrenáis.'
+      }
+      if (serviceMode !== 'online' && locationPolicy === 'fixed_private') {
+        if (!privateAddressLine.trim()) errors.private_address_line = 'Indica la dirección exacta privada.'
+        if (!privateLocality.trim()) errors.private_locality = 'Indica la localidad.'
+      }
+    }
+
+    if (targetStep === 2) {
+      if (!Number.isFinite(durationMinutes) || durationMinutes < 20 || durationMinutes > 240) {
+        errors.duration_minutes = 'La duración debe estar entre 20 y 240 minutos.'
+      }
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 5 || parsedPrice > 1000) {
+        errors.price = 'Indica un precio entre 5 € y 1.000 €.'
+      }
+      if (offerType !== 'single' && (!Number.isFinite(packageSize) || packageSize < 2 || packageSize > 24)) {
+        errors.package_size = 'Indica entre 2 y 24 sesiones.'
+      }
+      if (offerType === 'flex_pack' && (!Number.isFinite(expiryDays) || expiryDays < 30 || expiryDays > 365)) {
+        errors.expiry_days = 'La caducidad debe estar entre 30 y 365 días.'
+      }
+      const minNotice = editing?.acceptance_window_hours || 12
+      if (bookingMode === 'request' && (!Number.isFinite(requestNoticeHours) || requestNoticeHours < minNotice || requestNoticeHours > 168)) {
+        errors.request_notice_hours = `Indica entre ${minNotice} y 168 horas de antelación.`
+      }
+    }
+
+    if (targetStep === 3) {
+      if (!availableWeekdays.length) {
+        errors.available_weekdays = 'Elige al menos un día para ofrecer este servicio.'
+      }
+      if (availableEndTime <= availableStartTime) {
+        errors.available_time = 'La hora final debe ser posterior a la hora inicial.'
+      }
+    }
+
+    setFieldErrors(errors)
+    const firstMessage = Object.values(errors)[0] || ''
+    setStepError(firstMessage)
+    return Object.keys(errors).length === 0
+  }
+
+  const goNext = (event?: React.MouseEvent<HTMLButtonElement>) => {
+    event?.preventDefault()
+    if (!validateStep(step)) return
+    const nextStep = (step + 1) as 2 | 3
+    setMaxUnlocked((current) => (nextStep > current ? nextStep : current))
+    setStep(nextStep)
+  }
+
+  const jumpToStep = (target: 1 | 2 | 3) => {
+    if (target === step) return
+    if (target > maxUnlocked) return
+    if (target > step && !validateStep(step)) return
+    setStepError('')
+    setStep(target)
+  }
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!validateStep(1)) { setStep(1); return }
+    if (!validateStep(2)) { setStep(2); return }
+    if (!validateStep(3)) { setStep(3); return }
+
+    const effectivePackageSize = offerType === 'single' ? 1 : Number(packageSize)
+    const effectiveCadence = offerType === 'recurring_plan' && recurringScheduleMode === 'fixed' ? Number(cadenceWeeks) : null
+    const effectiveExpiry =
+      offerType === 'single'
+        ? null
+        : offerType === 'recurring_plan'
+          ? Math.min(365, Math.max(30, (effectivePackageSize - 1) * (effectiveCadence || 1) * 7 + 30))
+          : Number(expiryDays)
+
+    const payload: Record<string, unknown> = {
+      category_id: categoryId,
+      name: name.trim(),
+      description: description.trim(),
+      mode: serviceMode,
+      duration_minutes: Number(durationMinutes),
+      price_cents: Math.round(parsedPrice * 100),
+      offer_type: offerType,
+      booking_mode: bookingMode,
+      acceptance_window_hours: editing?.acceptance_window_hours || 12,
+      request_booking_notice_minutes: requestNoticeHours * 60,
+      package_size: effectivePackageSize,
+      expiry_days: effectiveExpiry,
+      cadence_weeks: effectiveCadence,
+      booking_window_days: Number(bookingWindowDays),
+      available_weekdays: availableWeekdays,
+      available_start_time: availableStartTime,
+      available_end_time: availableEndTime,
+      location_policy: serviceMode === 'online' ? 'agreed' : locationPolicy,
+      public_area_label: serviceMode === 'online' ? null : publicAreaLabel.trim() || null,
+      private_address_line:
+        serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privateAddressLine.trim() || null : null,
+      private_locality:
+        serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privateLocality.trim() || null : null,
+      private_postal_code:
+        serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privatePostalCode.trim() : '',
+      private_location_instructions:
+        serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privateInstructions.trim() : '',
+      ...(offerType === 'recurring_plan' ? { recurring_schedule_mode: recurringScheduleMode } : {}),
+    }
+
+    await onSubmit(payload)
+  }
+
+  const toggleWeekday = (dayIndex: number) => {
+    clearFieldError('available_weekdays')
+    setAvailableWeekdays((current) =>
+      current.includes(dayIndex)
+        ? current.filter((day) => day !== dayIndex)
+        : [...current, dayIndex].sort((a, b) => a - b),
+    )
+  }
+
+  const offerSummaryLabel =
+    offerType === 'single'
+      ? 'Sesión individual'
+      : offerType === 'flex_pack'
+        ? `Bono flexible de ${packageSize} sesiones`
+        : `${recurringScheduleMode === 'flexible' ? 'Plan flexible' : `Serie ${cadenceWeeks === 2 ? 'quincenal' : 'semanal'}`} de ${packageSize} sesiones`
+
+  return (
+    <form className="service-wizard" onSubmit={handleSubmit} noValidate>
+      <header className="service-wizard-head">
+        <div>
+          <p className="eyebrow">{isEditing ? 'Editar servicio' : 'Nuevo servicio'}</p>
+          <h3>{isEditing ? editing?.name || 'Ajusta tu oferta' : 'Configura tu oferta paso a paso'}</h3>
+          <p className="service-wizard-intro">
+            {isEditing
+              ? 'Puedes saltar directamente al paso que necesites cambiar. Las compras ya hechas no se modifican.'
+              : 'Completa cada bloque a tu ritmo. Los siguientes ajustes se desbloquean al avanzar.'}
+          </p>
+        </div>
+        {canCancel && (
+          <button type="button" className="wizard-close-btn" onClick={onCancel}>
+            Cerrar
+          </button>
+        )}
+      </header>
+
+      <nav className="service-stepper" aria-label="Pasos para crear el servicio">
+        <ol>
+          {STEPS.map((item) => {
+            const isCurrent = step === item.id
+            const isCompleted = item.id < step || (isEditing && item.id !== step)
+            const isLocked = item.id > maxUnlocked
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className={`stepper-btn ${isCurrent ? 'is-current' : ''} ${isCompleted ? 'is-completed' : ''} ${isLocked ? 'is-locked' : ''}`}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  disabled={isLocked}
+                  onClick={() => jumpToStep(item.id)}
+                >
+                  <span className="stepper-index" aria-hidden="true">
+                    {item.id < step ? <Check /> : `0${item.id}`}
+                  </span>
+                  <span className="stepper-copy">
+                    <strong>{item.title}</strong>
+                    <small>{item.subtitle}</small>
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      </nav>
+
+      {stepError && (
+        <p className="form-error wizard-error" role="alert">
+          {stepError}
+        </p>
+      )}
+
+      {step === 1 && (
+        <div className="wizard-panel" key="step-1">
+          <ServiceSpecialtyPicker
+            groups={groups}
+            value={categoryId}
+            fallbackLabel={editing?.categories?.name_es}
+            error={fieldErrors.category_id}
+            onChange={(nextId, item) => {
+              setCategoryId(nextId)
+              setSelectedSpecialty(item)
+              clearFieldError('category_id')
+            }}
+          />
+
+          <div className="wizard-field-group">
+            <label className="wizard-field">
+              <span>Nombre de la oferta</span>
+              <input
+                name="name"
+                required
+                minLength={3}
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  clearFieldError('name')
+                }}
+                placeholder={
+                  resolvedSpecialty
+                    ? `Ej. Sesión de ${resolvedSpecialty.name} 1:1`
+                    : 'Ej. Plan semanal de fuerza'
+                }
+              />
+              {fieldErrors.name && <small className="field-error-text">{fieldErrors.name}</small>}
+            </label>
+
+            <label className="wizard-field">
+              <span className="wizard-label-row">
+                <span>Descripción para el cliente</span>
+                <small>{description.length}/500</small>
+              </span>
+              <textarea
+                name="description"
+                rows={3}
+                maxLength={500}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Qué objetivo trabaja, nivel recomendado y si hace falta material."
+              />
+            </label>
+          </div>
+
+          <fieldset className="wizard-card-fieldset">
+            <legend>¿Cómo se imparte?</legend>
+            <div className="wizard-choice-grid three-cols">
+              {([
+                { id: 'online', label: 'Online', hint: 'Videollamada desde donde quieras', icon: Globe2 },
+                { id: 'presencial', label: 'Presencial', hint: 'Entrenamiento cara a cara', icon: MapPin },
+                { id: 'hibrido', label: 'Híbrido', hint: 'Combina online y presencial', icon: Sparkles },
+              ] as const).map((option) => {
+                const Icon = option.icon
+                const active = serviceMode === option.id
+                return (
+                  <button
+                    type="button"
+                    key={option.id}
+                    className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setServiceMode(option.id)
+                      clearFieldError('public_area_label')
+                      clearFieldError('private_address_line')
+                      clearFieldError('private_locality')
+                    }}
+                  >
+                    <Icon aria-hidden="true" />
+                    <strong>{option.label}</strong>
+                    <small>{option.hint}</small>
+                    {active && <Check className="choice-check" aria-hidden="true" />}
+                  </button>
+                )
+              })}
+            </div>
+          </fieldset>
+
+          {serviceMode !== 'online' && (
+            <div className="wizard-subpanel">
+              <h4>Ubicación presencial</h4>
+              <div className="wizard-two-col">
+                <label className="wizard-field">
+                  <span>Cómo se decide el lugar</span>
+                  <select
+                    name="location_policy"
+                    value={locationPolicy}
+                    onChange={(event) => {
+                      setLocationPolicy(event.target.value as typeof locationPolicy)
+                      clearFieldError('public_area_label')
+                      clearFieldError('private_address_line')
+                      clearFieldError('private_locality')
+                    }}
+                  >
+                    <option value="agreed">Se acuerda después por el chat</option>
+                    <option value="travel">Me desplazo por una zona</option>
+                    <option value="fixed_private">Tengo una ubicación fija</option>
+                  </select>
+                </label>
+
+                <label className="wizard-field">
+                  <span>Zona pública aproximada</span>
+                  <input
+                    name="public_area_label"
+                    maxLength={120}
+                    value={publicAreaLabel}
+                    onChange={(event) => {
+                      setPublicAreaLabel(event.target.value)
+                      clearFieldError('public_area_label')
+                    }}
+                    placeholder="Ej. Chamberí, Madrid"
+                  />
+                  <small>Visible antes de reservar. No pongas aquí la dirección exacta.</small>
+                  {fieldErrors.public_area_label && (
+                    <small className="field-error-text">{fieldErrors.public_area_label}</small>
+                  )}
+                </label>
+              </div>
+
+              {locationPolicy === 'fixed_private' && (
+                <div className="wizard-two-col wizard-private-location">
+                  <label className="wizard-field">
+                    <span>Dirección exacta privada</span>
+                    <input
+                      name="private_address_line"
+                      maxLength={240}
+                      value={privateAddressLine}
+                      onChange={(event) => {
+                        setPrivateAddressLine(event.target.value)
+                        clearFieldError('private_address_line')
+                      }}
+                      autoComplete="street-address"
+                    />
+                    {fieldErrors.private_address_line && (
+                      <small className="field-error-text">{fieldErrors.private_address_line}</small>
+                    )}
+                  </label>
+                  <label className="wizard-field">
+                    <span>Localidad</span>
+                    <input
+                      name="private_locality"
+                      maxLength={120}
+                      value={privateLocality}
+                      onChange={(event) => {
+                        setPrivateLocality(event.target.value)
+                        clearFieldError('private_locality')
+                      }}
+                      autoComplete="address-level2"
+                    />
+                    {fieldErrors.private_locality && (
+                      <small className="field-error-text">{fieldErrors.private_locality}</small>
+                    )}
+                  </label>
+                  <label className="wizard-field">
+                    <span>Código postal</span>
+                    <input
+                      name="private_postal_code"
+                      maxLength={20}
+                      value={privatePostalCode}
+                      onChange={(event) => setPrivatePostalCode(event.target.value)}
+                      autoComplete="postal-code"
+                    />
+                  </label>
+                  <label className="wizard-field">
+                    <span>Indicaciones para llegar</span>
+                    <input
+                      name="private_location_instructions"
+                      maxLength={1000}
+                      value={privateInstructions}
+                      onChange={(event) => setPrivateInstructions(event.target.value)}
+                      placeholder="Portal, recepción o punto de encuentro"
+                    />
+                    <small>Solo se comparte cuando la reserva está confirmada.</small>
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="wizard-panel" key="step-2">
+          <fieldset className="wizard-card-fieldset">
+            <legend>Tipo de oferta</legend>
+            <div className="wizard-choice-grid three-cols">
+              {([
+                {
+                  id: 'single',
+                  label: 'Sesión individual',
+                  hint: 'Una reserva puntual de pago único',
+                  icon: CalendarDays,
+                },
+                {
+                  id: 'flex_pack',
+                  label: 'Bono flexible',
+                  hint: 'Varias sesiones; el cliente elige fechas después',
+                  icon: Layers,
+                },
+                {
+                  id: 'recurring_plan',
+                  label: 'Plan de varias sesiones',
+                  hint: 'Todas las fechas definidas al comprar',
+                  icon: Repeat,
+                },
+              ] as const).map((option) => {
+                const Icon = option.icon
+                const active = offerType === option.id
+                return (
+                  <button
+                    type="button"
+                    key={option.id}
+                    className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setOfferType(option.id)}
+                  >
+                    <Icon aria-hidden="true" />
+                    <strong>{option.label}</strong>
+                    <small>{option.hint}</small>
+                    {active && <Check className="choice-check" aria-hidden="true" />}
+                  </button>
+                )
+              })}
+            </div>
+          </fieldset>
+
+          <div className="wizard-two-col">
+            <div className="wizard-field">
+              <span>Duración por sesión (min)</span>
+              <div className="wizard-preset-row">
+                {DURATION_PRESETS.map((minutes) => (
+                  <button
+                    type="button"
+                    key={minutes}
+                    className={durationMinutes === minutes ? 'active' : ''}
+                    aria-pressed={durationMinutes === minutes}
+                    onClick={() => {
+                      setDurationMinutes(minutes)
+                      clearFieldError('duration_minutes')
+                    }}
+                  >
+                    {minutes} min
+                  </button>
+                ))}
+                <input
+                  aria-label="Duración personalizada en minutos"
+                  name="duration_minutes"
+                  type="number"
+                  min={20}
+                  max={240}
+                  value={durationMinutes}
+                  onChange={(event) => {
+                    setDurationMinutes(Number(event.target.value))
+                    clearFieldError('duration_minutes')
+                  }}
+                />
+              </div>
+              {fieldErrors.duration_minutes && (
+                <small className="field-error-text">{fieldErrors.duration_minutes}</small>
+              )}
+            </div>
+
+            <label className="wizard-field">
+              <span>{offerType === 'single' ? 'Precio por sesión (€)' : 'Precio total del paquete (€)'}</span>
+              <input
+                name="price"
+                type="number"
+                min={5}
+                max={1000}
+                step="0.01"
+                required
+                value={priceText}
+                onChange={(event) => {
+                  setPriceText(event.target.value)
+                  clearFieldError('price')
+                }}
+                placeholder={offerType === 'single' ? '35' : '120'}
+              />
+              {pricePerSession !== null ? (
+                <small className="wizard-price-breakdown">
+                  Equivale a <strong>{formatEur(pricePerSession)}</strong> por sesión · cobro único total.
+                </small>
+              ) : offerType !== 'single' ? (
+                <small>Es un único cobro por todas las sesiones, no un precio semanal ni mensual.</small>
+              ) : null}
+              {fieldErrors.price && <small className="field-error-text">{fieldErrors.price}</small>}
+            </label>
+          </div>
+
+          {offerType !== 'single' && (
+            <div className="wizard-subpanel">
+              <h4>Detalles del {offerType === 'flex_pack' ? 'bono flexible' : 'plan de sesiones'}</h4>
+              <div className="wizard-two-col">
+                <label className="wizard-field">
+                  <span>Sesiones incluidas</span>
+                  <input
+                    name="package_size"
+                    type="number"
+                    min={2}
+                    max={24}
+                    value={packageSize}
+                    onChange={(event) => {
+                      setPackageSize(Number(event.target.value))
+                      clearFieldError('package_size')
+                    }}
+                  />
+                  {fieldErrors.package_size && (
+                    <small className="field-error-text">{fieldErrors.package_size}</small>
+                  )}
+                </label>
+
+                {offerType === 'flex_pack' && (
+                  <label className="wizard-field">
+                    <span>Caducidad (días)</span>
+                    <input
+                      name="expiry_days"
+                      type="number"
+                      min={30}
+                      max={365}
+                      value={expiryDays}
+                      onChange={(event) => {
+                        setExpiryDays(Number(event.target.value))
+                        clearFieldError('expiry_days')
+                      }}
+                    />
+                    <small>El cliente compra ahora y reserva cada fecha desde «Mis entrenamientos».</small>
+                    {fieldErrors.expiry_days && (
+                      <small className="field-error-text">{fieldErrors.expiry_days}</small>
+                    )}
+                  </label>
+                )}
+
+                {offerType === 'recurring_plan' && (
+                  <>
+                    <label className="wizard-field">
+                      <span>Elección de fechas</span>
+                      <select
+                        name="recurring_schedule_mode"
+                        value={recurringScheduleMode}
+                        onChange={(event) =>
+                          setRecurringScheduleMode(event.target.value as 'fixed' | 'flexible')
+                        }
+                      >
+                        <option value="flexible">Flexibles · el cliente elige cada fecha</option>
+                        <option value="fixed">Patrón fijo · mismo día y hora</option>
+                      </select>
+                      <small>
+                        {recurringScheduleMode === 'flexible'
+                          ? 'El cliente combina huecos disponibles antes de pagar.'
+                          : 'El cliente elige el primer horario y ve toda la serie antes de pagar.'}
+                      </small>
+                    </label>
+                    {recurringScheduleMode === 'fixed' && (
+                      <label className="wizard-field">
+                        <span>Frecuencia</span>
+                        <select
+                          name="cadence_weeks"
+                          value={cadenceWeeks}
+                          onChange={(event) => setCadenceWeeks(Number(event.target.value))}
+                        >
+                          <option value={1}>Cada semana</option>
+                          <option value={2}>Cada dos semanas</option>
+                        </select>
+                      </label>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <fieldset className="wizard-card-fieldset">
+            <legend>Forma de reserva</legend>
+            <div className="wizard-choice-grid two-cols">
+              {([
+                {
+                  id: 'instant',
+                  label: 'Reserva inmediata',
+                  hint: 'El cliente confirma directamente sobre tus huecos libres',
+                  icon: Zap,
+                },
+                {
+                  id: 'request',
+                  label: 'Solicitud con aprobación',
+                  hint: 'Revisas la solicitud y decides en un máximo de 12 horas',
+                  icon: ShieldCheck,
+                },
+              ] as const).map((option) => {
+                const Icon = option.icon
+                const active = bookingMode === option.id
+                return (
+                  <button
+                    type="button"
+                    key={option.id}
+                    className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setBookingMode(option.id)
+                      clearFieldError('request_notice_hours')
+                    }}
+                  >
+                    <Icon aria-hidden="true" />
+                    <strong>{option.label}</strong>
+                    <small>{option.hint}</small>
+                    {active && <Check className="choice-check" aria-hidden="true" />}
+                  </button>
+                )
+              })}
+            </div>
+          </fieldset>
+
+          {bookingMode === 'request' && (
+            <label className="wizard-field wizard-narrow-field">
+              <span>Antelación mínima para solicitar (horas)</span>
+              <input
+                type="number"
+                min={editing?.acceptance_window_hours || 12}
+                max={168}
+                step={1}
+                value={requestNoticeHours}
+                onChange={(event) => {
+                  setRequestNoticeHours(Number(event.target.value))
+                  clearFieldError('request_notice_hours')
+                }}
+              />
+              <small>El cliente solo podrá solicitar sesiones que empiecen después de este plazo.</small>
+              {fieldErrors.request_notice_hours && (
+                <small className="field-error-text">{fieldErrors.request_notice_hours}</small>
+              )}
+            </label>
+          )}
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="wizard-panel" key="step-3">
+          <fieldset className="service-weekdays">
+            <div className="wizard-weekdays-head">
+              <legend>Días en que ofreces este servicio</legend>
+              <div className="wizard-quick-days">
+                <button
+                  type="button"
+                  onClick={() => { setAvailableWeekdays([0, 1, 2, 3, 4]); clearFieldError('available_weekdays') }}
+                >
+                  Lunes a viernes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAvailableWeekdays([0, 1, 2, 3, 4, 5, 6]); clearFieldError('available_weekdays') }}
+                >
+                  Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAvailableWeekdays([5, 6]); clearFieldError('available_weekdays') }}
+                >
+                  Fin de semana
+                </button>
+              </div>
+            </div>
+            <div>
+              {WEEKDAY_SHORT.map((label, index) => (
+                <button
+                  type="button"
+                  key={label}
+                  className={availableWeekdays.includes(index) ? 'active' : ''}
+                  aria-pressed={availableWeekdays.includes(index)}
+                  onClick={() => toggleWeekday(index)}
+                >
+                  <span>{label}</span>
+                  <small>{WEEKDAY_NAMES[index]}</small>
+                  <Check aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <small>Estos días deben estar también activos en tu Agenda general.</small>
+          </fieldset>
+
+          <div className="wizard-two-col">
+            <div className="wizard-time-group">
+              <label className="wizard-field">
+                <span>Disponible desde</span>
+                <Time24Control
+                  label="Hora inicial del servicio"
+                  value={availableStartTime}
+                  onChange={(val) => {
+                    setAvailableStartTime(val)
+                    clearFieldError('available_time')
+                  }}
+                />
+              </label>
+              <label className="wizard-field">
+                <span>Disponible hasta</span>
+                <Time24Control
+                  label="Hora final del servicio"
+                  value={availableEndTime}
+                  onChange={(val) => {
+                    setAvailableEndTime(val)
+                    clearFieldError('available_time')
+                  }}
+                />
+              </label>
+            </div>
+
+            <label className="wizard-field">
+              <span>Hasta cuándo se puede reservar</span>
+              <select
+                name="booking_window_days"
+                value={bookingWindowDays}
+                onChange={(event) => setBookingWindowDays(Number(event.target.value))}
+              >
+                <option value={14}>2 semanas</option>
+                <option value={31}>1 mes</option>
+                <option value={60}>2 meses</option>
+                <option value={90}>3 meses</option>
+                <option value={180}>6 meses</option>
+                <option value={365}>1 año</option>
+              </select>
+              <small>El calendario del cliente mostrará huecos hasta este límite.</small>
+            </label>
+          </div>
+
+          <section className="wizard-summary-card" aria-label="Resumen de la oferta">
+            <div className="wizard-summary-head">
+              <div>
+                <p className="eyebrow">Resumen antes de guardar</p>
+                <h4>{name.trim() || 'Tu nueva oferta'}</h4>
+              </div>
+              <strong className="wizard-summary-price">
+                {Number.isFinite(parsedPrice) && parsedPrice > 0 ? formatEur(parsedPrice) : '—'}
+              </strong>
+            </div>
+            <dl className="wizard-summary-grid">
+              <div>
+                <dt>Especialidad</dt>
+                <dd>
+                  {resolvedSpecialty
+                    ? `${resolvedSpecialty.parentName} · ${resolvedSpecialty.name}`
+                    : editing?.categories?.name_es || 'Sin seleccionar'}
+                </dd>
+              </div>
+              <div>
+                <dt>Formato</dt>
+                <dd>
+                  {offerSummaryLabel} · {durationMinutes} min
+                </dd>
+              </div>
+              <div>
+                <dt>Modalidad y reserva</dt>
+                <dd>
+                  {serviceMode === 'hibrido' ? 'Híbrido' : serviceMode === 'presencial' ? 'Presencial' : 'Online'} ·{' '}
+                  {bookingMode === 'request' ? `Con aprobación (${requestNoticeHours} h)` : 'Reserva inmediata'}
+                </dd>
+              </div>
+              <div>
+                <dt>Disponibilidad</dt>
+                <dd>
+                  <Clock3 aria-hidden="true" /> {formatWeekdaysSummary(availableWeekdays)} · {availableStartTime}—{availableEndTime} (hasta {bookingWindowDays} días)
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      )}
+
+      <footer className="service-wizard-footer">
+        <div className="wizard-footer-left">
+          {step > 1 ? (
+            <button
+              type="button"
+              className="wizard-back-btn"
+              onClick={() => {
+                setStepError('')
+                setStep((step - 1) as 1 | 2)
+              }}
+            >
+              <ArrowLeft aria-hidden="true" /> Paso anterior
+            </button>
+          ) : canCancel ? (
+            <button type="button" className="wizard-back-btn" onClick={onCancel}>
+              Cancelar
+            </button>
+          ) : null}
+        </div>
+
+        <div className="wizard-footer-right">
+          {step < 3 ? (
+            <>
+              {isEditing && (
+                <button key="wizard-save-early" type="submit" className="wizard-save-early-btn" disabled={busy}>
+                  {busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar cambios
+                </button>
+              )}
+              <Button key="wizard-next" type="button" onClick={goNext}>
+                Continuar <ArrowRight aria-hidden="true" />
+              </Button>
+            </>
+          ) : (
+            <Button key="wizard-submit" type="submit" disabled={busy}>
+              {busy && <LoaderCircle className="spin" aria-hidden="true" />}
+              {isEditing ? 'Guardar cambios' : 'Crear oferta'}
+            </Button>
+          )}
+        </div>
+      </footer>
+    </form>
+  )
+}

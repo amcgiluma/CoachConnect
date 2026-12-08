@@ -4,10 +4,10 @@ import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useN
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Ban, Bell, CalendarDays, Camera, Check, ChevronDown,
-  ChevronLeft, ChevronRight, Clock3, CreditCard, Eye, FileCheck2, Globe2, Languages,
+  ArrowLeft, ArrowRight, BadgeCheck, Ban, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
+  ChevronLeft, ChevronRight, Clock3, CreditCard, Eye, FileCheck2, Globe2, Inbox, Languages, LayoutGrid,
   Dumbbell, Flag, LoaderCircle, LogOut, MapPin, MessageCircle,
-  MessageSquareOff, Paperclip, Pencil, Plus, Send, Settings2, ShieldAlert, ShieldCheck, SunMoon,
+  MessageSquareOff, Paperclip, Pencil, Plus, Search, Send, Settings2, ShieldAlert, ShieldCheck, SunMoon,
   SlidersHorizontal, Sparkles, Star, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
@@ -21,6 +21,9 @@ import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
+import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
+import { ServiceWizard } from './components/ServiceWizard'
+import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components/useProTabsStore'
 import { getCategoryIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
@@ -2152,6 +2155,7 @@ type AccountWorkspaceContextValue = {
   setProOverview: Dispatch<SetStateAction<ProfessionalOverviewData | null>>
   proReady: boolean
   loadProOverview: () => Promise<void>
+  proTabs: ProTabsStore
 }
 
 const AccountWorkspaceContext = createContext<AccountWorkspaceContextValue | null>(null)
@@ -2186,6 +2190,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
   const [connectedIntegrations, setConnectedIntegrations] = useState<ConnectedIntegration[]>([])
   const [proOverview, setProOverview] = useState<ProfessionalOverviewData | null>(null)
   const [proLoadedFor, setProLoadedFor] = useState<string | null>(null)
+  const proTabs = useProTabsStore(userId)
   const activeUserRef = useRef<string | null>(userId)
   const inFlightRef = useRef<Record<string, Promise<unknown> | undefined>>({})
   const fetchedAtRef = useRef<Record<string, number>>({})
@@ -2395,8 +2400,11 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     else if (section === 'notifications') {
       void loadNotifications()
       void loadCommunicationSettings()
-    } else if (section === 'professional') void loadProOverview()
-  }, [userId, loadFeedbackSummary, loadTrainings, loadMessages, loadNotifications, loadCommunicationSettings, loadProOverview])
+    } else if (section === 'professional') {
+      void loadProOverview()
+      proTabs.warmAllTabs()
+    }
+  }, [userId, loadFeedbackSummary, loadTrainings, loadMessages, loadNotifications, loadCommunicationSettings, loadProOverview, proTabs])
 
   const warmAllSections = useCallback(() => {
     if (!userId) return
@@ -2451,12 +2459,13 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     setProOverview,
     proReady: Boolean(userId && proLoadedFor === userId),
     loadProOverview,
+    proTabs,
   }), [
     profile, profileReady, refreshProfile, prefetchSection, warmAllSections, reward, pendingFeedback, bookings, packages, userId, trainingsLoadedFor,
     loadTrainings, loadFeedbackSummary, conversations, blockedUsers, messagesLoadedFor, messagesError,
     loadMessages, messagesByConversation, setMessagesForConversation, loadConversationMessages, notifications, notificationsLoadedFor, notificationsError, loadNotifications,
     notificationPreferences, connectedIntegrations, loadCommunicationSettings, proOverview, proLoadedFor,
-    loadProOverview,
+    loadProOverview, proTabs,
   ])
 
   return (
@@ -3580,6 +3589,33 @@ function Notifications({ onAuth }: { onAuth: () => void }) {
   )
 }
 
+const REQUEST_STATUS_LABELS: Record<string, string> = {
+  awaiting_coach: 'Pendiente de respuesta',
+  accepted: 'Aceptada',
+  rejected: 'Rechazada',
+  expired: 'Expirada',
+  cancelled: 'Cancelada',
+}
+
+const REVIEW_DIMENSION_LABELS: Record<string, string> = {
+  punctuality: 'Puntualidad',
+  communication: 'Comunicación',
+  respect: 'Trato y respeto',
+  quality: 'Calidad',
+  personalization: 'Personalización',
+  safety: 'Seguridad',
+}
+
+const COACH_LANGUAGE_OPTIONS = [
+  { code: 'es', label: 'Español' },
+  { code: 'en', label: 'Inglés' },
+  { code: 'fr', label: 'Francés' },
+  { code: 'de', label: 'Alemán' },
+  { code: 'it', label: 'Italiano' },
+  { code: 'pt', label: 'Portugués' },
+  { code: 'ca', label: 'Catalán' },
+] as const
+
 export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   const workspace = useContext(AccountWorkspaceContext)
@@ -3588,10 +3624,12 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const [localOverviewData, setLocalOverviewData] = useState<ProfessionalOverviewData | null>(null)
   const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
   const [portalSearch, setPortalSearch] = useSearchParams()
-  const tab = portalSearch.get('tab') || 'overview'
+  const tab = (portalSearch.get('tab') || 'overview') as ProTabKey
   const profile = inShell ? workspace!.profile : localProfile
   const setProfile = inShell ? workspace!.setProfile : setLocalProfile
   const userId = user?.id ?? null
+  const localProTabs = useProTabsStore(inShell ? null : userId)
+  const proTabs = inShell ? workspace!.proTabs : localProTabs
   const overviewData = inShell ? workspace!.proOverview : localOverviewData
   const setOverviewData = inShell ? workspace!.setProOverview : setLocalOverviewData
   const proReady = inShell ? workspace!.proReady : Boolean(userId && localLoadedUserId === userId)
@@ -3621,8 +3659,36 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     })
     return () => { current = false }
   }, [userId, loadProOverview])
+
+  useEffect(() => {
+    if (!userId || !proReady) return
+    proTabs.warmAllTabs()
+  }, [userId, proReady, proTabs])
+
   if (!inShell && (loading || (user && !proReady))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Tu trabajo. Sin perseguir al algoritmo." coach />
+
+  const pendingRequestsCount = proTabs.requests.filter((item) => item.status === 'awaiting_coach').length
+  const pendingReviewsCount = proTabs.pendingCoachFeedback.length
+  const servicesCount = overviewData?.services.length || 0
+
+  const navItems: Array<{
+    key: ProTabKey
+    label: string
+    icon: typeof LayoutGrid
+    badge?: number
+    attention?: boolean
+  }> = [
+    { key: 'overview', label: 'Resumen', icon: LayoutGrid },
+    { key: 'requests', label: 'Solicitudes', icon: Inbox, badge: pendingRequestsCount || undefined, attention: pendingRequestsCount > 0 },
+    { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
+    { key: 'profile', label: 'Perfil', icon: UserRound },
+    { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
+    { key: 'availability', label: 'Agenda', icon: CalendarDays },
+    { key: 'validation', label: 'Validación', icon: BadgeCheck },
+    { key: 'integrations', label: 'Pagos y vídeo', icon: CreditCard },
+  ]
+
   const shellBody = !proReady ? (
     <LoadingBlock label="Preparando tu panel profesional" />
   ) : (
@@ -3635,20 +3701,95 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             <span>{profile?.role === 'coach' ? 'Perfil profesional' : 'Completa tu alta'}</span>
           </div>
         </div>
-        {[['overview', 'Resumen'], ['requests', 'Solicitudes'], ['reviews', 'Valoraciones'], ['profile', 'Perfil'], ['services', 'Servicios'], ['availability', 'Agenda'], ['validation', 'Validación'], ['integrations', 'Pagos y vídeo']].map(([key, label]) => (
-          <button className={tab === key ? 'active' : ''} onClick={() => setTab(key)} key={key}>{label}</button>
-        ))}
-        <div className="pro-sidebar-foot"><ShieldCheck /> Datos protegidos</div>
+        <nav className="pro-sidebar-nav" aria-label="Secciones del panel profesional">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            const active = tab === item.key
+            return (
+              <button
+                type="button"
+                className={active ? 'active' : ''}
+                aria-current={active ? 'page' : undefined}
+                onMouseEnter={() => proTabs.prefetchTab(item.key)}
+                onFocus={() => proTabs.prefetchTab(item.key)}
+                onClick={() => setTab(item.key)}
+                key={item.key}
+              >
+                <Icon aria-hidden="true" />
+                <span className="pro-sidebar-label">{item.label}</span>
+                {item.badge !== undefined && (
+                  <small className={`pro-sidebar-badge ${item.attention ? 'is-attention' : ''}`} aria-hidden="true">
+                    {item.badge}
+                  </small>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+        <div className="pro-sidebar-foot"><ShieldCheck aria-hidden="true" /> Datos protegidos</div>
       </aside>
       <div className="pro-content">
-        {tab === 'overview' && overviewData && <ProOverview profile={profile} userId={user.id} onTab={setTab} data={overviewData} />}
-        {tab === 'requests' && <BookingRequestsPanel />}
-        {tab === 'reviews' && <CoachReviewsPanel />}
-        {tab === 'profile' && <CoachOnboarding accountProfile={profile} current={overviewData?.coachProfile || null} onSaved={(saved) => { setOverviewData((data) => data ? { ...data, coachProfile: { ...data.coachProfile, ...saved } as ProfessionalOverviewData['coachProfile'] } : data); void api<Profile>('/api/v1/me').then(setProfile) }} />}
-        {tab === 'services' && <ServicesForm />}
-        {tab === 'availability' && <AvailabilityForm />}
-        {tab === 'validation' && <CredentialForm userId={user.id} />}
-        {tab === 'integrations' && <Integrations />}
+        <div className="pro-tab-stage" key={tab}>
+          {tab === 'overview' && overviewData && (
+            <ProOverview
+              profile={profile}
+              userId={user.id}
+              onTab={setTab}
+              data={overviewData}
+              pendingRequestsCount={pendingRequestsCount}
+              pendingReviewsCount={pendingReviewsCount}
+            />
+          )}
+          {tab === 'requests' && (
+            <BookingRequestsPanel
+              store={proTabs}
+              onDecisionSaved={() => {
+                if (loadProOverview) void loadProOverview()
+              }}
+            />
+          )}
+          {tab === 'reviews' && <CoachReviewsPanel store={proTabs} />}
+          {tab === 'profile' && (
+            <CoachOnboarding
+              accountProfile={profile}
+              current={overviewData?.coachProfile || null}
+              onSaved={(saved) => {
+                setOverviewData((data) =>
+                  data
+                    ? { ...data, coachProfile: { ...data.coachProfile, ...saved } as ProfessionalOverviewData['coachProfile'] }
+                    : data,
+                )
+                void api<Profile>('/api/v1/me').then(setProfile)
+              }}
+            />
+          )}
+          {tab === 'services' && (
+            <ServicesForm
+              services={overviewData?.services || []}
+              setServices={(updater) =>
+                setOverviewData((data) =>
+                  data ? { ...data, services: updater(data.services) } : data,
+                )
+              }
+              store={proTabs}
+            />
+          )}
+          {tab === 'availability' && (
+            <AvailabilityForm
+              coachProfile={overviewData?.coachProfile || null}
+              onProfilePatched={(patch) =>
+                setOverviewData((data) =>
+                  data && data.coachProfile
+                    ? { ...data, coachProfile: { ...data.coachProfile, ...patch } }
+                    : data,
+                )
+              }
+              store={proTabs}
+            />
+          )}
+          {tab === 'validation' && <CredentialForm userId={user.id} store={proTabs} />}
+          {tab === 'integrations' && <Integrations store={proTabs} />}
+        </div>
       </div>
     </div>
   )
@@ -3691,39 +3832,66 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
   )
 }
 
-function ProOverview({ profile, userId, onTab, data }: { profile: Profile | null; userId: string; onTab: (tab: string) => void; data: ProfessionalOverviewData }) {
+function ProOverview({
+  profile,
+  userId,
+  onTab,
+  data,
+  pendingRequestsCount,
+  pendingReviewsCount,
+}: {
+  profile: Profile | null
+  userId: string
+  onTab: (tab: string) => void
+  data: ProfessionalOverviewData
+  pendingRequestsCount: number
+  pendingReviewsCount: number
+}) {
   const { coachProfile, services, bookings } = data
   const now = Date.now()
-  const upcoming = bookings.filter((item) => new Date(item.starts_at).getTime() >= now && ['pending_payment', 'confirmed'].includes(item.status))
-  const netRevenue = bookings.filter((item) => ['confirmed', 'completed'].includes(item.status)).reduce((sum, item) => sum + item.amount_cents * 0.85, 0) / 100
+  const upcoming = bookings
+    .filter((item) => new Date(item.starts_at).getTime() >= now && ['pending_payment', 'confirmed'].includes(item.status))
+    .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
+  const nextSession = upcoming[0] || null
+  const netRevenue =
+    bookings
+      .filter((item) => ['confirmed', 'completed'].includes(item.status))
+      .reduce((sum, item) => sum + item.amount_cents * 0.85, 0) / 100
   const checks = [
     {
       label: 'Completa tu perfil y especialidad',
+      hint: 'Nombre, titular, ciudad y cómo trabajas',
       tab: 'profile',
       done: Boolean(coachProfile?.headline && coachProfile?.bio && coachProfile?.city),
     },
     {
       label: 'Añade un servicio con precio',
+      hint: 'Sesión suelta, bono flexible o plan de sesiones',
       tab: 'services',
       done: services.length > 0,
     },
     {
       label: 'Configura tu disponibilidad',
+      hint: 'Horario habitual y margen mínimo de reserva',
       tab: 'availability',
       done: Boolean(coachProfile?.availability_rules?.length),
     },
     {
       label: 'Sube tu título para revisión',
+      hint: 'Necesario para activar tu perfil en las búsquedas',
       tab: 'validation',
       done: Boolean(coachProfile && coachProfile.verification_status !== 'draft' && coachProfile.verification_status !== 'rejected'),
     },
     {
       label: 'Conecta Stripe y videollamada',
+      hint: 'Para recibir cobros y generar enlaces automáticos',
       tab: 'integrations',
       done: Boolean(coachProfile?.stripe_account_id),
     },
   ]
-  const progress = Math.round((checks.filter((item) => item.done).length / checks.length) * 100)
+  const doneCount = checks.filter((item) => item.done).length
+  const progress = Math.round((doneCount / checks.length) * 100)
+  const verificationStatus = coachProfile?.verification_status || 'draft'
   const publication = (
     {
       draft: 'Borrador privado',
@@ -3733,41 +3901,91 @@ function ProOverview({ profile, userId, onTab, data }: { profile: Profile | null
       rejected: 'Requiere cambios',
       suspended: 'Perfil suspendido',
     } as Record<string, string>
-  )[coachProfile?.verification_status || 'draft']
+  )[verificationStatus] || 'Borrador privado'
+
   return (
-    <>
-      <div className="pro-content-head">
+    <div className="pro-overview">
+      <header className="pro-overview-head">
         <div>
           <p className="eyebrow">Vista general</p>
           <h2>{profile?.role === 'coach' ? 'Tu negocio, de un vistazo.' : 'Empieza por tu perfil.'}</h2>
+          <p className="pro-overview-sub">
+            {verificationStatus === 'verified'
+              ? 'Tu perfil ya aparece en las búsquedas. Los clientes pueden verlo, escribirte y reservar.'
+              : 'Tu perfil todavía es privado. Puedes previsualizarlo y se publicará al completar la validación.'}
+          </p>
         </div>
-        <span className={`status-pill status-${coachProfile?.verification_status || 'draft'}`}>
-          <span className="live-dot" /> {publication}
-        </span>
-      </div>
-      <div className="publication-note">
-        <div>
-          <strong>{coachProfile?.verification_status === 'verified' ? 'Tu perfil ya aparece en las búsquedas.' : 'Tu perfil aún no aparece públicamente.'}</strong>
-          <span>{coachProfile?.verification_status === 'verified' ? 'Los clientes pueden verlo, escribirte y reservar.' : 'Puedes previsualizarlo ahora; se publicará al completar la validación.'}</span>
+        <div className="pro-overview-actions">
+          <span className={`pro-status-pill status-${verificationStatus}`}>
+            <span className="live-dot" /> {publication}
+          </span>
+          {coachProfile && profile?.role !== 'coach' && (
+            <Link className="preview-link" to={`/entrenadores/${userId}?preview=1`}>
+              <Eye aria-hidden="true" /> Previsualizar
+            </Link>
+          )}
         </div>
-        {coachProfile && (
-          <Link to={`/entrenadores/${userId}?preview=1`}>
-            <Eye /> Previsualizar
-          </Link>
-        )}
-      </div>
-      <div className="metric-grid">
-        <div>
-          <span>Estado del perfil</span>
-          <strong>{progress}%</strong>
-          <small>{checks.filter((item) => !item.done).length} pasos pendientes</small>
+      </header>
+
+      {(pendingRequestsCount > 0 || pendingReviewsCount > 0) && (
+        <div className="pro-attention-strip">
+          {pendingRequestsCount > 0 && (
+            <button type="button" className="pro-attention-card" onClick={() => onTab('requests')}>
+              <Inbox aria-hidden="true" />
+              <span className="pro-attention-copy">
+                <strong>
+                  {pendingRequestsCount === 1
+                    ? 'Tienes 1 solicitud esperando respuesta'
+                    : `Tienes ${pendingRequestsCount} solicitudes esperando respuesta`}
+                </strong>
+                <small>Si no respondes antes de 12 horas, la autorización de pago se libera automáticamente.</small>
+              </span>
+              <span className="pro-attention-cta">
+                Revisar <ArrowRight aria-hidden="true" />
+              </span>
+            </button>
+          )}
+          {pendingReviewsCount > 0 && (
+            <button type="button" className="pro-attention-card tone-info" onClick={() => onTab('reviews')}>
+              <Star aria-hidden="true" />
+              <span className="pro-attention-copy">
+                <strong>
+                  {pendingReviewsCount === 1
+                    ? 'Tienes 1 sesión pendiente de confirmar o valorar'
+                    : `Tienes ${pendingReviewsCount} sesiones pendientes de confirmar o valorar`}
+                </strong>
+                <small>Cerrar tus sesiones mantiene actualizada tu reputación verificada.</small>
+              </span>
+              <span className="pro-attention-cta">
+                Gestionar <ArrowRight aria-hidden="true" />
+              </span>
+            </button>
+          )}
         </div>
-        <div>
+      )}
+
+      <div className="pro-kpi-grid">
+        <div className="pro-kpi-card">
           <span>Próximas sesiones</span>
           <strong>{upcoming.length}</strong>
-          <small>{upcoming.length ? 'Reservadas en tu agenda' : 'Sin reservas próximas'}</small>
+          <small>
+            {nextSession
+              ? `Siguiente: ${new Date(nextSession.starts_at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}`
+              : 'Sin reservas próximas'}
+          </small>
         </div>
-        <div>
+        <div className="pro-kpi-card">
+          <span>Servicios activos</span>
+          <strong>{services.length}</strong>
+          <small>
+            {coachProfile?.review_count
+              ? `Valoración ${Number(coachProfile.rating || 0).toFixed(1)}/5 (${coachProfile.review_count})`
+              : services.length
+                ? 'Visibles en tu ficha'
+                : 'Añade tu primera oferta'}
+          </small>
+        </div>
+        <div className="pro-kpi-card">
           <span>Ingresos netos</span>
           <strong>
             {netRevenue.toLocaleString('es-ES', {
@@ -3775,57 +3993,76 @@ function ProOverview({ profile, userId, onTab, data }: { profile: Profile | null
               currency: 'EUR',
             })}
           </strong>
-          <small>Después de comisión</small>
+          <small>Estimación después de comisión</small>
         </div>
       </div>
-      <div className="pro-panels">
-        <div className="pro-panel schedule-panel">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">Lista de publicación</p>
-              <h3>Haz que tu perfil trabaje por ti</h3>
-            </div>
+
+      <section className="pro-checklist-card" aria-labelledby="pro-checklist-title">
+        <div className="pro-checklist-head">
+          <div>
+            <p className="eyebrow">Lista de publicación</p>
+            <h3 id="pro-checklist-title">
+              {progress === 100 ? 'Tu escaparate está completo.' : 'Completa tu alta paso a paso'}
+            </h3>
           </div>
+          <div className="pro-checklist-meta">
+            <span>{doneCount} de {checks.length} pasos</span>
+            <strong>{progress}%</strong>
+          </div>
+        </div>
+        <div
+          className="pro-progress-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress}
+          aria-label="Progreso de publicación del perfil"
+        >
+          <span style={{ width: `${progress}%` }} />
+        </div>
+        <div className="pro-checklist-rows">
           {checks.map((item, index) => (
-            <button type="button" className={`schedule-row ${item.done ? 'done' : ''}`} key={item.label} onClick={() => onTab(item.tab)}>
-              <span className="schedule-day">0{index + 1}</span>
-              <div>
+            <button
+              type="button"
+              className={`pro-checklist-row ${item.done ? 'done' : ''}`}
+              key={item.label}
+              onClick={() => onTab(item.tab)}
+            >
+              <span className="pro-checklist-num" aria-hidden="true">
+                {item.done ? <Check /> : `0${index + 1}`}
+              </span>
+              <span>
                 <strong>{item.label}</strong>
-                <small>{item.done ? 'Completado' : 'Abrir y completar'}</small>
-              </div>
-              {item.done ? <Check /> : <ArrowRight />}
+                <small>{item.done ? 'Completado' : item.hint}</small>
+              </span>
+              <span className="pro-checklist-action">
+                {item.done ? 'Revisar' : 'Completar'}
+                <ArrowRight aria-hidden="true" />
+              </span>
             </button>
           ))}
         </div>
-        <div className="pro-panel profile-progress">
-          <div className="progress-ring" style={{ '--progress': `${progress * 3.6}deg` } as CSSProperties}>
-            <strong>{progress}%</strong>
-            <span>perfil</span>
-          </div>
-          <div>
-            <p className="eyebrow">Tu escaparate</p>
-            <h3>{progress === 100 ? 'Listo para recibir clientes.' : 'Completa lo que falta.'}</h3>
-            <p>El progreso se calcula con tus datos reales, servicios, agenda, validación y pagos.</p>
-          </div>
-        </div>
-      </div>
-    </>
+      </section>
+    </div>
   )
 }
 
-function BookingRequestsPanel() {
-  const [items, setItems] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+function BookingRequestsPanel({
+  store,
+  onDecisionSaved,
+}: {
+  store: ProTabsStore
+  onDecisionSaved?: () => void
+}) {
+  const [filter, setFilter] = useState<'pending' | 'history' | 'all'>('all')
+  const [searchQuery, setSearchQuery] = useState('')
   const [pendingDecision, setPendingDecision] = useState<{ item: any; decision: 'accept' | 'reject' } | null>(null)
   const [decisionBusy, setDecisionBusy] = useState(false)
-  const load = () =>
-    api<any[]>('/api/v1/coach/booking-requests')
-      .then(setItems)
-      .catch((error) => toast.error(error instanceof Error ? error.message : 'No se pudieron cargar las solicitudes'))
-      .finally(() => setLoading(false))
+
   useEffect(() => {
-    load()
-  }, [])
+    void store.loadRequests()
+  }, [store])
+
   const decide = async (id: string, decision: 'accept' | 'reject') => {
     setDecisionBusy(true)
     try {
@@ -3838,50 +4075,126 @@ function BookingRequestsPanel() {
       })
       toast.success(decision === 'accept' ? 'Solicitud aceptada y pago capturado' : 'Solicitud rechazada y autorización liberada')
       setPendingDecision(null)
-      load()
+      await store.loadRequests({ force: true })
+      onDecisionSaved?.()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo responder')
-    } finally { setDecisionBusy(false) }
+    } finally {
+      setDecisionBusy(false)
+    }
   }
-  if (loading) return <LoadingBlock label="Cargando solicitudes" />
+
+  if (!store.requestsReady && !store.requests.length) {
+    return <LoadingBlock label="Cargando solicitudes" />
+  }
+
+  const items = store.requests
+  const pendingItems = items.filter((item) => item.status === 'awaiting_coach')
+  const historyItems = items.filter((item) => item.status !== 'awaiting_coach')
+  const normalizedQuery = normalizeSearchText(searchQuery)
+
+  const visibleItems = items.filter((item) => {
+    if (filter === 'pending' && item.status !== 'awaiting_coach') return false
+    if (filter === 'history' && item.status === 'awaiting_coach') return false
+    if (!normalizedQuery) return true
+    const service = item.bookings?.coach_services || item.booking_packages?.coach_services
+    const haystack = normalizeSearchText(
+      `${item.client?.display_name || ''} ${service?.name || ''} ${REQUEST_STATUS_LABELS[item.status] || item.status}`,
+    )
+    return haystack.includes(normalizedQuery)
+  })
+
   return (
     <section className="request-panel">
       <p className="eyebrow">Reservas que requieren aprobación</p>
       <h2 className="form-title">Tú decides con quién comprometes tu agenda.</h2>
-      <p className="form-intro">Solo se muestran datos de conducta dentro de CoachConnect. La autorización se libera automáticamente si no respondes en 12 horas.</p>
+      <p className="form-intro">
+        Solo se muestran datos de conducta dentro de CoachConnect. La autorización se libera automáticamente si no respondes en 12 horas.
+      </p>
+
+      {store.requestsError && (
+        <p className="form-error" role="alert">
+          {store.requestsError}
+        </p>
+      )}
+
+      {items.length > 0 && (
+        <div className="pro-toolbar">
+          <div className="pro-filter-pills" role="group" aria-label="Filtrar solicitudes por estado">
+            <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+              Todas <span>{items.length}</span>
+            </button>
+            <button type="button" className={filter === 'pending' ? 'active' : ''} onClick={() => setFilter('pending')}>
+              Pendientes <span>{pendingItems.length}</span>
+            </button>
+            <button type="button" className={filter === 'history' ? 'active' : ''} onClick={() => setFilter('history')}>
+              Historial <span>{historyItems.length}</span>
+            </button>
+          </div>
+          <div className="pro-search-input">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Buscar solicitudes por cliente o servicio"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Buscar cliente o servicio…"
+            />
+            {searchQuery && (
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+                <X aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="request-list">
-        {items.map((item) => {
+        {visibleItems.map((item) => {
           const service = item.bookings?.coach_services || item.booking_packages?.coach_services
           const summary = item.client_reputation
+          const statusText = REQUEST_STATUS_LABELS[item.status] || item.status.replaceAll('_', ' ')
           return (
-            <article key={item.id}>
+            <article key={item.id} className={item.status === 'awaiting_coach' ? 'is-pending' : ''}>
               <header>
                 <div>
-                  <p className="eyebrow">{item.status.replaceAll('_', ' ')}</p>
+                  <span className={`request-status-pill status-${item.status}`}>{statusText}</span>
                   <h3>{item.client?.display_name || 'Cliente CoachConnect'}</h3>
                 </div>
-                <time>{item.status === 'awaiting_coach' ? `Hasta ${new Date(item.expires_at).toLocaleString('es-ES')}` : new Date(item.created_at).toLocaleDateString('es-ES')}</time>
+                <time>
+                  {item.status === 'awaiting_coach'
+                    ? `Plazo hasta ${new Date(item.expires_at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}`
+                    : new Date(item.created_at).toLocaleDateString('es-ES')}
+                </time>
               </header>
               <div className="reputation-strip">
                 <span>
-                  <Star fill="currentColor" /> {summary?.unique_reviewers >= 3 ? `${summary.star_rating}/5` : 'Nuevo'}
+                  <Star fill="currentColor" aria-hidden="true" /> {summary?.unique_reviewers >= 3 ? `${summary.star_rating}/5` : 'Cliente nuevo'}
                 </span>
                 <span>
-                  <ShieldCheck /> {summary?.reliability_percent != null ? `${summary.reliability_percent}% asistencia` : 'Sin historial suficiente'}
+                  <ShieldCheck aria-hidden="true" /> {summary?.reliability_percent != null ? `${summary.reliability_percent}% asistencia` : 'Sin historial suficiente'}
                 </span>
                 <span>{summary?.completed_sessions || 0} sesiones completadas</span>
-                {item.client_reward && item.client_reward.tier !== 'standard' && <span className={`client-tier tier-${item.client_reward.tier}`}><BadgeCheck /> Cliente {rewardLabels[item.client_reward.tier as ClientReward['tier']]}</span>}
+                {item.client_reward && item.client_reward.tier !== 'standard' && (
+                  <span className={`client-tier tier-${item.client_reward.tier}`}>
+                    <BadgeCheck aria-hidden="true" /> Cliente {rewardLabels[item.client_reward.tier as ClientReward['tier']]}
+                  </span>
+                )}
               </div>
               <p>
-                {service?.name || 'Oferta de entrenamiento'}
+                <strong>{service?.name || 'Oferta de entrenamiento'}</strong>
                 {item.booking_packages?.total_sessions ? ` · ${item.booking_packages.total_sessions} sesiones` : ''}
-                {item.bookings?.starts_at ? ` · ${new Date(item.bookings.starts_at).toLocaleString('es-ES')}` : ''}
+                {item.bookings?.starts_at ? ` · ${new Date(item.bookings.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
               </p>
-              {item.payment_terms && <small className="request-fee-note">Comisión fijada para esta compra: {Number(item.payment_terms.platform_fee_rate_bps) / 100}%.</small>}
+              {item.payment_terms && (
+                <small className="request-fee-note">
+                  Comisión fijada para esta compra: {Number(item.payment_terms.platform_fee_rate_bps) / 100}%.
+                </small>
+              )}
               {item.status === 'awaiting_coach' && (
                 <div className="request-actions">
                   <Button onClick={() => setPendingDecision({ item, decision: 'accept' })}>Aceptar y capturar</Button>
-                  <button className="danger-action" onClick={() => setPendingDecision({ item, decision: 'reject' })}>
+                  <button type="button" className="danger-action" onClick={() => setPendingDecision({ item, decision: 'reject' })}>
                     Rechazar
                   </button>
                 </div>
@@ -3889,91 +4202,151 @@ function BookingRequestsPanel() {
             </article>
           )
         })}
-        {!items.length && <Empty title="Sin solicitudes pendientes." copy="Cuando una oferta requiera aprobación, aparecerá aquí con su plazo y la reputación conductual del cliente." />}
+        {!items.length && (
+          <Empty
+            title="Sin solicitudes pendientes."
+            copy="Cuando una oferta requiera aprobación, aparecerá aquí con su plazo y la reputación conductual del cliente."
+          />
+        )}
+        {items.length > 0 && !visibleItems.length && (
+          <Empty
+            title="Ninguna solicitud coincide con ese filtro."
+            copy="Prueba a cambiar de estado o limpiar el buscador."
+            action={
+              <Button variant="outline" onClick={() => { setFilter('all'); setSearchQuery('') }}>
+                Ver todas
+              </Button>
+            }
+          />
+        )}
       </div>
-      {pendingDecision && <ConfirmDialog
-        kind="decision"
-        title={pendingDecision.decision === 'accept' ? '¿Aceptar esta solicitud?' : '¿Rechazar esta solicitud?'}
-        copy={pendingDecision.decision === 'accept'
-          ? `Confirmarás la sesión con ${pendingDecision.item.client?.display_name || 'este cliente'} y capturarás el pago autorizado. La fecha quedará comprometida en tu agenda.`
-          : `Liberarás la autorización de pago de ${pendingDecision.item.client?.display_name || 'este cliente'} y los horarios volverán a estar disponibles.`}
-        confirmLabel={pendingDecision.decision === 'accept' ? 'Sí, aceptar y capturar' : 'Sí, rechazar y liberar'}
-        busy={decisionBusy}
-        onCancel={() => setPendingDecision(null)}
-        onConfirm={() => void decide(pendingDecision.item.id, pendingDecision.decision)}
-      />}
+
+      {pendingDecision && (
+        <ConfirmDialog
+          kind="decision"
+          title={pendingDecision.decision === 'accept' ? '¿Aceptar esta solicitud?' : '¿Rechazar esta solicitud?'}
+          copy={
+            pendingDecision.decision === 'accept'
+              ? `Confirmarás la sesión con ${pendingDecision.item.client?.display_name || 'este cliente'} y capturarás el pago autorizado. La fecha quedará comprometida en tu agenda.`
+              : `Liberarás la autorización de pago de ${pendingDecision.item.client?.display_name || 'este cliente'} y los horarios volverán a estar disponibles.`
+          }
+          confirmLabel={pendingDecision.decision === 'accept' ? 'Sí, aceptar y capturar' : 'Sí, rechazar y liberar'}
+          busy={decisionBusy}
+          onCancel={() => setPendingDecision(null)}
+          onConfirm={() => void decide(pendingDecision.item.id, pendingDecision.decision)}
+        />
+      )}
     </section>
   )
 }
 
-function CoachReviewsPanel() {
+function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
   const { user } = useAuth()
   const [portalSearch] = useSearchParams()
-  const [data, setData] = useState<{ summary: any; items: any[] }>({
-    summary: null,
-    items: [],
-  })
-  const [pending, setPending] = useState<PendingFeedbackItem[]>([])
   const [activeDetails, setActiveDetails] = useState<BookingRecord | null>(null)
   const [activeOutcome, setActiveOutcome] = useState<BookingRecord | null>(null)
   const [activeReview, setActiveReview] = useState<BookingRecord | null>(null)
-  const [loading, setLoading] = useState(true)
-  const load = () =>
-    Promise.all([
-      api<{ summary: any; items: any[] }>('/api/v1/coach/reviews').catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'No se pudieron cargar las valoraciones')
-        return { summary: null, items: [] }
-      }),
-      api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=coach').catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'No se pudieron cargar las sesiones pendientes')
-        return { items: [], reward: { qualifying_review_count: 0, tier: 'standard' as const, commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 } }
-      }),
-    ])
-      .then(([reviews, feedback]) => { setData(reviews); setPending(feedback.items) })
-      .finally(() => setLoading(false))
+  const [filter, setFilter] = useState<'all' | 'unanswered' | 'replied'>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [replyingId, setReplyingId] = useState<string | null>(null)
+  const [replyBody, setReplyBody] = useState('')
+  const [replyBusy, setReplyBusy] = useState(false)
+
   useEffect(() => {
-    load()
-  }, [])
+    void store.loadReviews()
+  }, [store])
+
+  const pending = store.pendingCoachFeedback as PendingFeedbackItem[]
+  const data = store.reviewsData
+
   useEffect(() => {
     const bookingId = portalSearch.get('booking')
     const target = pending.find((item) => item.booking.id === bookingId)
     if (target) setActiveDetails(target.booking)
   }, [pending, portalSearch])
-  const reply = async (review: any) => {
-    const body = window.prompt('Escribe una respuesta pública, respetuosa y definitiva')
-    if (!body) return
+
+  const submitReply = async (reviewId: string) => {
+    const body = replyBody.trim()
+    if (body.length < 3) {
+      toast.error('Escribe una respuesta un poco más completa antes de publicarla.')
+      return
+    }
+    setReplyBusy(true)
     try {
-      await api(`/api/v1/reviews/${review.id}/reply`, {
+      await api(`/api/v1/reviews/${reviewId}/reply`, {
         method: 'POST',
         body: JSON.stringify({ body }),
       })
       toast.success('Respuesta publicada')
-      load()
+      setReplyingId(null)
+      setReplyBody('')
+      await store.loadReviews({ force: true })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo responder')
+    } finally {
+      setReplyBusy(false)
     }
   }
-  if (loading) return <LoadingBlock label="Calculando tu reputación" />
+
+  if (!store.reviewsReady) return <LoadingBlock label="Calculando tu reputación" />
+
   const summary = data.summary
-  const dimensions = ['punctuality', 'communication', 'respect', 'quality', 'personalization', 'safety']
+  const dimensions = Object.keys(REVIEW_DIMENSION_LABELS)
+  const unansweredCount = data.items.filter((item) => !item.review_replies?.[0]).length
+  const repliedCount = data.items.length - unansweredCount
+  const normalizedQuery = normalizeSearchText(searchQuery)
+
+  const visibleReviews = data.items.filter((item) => {
+    const hasReply = Boolean(item.review_replies?.[0])
+    if (filter === 'unanswered' && hasReply) return false
+    if (filter === 'replied' && !hasReply) return false
+    if (!normalizedQuery) return true
+    const haystack = normalizeSearchText(
+      `${item.profiles?.display_name || ''} ${item.comment || ''} ${item.review_replies?.[0]?.body || ''}`,
+    )
+    return haystack.includes(normalizedQuery)
+  })
+
   return (
     <section className="coach-reviews-panel">
       <p className="eyebrow">Reputación verificada</p>
       <h2 className="form-title">Lo que dicen tus clientes.</h2>
-      {pending.length > 0 && <section className="pending-feedback-manager">
-        <div><p className="eyebrow">Sesiones pendientes de gestionar</p><h3>Confirma y valora desde aquí.</h3></div>
-        {pending.map((item) => <article key={item.booking.id}>
-          <button className="pending-feedback-main" onClick={() => setActiveDetails(item.booking)}>
-            <CalendarDays />
-            <span><strong>{item.booking.profiles?.display_name || 'Cliente CoachConnect'}</strong><small>{item.booking.coach_services?.name} · {new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</small></span>
-            <ArrowRight />
-          </button>
+      <p className="form-intro">
+        Las valoraciones se publican cuando ambas partes responden o pasan 14 días. Puedes contestar una vez de forma pública.
+      </p>
+
+      {pending.length > 0 && (
+        <section className="pending-feedback-manager">
           <div>
-            {item.needs_outcome && <Button onClick={() => setActiveOutcome(item.booking)}>Confirmar resultado</Button>}
-            {item.needs_review && <button className="text-button visible-text-button" onClick={() => setActiveReview(item.booking)}><Star /> Valorar cliente</button>}
+            <p className="eyebrow">Sesiones pendientes de gestionar</p>
+            <h3>Confirma y valora desde aquí.</h3>
           </div>
-        </article>)}
-      </section>}
+          {pending.map((item) => (
+            <article key={item.booking.id}>
+              <button type="button" className="pending-feedback-main" onClick={() => setActiveDetails(item.booking)}>
+                <CalendarDays aria-hidden="true" />
+                <span>
+                  <strong>{item.booking.profiles?.display_name || 'Cliente CoachConnect'}</strong>
+                  <small>
+                    {item.booking.coach_services?.name} ·{' '}
+                    {new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}
+                  </small>
+                </span>
+                <ArrowRight aria-hidden="true" />
+              </button>
+              <div>
+                {item.needs_outcome && <Button onClick={() => setActiveOutcome(item.booking)}>Confirmar resultado</Button>}
+                {item.needs_review && (
+                  <button type="button" className="text-button visible-text-button" onClick={() => setActiveReview(item.booking)}>
+                    <Star aria-hidden="true" /> Valorar cliente
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
       <div className="reputation-dashboard">
         <div>
           <span>Estrellas</span>
@@ -3991,140 +4364,443 @@ function CoachReviewsPanel() {
           <small>Últimos 90 días</small>
         </div>
       </div>
-      <div className="review-manager">
-        {data.items.map((item) => (
-          <article key={item.id}>
-            <header>
-              <div>
-                <strong>{item.profiles?.display_name || 'Cliente verificado'}</strong>
-                <span>
-                  <Star fill="currentColor" /> {item.rating}/5 · {new Date(item.revealed_at).toLocaleDateString('es-ES')}
-                </span>
-              </div>
-              <small>Doble ciego completado</small>
-            </header>
-            <div className="dimension-pills">
-              {dimensions
-                .filter((key) => item[key])
-                .map((key) => (
-                  <span key={key}>
-                    {key}: {item[key]}
-                  </span>
-                ))}
-            </div>
-            <p>{item.comment || 'Sin comentario.'}</p>
-            {item.review_replies?.[0] ? (
-              <blockquote>
-                <b>Tu respuesta</b>
-                {item.review_replies[0].body}
-              </blockquote>
-            ) : (
-              <button className="text-button visible-text-button" onClick={() => reply(item)}>
-                Responder públicamente
+
+      {data.items.length > 0 && (
+        <div className="pro-toolbar">
+          <div className="pro-filter-pills" role="group" aria-label="Filtrar valoraciones">
+            <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+              Todas <span>{data.items.length}</span>
+            </button>
+            <button type="button" className={filter === 'unanswered' ? 'active' : ''} onClick={() => setFilter('unanswered')}>
+              Sin responder <span>{unansweredCount}</span>
+            </button>
+            <button type="button" className={filter === 'replied' ? 'active' : ''} onClick={() => setFilter('replied')}>
+              Respondidas <span>{repliedCount}</span>
+            </button>
+          </div>
+          <div className="pro-search-input">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Buscar en valoraciones"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Buscar cliente o comentario…"
+            />
+            {searchQuery && (
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+                <X aria-hidden="true" />
               </button>
             )}
-          </article>
-        ))}
-        {!data.items.length && <Empty title="Todavía no hay valoraciones reveladas." copy="Las nuevas valoraciones permanecen ocultas hasta que ambas partes respondan o se cumplan 14 días." />}
+          </div>
+        </div>
+      )}
+
+      <div className="review-manager">
+        {visibleReviews.map((item) => {
+          const isReplying = replyingId === item.id
+          return (
+            <article key={item.id}>
+              <header>
+                <div>
+                  <strong>{item.profiles?.display_name || 'Cliente verificado'}</strong>
+                  <span>
+                    <Star fill="currentColor" aria-hidden="true" /> {item.rating}/5 ·{' '}
+                    {new Date(item.revealed_at).toLocaleDateString('es-ES')}
+                  </span>
+                </div>
+                <small>Doble ciego completado</small>
+              </header>
+              <div className="dimension-pills">
+                {dimensions
+                  .filter((key) => item[key])
+                  .map((key) => (
+                    <span key={key}>
+                      {REVIEW_DIMENSION_LABELS[key] || key}: <strong>{item[key]}/5</strong>
+                    </span>
+                  ))}
+              </div>
+              <p>{item.comment || 'Sin comentario.'}</p>
+              {item.review_replies?.[0] ? (
+                <blockquote>
+                  <b>Tu respuesta</b>
+                  {item.review_replies[0].body}
+                </blockquote>
+              ) : isReplying ? (
+                <form
+                  className="review-reply-composer"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void submitReply(item.id)
+                  }}
+                >
+                  <label>
+                    Tu respuesta pública
+                    <textarea
+                      rows={3}
+                      maxLength={600}
+                      value={replyBody}
+                      onChange={(event) => setReplyBody(event.target.value)}
+                      placeholder="Agradece el comentario o aporta contexto de forma respetuosa…"
+                      autoFocus
+                    />
+                    <small>La respuesta se mostrará públicamente debajo de esta valoración y es definitiva.</small>
+                  </label>
+                  <div className="review-reply-actions">
+                    <Button type="submit" size="sm" disabled={replyBusy}>
+                      {replyBusy && <LoaderCircle className="spin" aria-hidden="true" />} Publicar respuesta
+                    </Button>
+                    <button
+                      type="button"
+                      className="text-button visible-text-button"
+                      onClick={() => {
+                        setReplyingId(null)
+                        setReplyBody('')
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="pro-reply-trigger"
+                  onClick={() => {
+                    setReplyingId(item.id)
+                    setReplyBody('')
+                  }}
+                >
+                  Responder públicamente
+                </button>
+              )}
+            </article>
+          )
+        })}
+        {!data.items.length && (
+          <Empty
+            title="Todavía no hay valoraciones reveladas."
+            copy="Las nuevas valoraciones permanecen ocultas hasta que ambas partes respondan o se cumplan 14 días."
+          />
+        )}
+        {data.items.length > 0 && !visibleReviews.length && (
+          <Empty
+            title="No hay valoraciones con ese filtro."
+            copy="Limpia el buscador o cambia de pestaña para ver el resto."
+            action={
+              <Button variant="outline" onClick={() => { setFilter('all'); setSearchQuery('') }}>
+                Ver todas
+              </Button>
+            }
+          />
+        )}
       </div>
-      {activeDetails && <BookingDetailsDialog booking={activeDetails} perspective="coach" currentUserId={user?.id} onClose={() => setActiveDetails(null)} onSaved={() => { setActiveDetails(null); void load() }} />}
-      {activeOutcome && <OutcomeDialog booking={activeOutcome} onClose={() => setActiveOutcome(null)} onSaved={() => { setActiveOutcome(null); void load() }} />}
-      {activeReview && <ReviewDialog booking={activeReview} isCoach onClose={() => setActiveReview(null)} onSaved={() => { setActiveReview(null); void load() }} />}
+
+      {activeDetails && (
+        <BookingDetailsDialog
+          booking={activeDetails}
+          perspective="coach"
+          currentUserId={user?.id}
+          onClose={() => setActiveDetails(null)}
+          onSaved={() => {
+            setActiveDetails(null)
+            void store.loadReviews({ force: true })
+          }}
+        />
+      )}
+      {activeOutcome && (
+        <OutcomeDialog
+          booking={activeOutcome}
+          onClose={() => setActiveOutcome(null)}
+          onSaved={() => {
+            setActiveOutcome(null)
+            void store.loadReviews({ force: true })
+          }}
+        />
+      )}
+      {activeReview && (
+        <ReviewDialog
+          booking={activeReview}
+          isCoach
+          onClose={() => setActiveReview(null)}
+          onSaved={() => {
+            setActiveReview(null)
+            void store.loadReviews({ force: true })
+          }}
+        />
+      )}
     </section>
   )
 }
 
-function CoachOnboarding({ accountProfile, current, onSaved }: { accountProfile: Profile | null; current: ProfessionalOverviewData['coachProfile']; onSaved: (profile: CoachProfileRecord) => void }) {
+function CoachOnboarding({
+  accountProfile,
+  current,
+  onSaved,
+}: {
+  accountProfile: Profile | null
+  current: ProfessionalOverviewData['coachProfile']
+  onSaved: (profile: CoachProfileRecord) => void
+}) {
   const [busy, setBusy] = useState(false)
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = new FormData(event.currentTarget); const values = Object.fromEntries(form); if (!String(values.city || '').trim()) return toast.error('Selecciona una ciudad de la lista de coincidencias.'); setBusy(true); const payload = { ...values, years_experience: Number(values.years_experience), languages: String(values.languages_text || 'es').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean) }; delete (payload as Record<string, unknown>).languages_text; try { const saved = await api<CoachProfileRecord>('/api/v1/coach/onboarding', { method: 'POST', body: JSON.stringify(payload) }); toast.success('Perfil profesional guardado'); onSaved(saved) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo guardar') } finally { setBusy(false) } }
-  return <ProForm title="Perfil profesional" intro="Lo esencial para que un consumidor entienda en segundos si encajas." onSubmit={submit}><div className="profile-form-identity wide">{accountProfile && <ProfileAvatar profile={accountProfile} />}<div><strong>{accountProfile?.display_name || 'Tu identidad'}</strong><span>{accountProfile?.email || 'Correo no disponible'}</span></div><Link className="login-button" to="/cuenta"><Camera /> Cambiar foto</Link></div><label>Nombre visible<input name="display_name" required minLength={2} defaultValue={current?.profiles?.display_name || accountProfile?.display_name || ''} /></label><ReadonlyAccountEmail email={accountProfile?.email} /><label>Titular profesional<input name="headline" required minLength={5} placeholder="Fuerza y movilidad sin complicaciones" defaultValue={current?.headline || ''} /></label><label>Modalidad<select name="mode" defaultValue={current?.mode || 'hibrido'}><option value="hibrido">Online y presencial</option><option value="online">Online</option><option value="presencial">Presencial</option></select></label><label className="wide">Sobre tu método<textarea name="bio" required minLength={20} rows={5} defaultValue={current?.bio || ''} /></label><CityAutocompleteField initialValue={current?.city || accountProfile?.city || ''} /><label>Años de experiencia<input name="years_experience" type="number" min="0" defaultValue={current?.years_experience || 0} /></label><label>Idiomas<input name="languages_text" defaultValue={(current?.languages || ['es']).join(', ')} placeholder="es, en" /></label><Button type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" />} Guardar perfil</Button></ProForm>
+  const [mode, setMode] = useState<Mode>(current?.mode || 'hibrido')
+  const [bioLength, setBioLength] = useState((current?.bio || '').length)
+  const knownCodes = new Set<string>(COACH_LANGUAGE_OPTIONS.map((item) => item.code))
+  const initialLangs = current?.languages?.length ? current.languages.map((code) => code.toLowerCase()) : ['es']
+  const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
+    initialLangs.filter((code) => knownCodes.has(code)),
+  )
+  const [extraLanguages, setExtraLanguages] = useState(
+    initialLangs.filter((code) => !knownCodes.has(code)).join(', '),
+  )
+
+  const toggleLanguage = (code: string) => {
+    setSelectedLanguages((prev) =>
+      prev.includes(code) ? (prev.length > 1 || extraLanguages.trim() ? prev.filter((item) => item !== code) : prev) : [...prev, code],
+    )
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const values = Object.fromEntries(form)
+    if (!String(values.city || '').trim()) {
+      return toast.error('Selecciona una ciudad de la lista de coincidencias.')
+    }
+    const extraList = extraLanguages
+      .split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean)
+    const languages = Array.from(new Set([...selectedLanguages, ...extraList]))
+    if (!languages.length) {
+      return toast.error('Selecciona al menos un idioma.')
+    }
+    setBusy(true)
+    const payload = {
+      ...values,
+      mode,
+      years_experience: Number(values.years_experience),
+      languages,
+    }
+    delete (payload as Record<string, unknown>).extra_languages
+    try {
+      const saved = await api<CoachProfileRecord>('/api/v1/coach/onboarding', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      toast.success('Perfil profesional guardado')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo guardar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="coach-profile-form" onSubmit={submit}>
+      <header>
+        <p className="eyebrow">Escaparate profesional</p>
+        <h2 className="form-title">Perfil profesional</h2>
+        <p className="form-intro">
+          Organiza tu presentación para que un cliente entienda en segundos cómo trabajas y si encajáis.
+        </p>
+      </header>
+
+      <section className="coach-profile-section">
+        <div className="coach-profile-section-head">
+          <h3>Identidad visible</h3>
+          <p>Tu foto y nombre son lo primero que aparece en los resultados y en tu ficha.</p>
+        </div>
+        <div className="profile-form-identity">
+          {accountProfile && <ProfileAvatar profile={accountProfile} />}
+          <div>
+            <strong>{accountProfile?.display_name || 'Tu identidad'}</strong>
+            <span>{accountProfile?.email || 'Correo no disponible'}</span>
+          </div>
+          <Link className="login-button" to="/cuenta">
+            <Camera aria-hidden="true" /> Cambiar foto
+          </Link>
+        </div>
+        <div className="coach-profile-grid">
+          <label>
+            Nombre visible
+            <input
+              name="display_name"
+              required
+              minLength={2}
+              defaultValue={current?.profiles?.display_name || accountProfile?.display_name || ''}
+            />
+          </label>
+          <ReadonlyAccountEmail email={accountProfile?.email} />
+        </div>
+      </section>
+
+      <section className="coach-profile-section">
+        <div className="coach-profile-section-head">
+          <h3>Cómo te presentas</h3>
+          <p>Resume tu enfoque con claridad, sin rodeos ni promesas vacías.</p>
+        </div>
+        <div className="coach-profile-grid">
+          <label className="wide">
+            Titular profesional
+            <input
+              name="headline"
+              required
+              minLength={5}
+              placeholder="Ej. Fuerza y movilidad para entrenar sin dolor"
+              defaultValue={current?.headline || ''}
+            />
+          </label>
+          <label className="wide">
+            <span className="wizard-label-row">
+              <span>Sobre tu método</span>
+              <small>{bioLength} caracteres</small>
+            </span>
+            <textarea
+              name="bio"
+              required
+              minLength={20}
+              rows={5}
+              defaultValue={current?.bio || ''}
+              onChange={(event) => setBioLength(event.target.value.length)}
+              placeholder="Explica cómo planteas la primera sesión, a quién ayudas mejor y qué puede esperar el cliente."
+            />
+          </label>
+          <label>
+            Años de experiencia
+            <input name="years_experience" type="number" min="0" defaultValue={current?.years_experience || 0} />
+          </label>
+        </div>
+      </section>
+
+      <section className="coach-profile-section">
+        <div className="coach-profile-section-head">
+          <h3>Modalidad, ciudad e idiomas</h3>
+          <p>Estos datos ayudan al buscador a conectarte con clientes compatibles.</p>
+        </div>
+        <input type="hidden" name="mode" value={mode} />
+        <fieldset className="wizard-card-fieldset">
+          <legend>Modalidad principal</legend>
+          <div className="wizard-choice-grid three-cols">
+            {([
+              { id: 'hibrido', label: 'Online y presencial', hint: 'Atiendes en ambos formatos', icon: Sparkles },
+              { id: 'online', label: 'Solo online', hint: 'Sesiones por videollamada', icon: Globe2 },
+              { id: 'presencial', label: 'Solo presencial', hint: 'En persona en tu ciudad', icon: MapPin },
+            ] as const).map((option) => {
+              const Icon = option.icon
+              const active = mode === option.id
+              return (
+                <button
+                  type="button"
+                  key={option.id}
+                  className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => setMode(option.id)}
+                >
+                  <Icon aria-hidden="true" />
+                  <strong>{option.label}</strong>
+                  <small>{option.hint}</small>
+                  {active && <Check className="choice-check" aria-hidden="true" />}
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
+
+        <div className="coach-profile-grid">
+          <CityAutocompleteField initialValue={current?.city || accountProfile?.city || ''} />
+          <label>
+            Otros idiomas (opcional)
+            <input
+              name="extra_languages"
+              value={extraLanguages}
+              onChange={(event) => setExtraLanguages(event.target.value)}
+              placeholder="Ej. eu, gl"
+            />
+            <small>Códigos separados por comas si entrenas en otro idioma.</small>
+          </label>
+        </div>
+
+        <fieldset className="wizard-card-fieldset">
+          <legend>Idiomas en los que entrenas</legend>
+          <div className="language-chip-group">
+            {COACH_LANGUAGE_OPTIONS.map((option) => {
+              const active = selectedLanguages.includes(option.code)
+              return (
+                <button
+                  type="button"
+                  key={option.code}
+                  className={`language-chip ${active ? 'is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => toggleLanguage(option.code)}
+                >
+                  {active && <Check aria-hidden="true" />}
+                  {option.label}
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
+      </section>
+
+      <div className="coach-profile-footer">
+        <span>Los cambios se guardan al instante en tu ficha.</span>
+        <Button type="submit" disabled={busy}>
+          {busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar perfil
+        </Button>
+      </div>
+    </form>
+  )
 }
 
-function ServicesForm() {
-  const [services, setServices] = useState<CoachServiceRecord[]>([])
-  const [catalog, setCatalog] = useState<Array<{ id: string; name_es: string }>>([])
+function ServicesForm({
+  services,
+  setServices,
+  store,
+}: {
+  services: CoachServiceRecord[]
+  setServices: (updater: (current: CoachServiceRecord[]) => CoachServiceRecord[]) => void
+  store: ProTabsStore
+}) {
   const [editing, setEditing] = useState<CoachServiceRecord | null>(null)
-  const [formOpen, setFormOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(() => services.length === 0)
   const [busy, setBusy] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const [loadError, setLoadError] = useState('')
-  const [offerType, setOfferType] = useState<'single' | 'flex_pack' | 'recurring_plan'>('single')
-  const [recurringScheduleMode, setRecurringScheduleMode] = useState<'fixed' | 'flexible'>('fixed')
-  const [availableWeekdays, setAvailableWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6])
-  const [availableStartTime, setAvailableStartTime] = useState('09:00')
-  const [availableEndTime, setAvailableEndTime] = useState('19:00')
-  const [bookingWindowDays, setBookingWindowDays] = useState(60)
-  const [bookingMode, setBookingMode] = useState<'instant' | 'request'>('instant')
-  const [requestNoticeHours, setRequestNoticeHours] = useState(36)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [modeFilter, setModeFilter] = useState<'all' | Mode>('all')
+  const [offerFilter, setOfferFilter] = useState<'all' | 'single' | 'flex_pack' | 'recurring_plan'>('all')
   const [editorTarget, setEditorTarget] = useState<HTMLElement | null>(null)
-  const [serviceMode, setServiceMode] = useState<Mode>('online')
-  const [locationPolicy, setLocationPolicy] = useState<'fixed_private' | 'travel' | 'agreed'>('agreed')
+  const [pendingDelete, setPendingDelete] = useState<CoachServiceRecord | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+
+  useEffect(() => {
+    void store.loadCatalog()
+  }, [store])
+
   useEffect(() => {
     setEditorTarget(editing && formOpen ? document.getElementById(`service-editor-${editing.id}`) : null)
   }, [editing, formOpen])
-  useEffect(() => {
-    api<CoachServiceRecord[]>('/api/v1/coach/services')
-      .then((items) => {
-        setServices(items)
-        setFormOpen(items.length === 0)
-        setLoadError('')
-      })
-      .catch((error) => setLoadError(error instanceof Error ? error.message : 'No pudimos cargar tus servicios'))
-      .finally(() => setLoaded(true))
-    if (hasSupabase)
-      supabase
-        .from('categories')
-        .select('id,name_es')
-        .not('parent_id', 'is', null)
-        .then(({ data, error }) => {
-          if (error) setLoadError(error.message)
-          else setCatalog(data || [])
-        })
-  }, [])
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const formElement = event.currentTarget
-    const form = new FormData(formElement)
-    if (!availableWeekdays.length) return toast.error('Elige al menos un día para ofrecer este servicio.')
-    if (availableEndTime <= availableStartTime) return toast.error('La hora final del servicio debe ser posterior a la inicial.')
-    const packageSize = offerType === 'single' ? 1 : Number(form.get('package_size'))
-    const cadenceWeeks = offerType === 'recurring_plan' && recurringScheduleMode === 'fixed' ? Number(form.get('cadence_weeks')) : null
-    const expiryDays = offerType === 'single'
-      ? null
-      : offerType === 'recurring_plan'
-        ? Math.min(365, Math.max(30, (packageSize - 1) * (cadenceWeeks || 1) * 7 + 30))
-        : Number(form.get('expiry_days'))
-    const payload = {
-      category_id: form.get('category_id'),
-      name: form.get('name'),
-      description: form.get('description'),
-      mode: form.get('mode'),
-      duration_minutes: Number(form.get('duration_minutes')),
-      price_cents: Math.round(Number(form.get('price')) * 100),
-      offer_type: offerType,
-      booking_mode: bookingMode,
-      acceptance_window_hours: editing?.acceptance_window_hours || 12,
-      request_booking_notice_minutes: requestNoticeHours * 60,
-      package_size: packageSize,
-      expiry_days: expiryDays,
-      cadence_weeks: cadenceWeeks,
-      booking_window_days: Number(form.get('booking_window_days')),
-      available_weekdays: availableWeekdays,
-      available_start_time: availableStartTime,
-      available_end_time: availableEndTime,
-      location_policy: serviceMode === 'online' ? 'agreed' : locationPolicy,
-      public_area_label: serviceMode === 'online' ? null : String(form.get('public_area_label') || '').trim() || null,
-      private_address_line: locationPolicy === 'fixed_private' ? String(form.get('private_address_line') || '').trim() || null : null,
-      private_locality: locationPolicy === 'fixed_private' ? String(form.get('private_locality') || '').trim() || null : null,
-      private_postal_code: locationPolicy === 'fixed_private' ? String(form.get('private_postal_code') || '').trim() : '',
-      private_location_instructions: locationPolicy === 'fixed_private' ? String(form.get('private_location_instructions') || '').trim() : '',
-      ...(offerType === 'recurring_plan' ? { recurring_schedule_mode: recurringScheduleMode } : {}),
+
+  const specialtyById = useMemo(() => {
+    const map = new Map<string, { name: string; parentName: string }>()
+    for (const group of store.catalogGroups) {
+      for (const item of group.subcategories) {
+        map.set(item.id, { name: item.name, parentName: group.name })
+      }
     }
+    return map
+  }, [store.catalogGroups])
+
+  const submitService = async (payload: Record<string, unknown>) => {
     setBusy(true)
     try {
-      const item = await api<CoachServiceRecord>(editing ? `/api/v1/coach/services/${editing.id}` : '/api/v1/coach/services', { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) })
-      setServices((items) => (editing ? items.map((current) => (current.id === item.id ? item : current)) : [...items, item]))
-      formElement.reset()
+      const item = await api<CoachServiceRecord>(
+        editing ? `/api/v1/coach/services/${editing.id}` : '/api/v1/coach/services',
+        { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) },
+      )
+      setServices((items) =>
+        editing ? items.map((current) => (current.id === item.id ? item : current)) : [...items, item],
+      )
       setEditing(null)
       setFormOpen(false)
       toast.success(editing ? 'Servicio actualizado' : 'Servicio añadido')
@@ -4134,304 +4810,276 @@ function ServicesForm() {
       setBusy(false)
     }
   }
-  const remove = async (id: string) => {
+
+  const confirmRemove = async (service: CoachServiceRecord) => {
+    setDeleteBusy(true)
     try {
-      await api(`/api/v1/coach/services/${id}`, { method: 'DELETE' })
-      setServices((items) => items.filter((item) => item.id !== id))
-      if (editing?.id === id) {
+      await api(`/api/v1/coach/services/${service.id}`, { method: 'DELETE' })
+      setServices((items) => items.filter((item) => item.id !== service.id))
+      if (editing?.id === service.id) {
         setEditing(null)
         setFormOpen(false)
       }
+      setPendingDelete(null)
       toast.success('Servicio desactivado')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo desactivar')
+    } finally {
+      setDeleteBusy(false)
     }
   }
-  const edit = (item: CoachServiceRecord) => {
+
+  const openEdit = (item: CoachServiceRecord) => {
     setEditing(item)
-    setOfferType(item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single'))
-    setRecurringScheduleMode(item.recurring_schedule_mode || 'fixed')
-    setAvailableWeekdays(item.available_weekdays || [0, 1, 2, 3, 4, 5, 6])
-    setAvailableStartTime(item.available_start_time?.slice(0, 5) || '00:00')
-    setAvailableEndTime(item.available_end_time?.slice(0, 5) || '23:59')
-    setBookingWindowDays(item.booking_window_days || 31)
-    setBookingMode(item.booking_mode || 'instant')
-    setRequestNoticeHours(Math.round((item.request_booking_notice_minutes || 2160) / 60))
-    setServiceMode(item.mode)
-    setLocationPolicy(item.location_policy || 'agreed')
     setFormOpen(true)
   }
-  const create = () => {
+
+  const openCreate = () => {
     setEditing(null)
-    setOfferType('single')
-    setRecurringScheduleMode('fixed')
-    setAvailableWeekdays([0, 1, 2, 3, 4, 5, 6])
-    setAvailableStartTime('09:00')
-    setAvailableEndTime('19:00')
-    setBookingWindowDays(60)
-    setBookingMode('instant')
-    setRequestNoticeHours(36)
-    setServiceMode('online')
-    setLocationPolicy('agreed')
     setFormOpen(true)
   }
-  if (!loaded) return <LoadingBlock label="Cargando tus servicios" />
+
+  const normalizedQuery = normalizeSearchText(searchQuery)
+  const visibleServices = services.filter((item) => {
+    if (modeFilter !== 'all' && item.mode !== modeFilter) return false
+    const effectiveOffer = item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single')
+    if (offerFilter !== 'all' && effectiveOffer !== offerFilter) return false
+    if (!normalizedQuery) return true
+    const spec = specialtyById.get(item.category_id)
+    const haystack = normalizeSearchText(
+      `${item.name} ${item.description || ''} ${spec?.name || ''} ${spec?.parentName || ''} ${item.categories?.name_es || ''} ${item.public_area_label || ''}`,
+    )
+    return haystack.includes(normalizedQuery)
+  })
+
   return (
     <section className="services-manager">
       <div className="section-title services-heading">
         <div>
           <p className="eyebrow">Oferta profesional</p>
           <h2 className="form-title">Servicios y precios.</h2>
-          <p className="form-intro">Crea sesiones sueltas, bonos cuyas fechas se eligen después o series con todas las fechas programadas desde la compra.</p>
+          <p className="form-intro">
+            Crea sesiones sueltas, bonos flexibles o planes de varias sesiones paso a paso.
+          </p>
         </div>
         {!formOpen && (
-          <Button onClick={create}>
-            <Plus /> Nueva oferta
+          <Button onClick={openCreate}>
+            <Plus aria-hidden="true" /> Nueva oferta
           </Button>
         )}
       </div>
-      {loadError && (
+
+      {store.catalogError && (
         <p className="form-error" role="alert">
-          {loadError}
+          {store.catalogError}
         </p>
       )}
+
       {formOpen && (
         <PortalTo target={editing ? editorTarget : null} waitForTarget={Boolean(editing)}>
-        <div className="service-editor">
-          <ProForm key={editing?.id || 'new-service'} title={editing ? 'Editar servicio' : 'Nuevo servicio'} intro="Define primero la experiencia y después sus reglas de reserva. Las compras existentes no cambiarán." onSubmit={submit}>
-            <div className="service-form-section wide"><span>01</span><div><strong>Modelo de venta</strong><small>Sesión suelta, bono o plan con varias fechas.</small></div></div>
-            <label>
-              Tipo de oferta
-              <select name="offer_type" value={offerType} onChange={(event) => setOfferType(event.target.value as typeof offerType)}>
-                <option value="single">Sesión individual</option>
-                <option value="flex_pack">Bono flexible · fechas después</option>
-                <option value="recurring_plan">Plan de varias sesiones · pago único</option>
-              </select>
-            </label>
-            <label>
-              Forma de reserva
-              <select name="booking_mode" value={bookingMode} onChange={(event) => setBookingMode(event.target.value as typeof bookingMode)}>
-                <option value="instant">Reserva inmediata</option>
-                <option value="request">Solicitud con aprobación</option>
-              </select>
-            </label>
-            {bookingMode === 'request' && (
-              <label>
-                Antelación mínima para solicitar (horas)
-                <input type="number" min={editing?.acceptance_window_hours || 12} max="168" step="1" value={requestNoticeHours} onChange={(event) => setRequestNoticeHours(Number(event.target.value))} required />
-                <small>El cliente solo podrá solicitar sesiones que empiecen después de este plazo. Antes era fijo en 36 horas.</small>
-              </label>
-            )}
-            <div className="service-form-section wide"><span>02</span><div><strong>Contenido y precio</strong><small>Lo que verá el cliente al comparar tus opciones.</small></div></div>
-            <label>
-              Especialidad
-              <select name="category_id" required defaultValue={editing?.category_id || ''}>
-                <option value="">Selecciona</option>
-                {catalog.map((item) => (
-                  <option value={item.id} key={item.id}>
-                    {item.name_es}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Nombre
-              <input name="name" required minLength={3} defaultValue={editing?.name || ''} placeholder="Plan semanal de fuerza" />
-            </label>
-            <label className="wide">
-              Descripción
-              <textarea name="description" rows={3} maxLength={500} defaultValue={editing?.description || ''} placeholder="Objetivo, nivel, lugar y qué debe preparar el cliente." />
-            </label>
-            <label>
-              Modalidad
-              <select name="mode" value={serviceMode} onChange={(event) => setServiceMode(event.target.value as Mode)}>
-                <option value="online">Online</option>
-                <option value="presencial">Presencial</option>
-                <option value="hibrido">Híbrido</option>
-              </select>
-            </label>
-            {serviceMode !== 'online' && <>
-              <label>
-                Cómo se decide el lugar
-                <select name="location_policy" value={locationPolicy} onChange={(event) => setLocationPolicy(event.target.value as typeof locationPolicy)}>
-                  <option value="agreed">Se acuerda después por el chat</option>
-                  <option value="travel">Me desplazo por una zona</option>
-                  <option value="fixed_private">Tengo una ubicación fija</option>
-                </select>
-              </label>
-              <label>
-                Zona pública aproximada
-                <input name="public_area_label" required={locationPolicy !== 'agreed'} maxLength={120} defaultValue={editing?.public_area_label || ''} placeholder="Ej. Chamberí, Madrid" />
-                <small>Esta zona sí se muestra antes de reservar. Nunca publiques aquí la dirección exacta.</small>
-              </label>
-              {locationPolicy === 'fixed_private' && <>
-                <label>
-                  Dirección exacta privada
-                  <input name="private_address_line" required maxLength={240} defaultValue={editing?.private_location?.address_line || ''} autoComplete="street-address" />
-                </label>
-                <label>
-                  Localidad
-                  <input name="private_locality" required maxLength={120} defaultValue={editing?.private_location?.locality || ''} autoComplete="address-level2" />
-                </label>
-                <label>
-                  Código postal
-                  <input name="private_postal_code" maxLength={20} defaultValue={editing?.private_location?.postal_code || ''} autoComplete="postal-code" />
-                </label>
-                <label className="wide">
-                  Indicaciones para llegar
-                  <textarea name="private_location_instructions" rows={2} maxLength={1000} defaultValue={editing?.private_location?.instructions || ''} placeholder="Portal, recepción o punto de encuentro." />
-                  <small>Solo se comparte con el cliente cuando la reserva está confirmada.</small>
-                </label>
-              </>}
-            </>}
-            <label>
-              Duración por sesión (min)
-              <input name="duration_minutes" type="number" min="20" max="240" defaultValue={editing?.duration_minutes || 60} />
-            </label>
-            <label>
-              {offerType === 'single' ? 'Precio por sesión (€)' : 'Precio total del paquete (€)'}
-              <input name="price" type="number" min="5" max="1000" step="0.01" required defaultValue={editing ? editing.price_cents / 100 : ''} />
-              {offerType !== 'single' && <small>Es un único cobro por todas las sesiones, no un precio semanal ni mensual.</small>}
-            </label>
-            {offerType !== 'single' && (
-              <label>
-                Sesiones incluidas
-                <input name="package_size" type="number" min="2" max="24" required defaultValue={editing?.package_size || 4} />
-              </label>
-            )}
-            {offerType === 'flex_pack' && (
-              <label>
-                Caducidad (días)
-                <input name="expiry_days" type="number" min="30" max="365" required defaultValue={editing?.expiry_days || 90} />
-                <small>El cliente comprará ahora y elegirá cada fecha desde “Mis reservas”.</small>
-              </label>
-            )}
-            {offerType === 'recurring_plan' && (
-              <>
-                <label>
-                  Elección de fechas
-                  <select name="recurring_schedule_mode" value={recurringScheduleMode} onChange={(event) => setRecurringScheduleMode(event.target.value as typeof recurringScheduleMode)}>
-                    <option value="flexible">Flexibles · el cliente elige cada fecha</option>
-                    <option value="fixed">Patrón fijo · mismo día y hora</option>
-                  </select>
-                  <small>{recurringScheduleMode === 'flexible' ? 'El cliente combinará días y horas disponibles antes de pagar.' : 'El cliente elegirá el primer horario y verá la serie completa antes de pagar.'}</small>
-                </label>
-                {recurringScheduleMode === 'fixed' && <label>
-                  Frecuencia
-                  <select name="cadence_weeks" defaultValue={editing?.cadence_weeks || 1}>
-                    <option value="1">Cada semana</option>
-                    <option value="2">Cada dos semanas</option>
-                  </select>
-                </label>}
-              </>
-            )}
-            <div className="service-form-section wide"><span>03</span><div><strong>Reglas de agenda</strong><small>Limita los días y hasta qué fecha pueden elegir los clientes.</small></div></div>
-            <fieldset className="service-weekdays wide">
-              <legend>Días en que ofreces este servicio</legend>
-              <div>{weekdayLabels.map((label, index) => <button type="button" key={label} className={availableWeekdays.includes(index) ? 'active' : ''} aria-pressed={availableWeekdays.includes(index)} onClick={() => setAvailableWeekdays((current) => current.includes(index) ? current.filter((day) => day !== index) : [...current, index].sort())}><span>{label}</span><small>{weekdayNames[index]}</small><Check /></button>)}</div>
-              <small>Estos días deben estar también activos en tu Agenda general.</small>
-            </fieldset>
-            <div className="time-range service-time-range wide">
-              <label>Disponible desde<Time24Field label="Hora inicial del servicio" value={availableStartTime} onChange={setAvailableStartTime} /></label>
-              <label>Disponible hasta<Time24Field label="Hora final del servicio" value={availableEndTime} onChange={setAvailableEndTime} /></label>
-              <small>Esta franja se cruza con tu horario general; el cliente solo verá las horas que cumplan ambos.</small>
-            </div>
-            <label>
-              Hasta cuándo se puede reservar
-              <select name="booking_window_days" value={bookingWindowDays} onChange={(event) => setBookingWindowDays(Number(event.target.value))}>
-                <option value="14">2 semanas</option><option value="31">1 mes</option><option value="60">2 meses</option><option value="90">3 meses</option><option value="180">6 meses</option><option value="365">1 año</option>
-              </select>
-              <small>El calendario del cliente mostrará huecos hasta este límite.</small>
-            </label>
-            <div className="service-policy-preview"><Clock3 /><span><strong>{formatServiceWeekdays(availableWeekdays) || 'Elige los días'} · {availableStartTime}—{availableEndTime}</strong><small>Reserva disponible durante los próximos {bookingWindowDays} días.</small></span></div>
-            <div className="form-actions">
-              <Button type="submit" disabled={busy}>
-                {busy && <LoaderCircle className="spin" />} {editing ? 'Guardar cambios' : 'Crear oferta'}
-              </Button>
-              {services.length > 0 && (
+          <ServiceWizard
+            key={editing?.id || 'new-service'}
+            groups={store.catalogGroups}
+            editing={editing}
+            busy={busy}
+            canCancel={services.length > 0}
+            onCancel={() => {
+              setEditing(null)
+              setFormOpen(false)
+            }}
+            onSubmit={submitService}
+          />
+        </PortalTo>
+      )}
+
+      {services.length > 0 ? (
+        <>
+          <div className="pro-toolbar">
+            <div className="pro-filter-pills" role="group" aria-label="Filtrar servicios por modalidad">
+              {([
+                ['all', 'Todas'],
+                ['online', 'Online'],
+                ['presencial', 'Presencial'],
+                ['hibrido', 'Híbrido'],
+              ] as const).map(([key, label]) => (
                 <button
                   type="button"
-                  className="text-button visible-text-button"
-                  onClick={() => {
-                    setEditing(null)
-                    setFormOpen(false)
-                  }}
+                  key={key}
+                  className={modeFilter === key ? 'active' : ''}
+                  onClick={() => setModeFilter(key)}
                 >
-                  Cancelar
+                  {label}
+                </button>
+              ))}
+              {services.length > 1 && (
+                <select
+                  aria-label="Filtrar por tipo de oferta"
+                  value={offerFilter}
+                  onChange={(event) => setOfferFilter(event.target.value as typeof offerFilter)}
+                  style={{ minHeight: 38, padding: '0 10px', border: '1px solid var(--control-border)', background: 'var(--control-fill)', fontSize: 13 }}
+                >
+                  <option value="all">Todos los formatos</option>
+                  <option value="single">Sesión individual</option>
+                  <option value="flex_pack">Bono flexible</option>
+                  <option value="recurring_plan">Plan de sesiones</option>
+                </select>
+              )}
+            </div>
+            <div className="pro-search-input">
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Buscar entre tus servicios"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Buscar servicio o especialidad…"
+              />
+              {searchQuery && (
+                <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+                  <X aria-hidden="true" />
                 </button>
               )}
             </div>
-          </ProForm>
-        </div>
-        </PortalTo>
-      )}
-      {services.length > 0 ? (
-        <div className="service-manager-list">
-          {services.map((item) => (
-            <Fragment key={item.id}>
-            <article>
-              <div className="service-manager-icon">{item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}</div>
-              <div className="service-manager-copy">
-                <div>
-                  <p className="eyebrow">
-                    {item.offer_type === 'recurring_plan' ? `${item.recurring_schedule_mode === 'flexible' ? 'Plan flexible' : `Serie ${item.cadence_weeks === 2 ? 'quincenal' : 'semanal'}`} de ${item.package_size} sesiones` : item.offer_type === 'flex_pack' || item.package_size > 1 ? `Bono de ${item.package_size} sesiones` : 'Sesión individual'} · {item.booking_mode === 'request' ? 'Con aprobación' : 'Inmediata'}
-                  </p>
-                  <h3>{item.name}</h3>
-                </div>
-                <p>{item.description || 'Sin descripción todavía.'}</p>
-                <div className="service-facts">
-                  <span>{item.duration_minutes} min</span>
-                  <span>{item.expiry_days ? `${item.expiry_days} días` : item.mode}</span>
-                  <span>{formatServiceWeekdays(item.available_weekdays || [0, 1, 2, 3, 4, 5, 6])}</span>
-                  <span>{formatServiceHours(item.available_start_time, item.available_end_time)}</span>
-                  {item.mode !== 'online' && <span>{item.public_area_label || 'Lugar por acordar'}</span>}
-                  <span>Hasta {item.booking_window_days || 31} días</span>
-                  {item.booking_mode === 'request' && <span>Solicitable con {Math.round((item.request_booking_notice_minutes || 2160) / 60)} h de antelación</span>}
-                  <strong>
-                    {(item.price_cents / 100).toLocaleString('es-ES', {
-                      style: 'currency',
-                      currency: 'EUR',
-                    })}
-                  </strong>
-                </div>
-              </div>
-              <div className="service-manager-actions">
-                <button onClick={() => edit(item)}>
-                  <Pencil /> Editar
-                </button>
-                <button className="danger-action" onClick={() => remove(item.id)}>
-                  Desactivar
-                </button>
-              </div>
-            </article>
-            {editing?.id === item.id && <div id={`service-editor-${item.id}`} className="service-editor-anchor" />}
-            </Fragment>
-          ))}
-        </div>
+          </div>
+
+          <div className="service-manager-list">
+            {visibleServices.map((item) => {
+              const spec = specialtyById.get(item.category_id)
+              const specialtyBadge = spec
+                ? `${spec.parentName} · ${spec.name}`
+                : item.categories?.name_es || null
+              const totalEur = item.price_cents / 100
+              const perSessionEur = item.package_size > 1 ? totalEur / item.package_size : null
+              return (
+                <Fragment key={item.id}>
+                  <article>
+                    <div className="service-manager-icon">
+                      {item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays aria-hidden="true" />}
+                    </div>
+                    <div className="service-manager-copy">
+                      <div>
+                        <div className="service-card-eyebrow-row">
+                          {specialtyBadge && <span className="service-specialty-tag">{specialtyBadge}</span>}
+                          <p className="eyebrow">
+                            {item.offer_type === 'recurring_plan'
+                              ? `${item.recurring_schedule_mode === 'flexible' ? 'Plan flexible' : `Serie ${item.cadence_weeks === 2 ? 'quincenal' : 'semanal'}`} de ${item.package_size} sesiones`
+                              : item.offer_type === 'flex_pack' || item.package_size > 1
+                                ? `Bono de ${item.package_size} sesiones`
+                                : 'Sesión individual'}{' '}
+                            · {item.booking_mode === 'request' ? 'Con aprobación' : 'Inmediata'}
+                          </p>
+                        </div>
+                        <h3>{item.name}</h3>
+                      </div>
+                      <p>{item.description || 'Sin descripción todavía.'}</p>
+                      <div className="service-facts">
+                        <span>{item.duration_minutes} min</span>
+                        <span>{item.mode === 'hibrido' ? 'Híbrido' : item.mode === 'presencial' ? 'Presencial' : 'Online'}</span>
+                        {item.expiry_days && <span>Caduca en {item.expiry_days} días</span>}
+                        <span>{formatServiceWeekdays(item.available_weekdays || [0, 1, 2, 3, 4, 5, 6])}</span>
+                        <span>{formatServiceHours(item.available_start_time, item.available_end_time)}</span>
+                        {item.mode !== 'online' && <span>{item.public_area_label || 'Lugar por acordar'}</span>}
+                        <span>Hasta {item.booking_window_days || 31} días</span>
+                        {item.booking_mode === 'request' && (
+                          <span>Antelación {Math.round((item.request_booking_notice_minutes || 2160) / 60)} h</span>
+                        )}
+                        <strong>
+                          {totalEur.toLocaleString('es-ES', {
+                            style: 'currency',
+                            currency: 'EUR',
+                          })}
+                          {perSessionEur !== null &&
+                            ` (${perSessionEur.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}/sesión)`}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="service-manager-actions">
+                      <button type="button" onClick={() => openEdit(item)}>
+                        <Pencil aria-hidden="true" /> Editar
+                      </button>
+                      <button type="button" className="danger-action" onClick={() => setPendingDelete(item)}>
+                        Desactivar
+                      </button>
+                    </div>
+                  </article>
+                  {editing?.id === item.id && <div id={`service-editor-${item.id}`} className="service-editor-anchor" />}
+                </Fragment>
+              )
+            })}
+            {!visibleServices.length && (
+              <Empty
+                title="No hay servicios que coincidan con tu búsqueda."
+                copy="Prueba a quitar algún filtro o limpia el cuadro de búsqueda."
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchQuery('')
+                      setModeFilter('all')
+                      setOfferFilter('all')
+                    }}
+                  >
+                    Ver todos los servicios
+                  </Button>
+                }
+              />
+            )}
+          </div>
+        </>
       ) : (
-        !formOpen && <Empty title="Aún no tienes ofertas." copy="Crea la primera para que los clientes sepan qué pueden reservar." action={<Button onClick={create}>Crear oferta</Button>} />
+        !formOpen && (
+          <Empty
+            title="Aún no tienes ofertas."
+            copy="Crea la primera para que los clientes sepan qué pueden reservar."
+            action={<Button onClick={openCreate}>Crear oferta</Button>}
+          />
+        )
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          kind="decision"
+          title="¿Desactivar este servicio?"
+          copy={`«${pendingDelete.name}» dejará de mostrarse en tu ficha pública. Las reservas y bonos que ya compraron tus clientes se conservan sin cambios.`}
+          confirmLabel="Sí, desactivar servicio"
+          busy={deleteBusy}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void confirmRemove(pendingDelete)}
+        />
       )}
     </section>
   )
 }
 
-function AvailabilityForm() {
+function AvailabilityForm({
+  coachProfile,
+  onProfilePatched,
+  store,
+}: {
+  coachProfile: ProfessionalOverviewData['coachProfile']
+  onProfilePatched: (patch: Partial<CoachProfileRecord>) => void
+  store: ProTabsStore
+}) {
   const { user } = useAuth()
   const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
-  const [schedule, setSchedule] = useState(() => days.map((_, weekday) => ({
-    weekday,
-    enabled: weekday < 5,
-    startsAt: '09:00',
-    endsAt: '19:00',
-  })))
-  const [exceptions, setExceptions] = useState<any[]>([])
-  const [respondsNow, setRespondsNow] = useState(false)
-  const [minBookingNotice, setMinBookingNotice] = useState(30)
+  const buildScheduleFromRules = (rules: any[]) =>
+    days.map((_, weekday) => {
+      if (rules.length) {
+        const rule = rules.find((item) => item.weekday === weekday)
+        return rule
+          ? { weekday, enabled: true, startsAt: rule.starts_at.slice(0, 5), endsAt: rule.ends_at.slice(0, 5) }
+          : { weekday, enabled: false, startsAt: '09:00', endsAt: '19:00' }
+      }
+      return { weekday, enabled: weekday < 5, startsAt: '09:00', endsAt: '19:00' }
+    })
+
+  const [schedule, setSchedule] = useState(() =>
+    buildScheduleFromRules(store.availability.rules.length ? store.availability.rules : coachProfile?.availability_rules || []),
+  )
+  const [respondsNow, setRespondsNow] = useState(Boolean(coachProfile?.responds_now))
+  const [minBookingNotice, setMinBookingNotice] = useState(coachProfile?.min_booking_notice_minutes ?? 30)
   const [calendarView, setCalendarView] = useState<CalendarView>('week')
   const [calendarDate, setCalendarDate] = useState(() => startOfDay(new Date()))
-  const [calendarBookings, setCalendarBookings] = useState<BookingRecord[]>([])
-  const [calendarExceptions, setCalendarExceptions] = useState<any[]>([])
-  const [calendarLoading, setCalendarLoading] = useState(true)
   const [calendarError, setCalendarError] = useState('')
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null)
   const [calendarRefreshToken, setCalendarRefreshToken] = useState(0)
@@ -4439,55 +5087,129 @@ function AvailabilityForm() {
   const [exceptionStartTime, setExceptionStartTime] = useState('09:00')
   const [exceptionEndDate, setExceptionEndDate] = useState('')
   const [exceptionEndTime, setExceptionEndTime] = useState('10:00')
+
   useEffect(() => {
-    api<{ rules: any[]; exceptions: any[] }>('/api/v1/coach/availability')
-      .then((data) => {
-        if (data.rules.length) {
-          setSchedule((current) => current.map((day) => {
-            const rule = data.rules.find((item) => item.weekday === day.weekday)
-            return rule ? { ...day, enabled: true, startsAt: rule.starts_at.slice(0, 5), endsAt: rule.ends_at.slice(0, 5) } : { ...day, enabled: false }
-          }))
-        }
-        setExceptions(data.exceptions)
+    void store.loadAvailability()
+  }, [store])
+
+  useEffect(() => {
+    if (store.availability.rules.length) {
+      setSchedule(buildScheduleFromRules(store.availability.rules))
+    }
+  }, [store.availability.rules])
+
+  useEffect(() => {
+    if (coachProfile) {
+      setRespondsNow(Boolean(coachProfile.responds_now))
+      setMinBookingNotice(coachProfile.min_booking_notice_minutes ?? 30)
+    }
+  }, [coachProfile])
+
+  const visibleDays = calendarDaysFor(calendarView, calendarDate)
+  const rangeStart = visibleDays[0]
+  const rangeEnd = addDays(visibleDays[visibleDays.length - 1], 1)
+  const rangeKey = `${calendarView}:${rangeStart.toISOString()}`
+  const cachedRange = store.calendarCache[rangeKey]
+  const calendarBookings = (cachedRange?.bookings || []) as BookingRecord[]
+  const calendarExceptions = cachedRange?.exceptions || []
+  const calendarLoading = !cachedRange
+
+  useEffect(() => {
+    void store
+      .loadCalendarRange(rangeKey, rangeStart.toISOString(), rangeEnd.toISOString(), {
+        force: calendarRefreshToken > 0,
       })
-      .catch(() => undefined)
-    api<any>('/api/v1/coach/profile')
-      .then((profile) => { setRespondsNow(profile.responds_now); setMinBookingNotice(profile.min_booking_notice_minutes ?? 30) })
-      .catch(() => undefined)
-  }, [])
-  useEffect(() => {
-    const visibleDays = calendarDaysFor(calendarView, calendarDate)
-    const rangeStart = visibleDays[0]
-    const rangeEnd = addDays(visibleDays[visibleDays.length - 1], 1)
-    setCalendarLoading(true)
-    api<{ bookings: BookingRecord[]; exceptions: any[] }>(`/api/v1/coach/calendar?from=${encodeURIComponent(rangeStart.toISOString())}&to=${encodeURIComponent(rangeEnd.toISOString())}`)
-      .then((data) => { setCalendarBookings(data.bookings); setCalendarExceptions(data.exceptions); setCalendarError('') })
+      .then(() => setCalendarError(''))
       .catch((error) => setCalendarError(error instanceof Error ? error.message : 'No pudimos cargar el calendario'))
-      .finally(() => setCalendarLoading(false))
-  }, [calendarDate, calendarView, calendarRefreshToken])
+  }, [store, rangeKey, calendarRefreshToken])
+
+  const exceptions = store.availability.exceptions
+
   const save = async () => {
     const invalidDay = schedule.find((day) => day.enabled && day.endsAt <= day.startsAt)
     if (invalidDay) return toast.error(`La hora final del ${days[invalidDay.weekday].toLowerCase()} debe ser posterior a la inicial.`)
-    const rules = schedule.filter((day) => day.enabled).map((day) => ({ weekday: day.weekday, starts_at: day.startsAt, ends_at: day.endsAt, timezone: 'Europe/Madrid' }))
+    const rules = schedule
+      .filter((day) => day.enabled)
+      .map((day) => ({ weekday: day.weekday, starts_at: day.startsAt, ends_at: day.endsAt, timezone: 'Europe/Madrid' }))
     try {
       await Promise.all([
         api('/api/v1/coach/availability', { method: 'PUT', body: JSON.stringify(rules) }),
         api('/api/v1/coach/booking-settings', { method: 'PATCH', body: JSON.stringify({ min_booking_notice_minutes: minBookingNotice }) }),
       ])
+      store.setAvailability((current) => ({ ...current, rules }))
+      onProfilePatched({ min_booking_notice_minutes: minBookingNotice, availability_rules: rules } as Partial<CoachProfileRecord>)
       toast.success('Disponibilidad y condiciones actualizadas')
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo guardar') }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo guardar')
+    }
   }
-  const addException = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); const available = form.get('kind') === 'available'; const startsAt = new Date(`${exceptionStartDate}T${exceptionStartTime}`); const endsAt = new Date(`${exceptionEndDate}T${exceptionEndTime}`); if (!exceptionStartDate || !exceptionEndDate || endsAt <= startsAt) return toast.error('La fecha y hora final debe ser posterior a la inicial.'); try { const item = await api<any>('/api/v1/coach/availability/exceptions', { method: 'POST', body: JSON.stringify({ starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), available, label: form.get('label') }) }); setExceptions((current) => [...current, item]); setCalendarExceptions((current) => [...current, item]); formElement.reset(); setExceptionStartDate(''); setExceptionEndDate(''); setExceptionStartTime('09:00'); setExceptionEndTime('10:00'); toast.success(available ? 'Disponibilidad puntual añadida' : 'Bloqueo añadido') } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo añadir') } }
-  const removeException = async (id: string) => { try { await api(`/api/v1/coach/availability/exceptions/${id}`, { method: 'DELETE' }); setExceptions((current) => current.filter((item) => item.id !== id)); setCalendarExceptions((current) => current.filter((item) => item.id !== id)); toast.success('Bloqueo eliminado') } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo eliminar') } }
-  const toggleRespondsNow = async () => { const enabled = !respondsNow; try { await api('/api/v1/coach/responds-now', { method: 'PATCH', body: JSON.stringify({ enabled }) }); setRespondsNow(enabled) } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo actualizar') } }
-  const visibleDays = calendarDaysFor(calendarView, calendarDate)
-  const moveCalendar = (direction: number) => setCalendarDate((current) => calendarView === 'month' ? addMonths(current, direction) : addDays(current, direction * (calendarView === 'week' ? 7 : 1)))
-  const calendarTitle = calendarView === 'day'
-    ? calendarDate.toLocaleDateString('es-ES', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
-    : calendarView === 'month'
-      ? calendarDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
-      : `${visibleDays[0].toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })} — ${visibleDays[6].toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}`
-  const statusLabel: Record<string, string> = { pending_payment: 'Pago pendiente', confirmed: 'Confirmada', completed: 'Completada', cancelled: 'Cancelada', no_show: 'No asistió' }
+  const addException = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const available = form.get('kind') === 'available'
+    const startsAt = new Date(`${exceptionStartDate}T${exceptionStartTime}`)
+    const endsAt = new Date(`${exceptionEndDate}T${exceptionEndTime}`)
+    if (!exceptionStartDate || !exceptionEndDate || endsAt <= startsAt) {
+      return toast.error('La fecha y hora final debe ser posterior a la inicial.')
+    }
+    try {
+      const item = await api<any>('/api/v1/coach/availability/exceptions', {
+        method: 'POST',
+        body: JSON.stringify({
+          starts_at: startsAt.toISOString(),
+          ends_at: endsAt.toISOString(),
+          available,
+          label: form.get('label'),
+        }),
+      })
+      store.setAvailability((current) => ({ ...current, exceptions: [...current.exceptions, item] }))
+      store.patchCalendarExceptions((current) => [...current, item])
+      formElement.reset()
+      setExceptionStartDate('')
+      setExceptionEndDate('')
+      setExceptionStartTime('09:00')
+      setExceptionEndTime('10:00')
+      toast.success(available ? 'Disponibilidad puntual añadida' : 'Bloqueo añadido')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo añadir')
+    }
+  }
+  const removeException = async (id: string) => {
+    try {
+      await api(`/api/v1/coach/availability/exceptions/${id}`, { method: 'DELETE' })
+      store.setAvailability((current) => ({ ...current, exceptions: current.exceptions.filter((item) => item.id !== id) }))
+      store.patchCalendarExceptions((current) => current.filter((item) => item.id !== id))
+      toast.success('Bloqueo eliminado')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo eliminar')
+    }
+  }
+  const toggleRespondsNow = async () => {
+    const enabled = !respondsNow
+    try {
+      await api('/api/v1/coach/responds-now', { method: 'PATCH', body: JSON.stringify({ enabled }) })
+      setRespondsNow(enabled)
+      onProfilePatched({ responds_now: enabled })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo actualizar')
+    }
+  }
+  const moveCalendar = (direction: number) =>
+    setCalendarDate((current) => (calendarView === 'month' ? addMonths(current, direction) : addDays(current, direction * (calendarView === 'week' ? 7 : 1))))
+  const calendarTitle =
+    calendarView === 'day'
+      ? calendarDate.toLocaleDateString('es-ES', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
+      : calendarView === 'month'
+        ? calendarDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
+        : `${visibleDays[0].toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })} — ${visibleDays[6].toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}`
+  const statusLabel: Record<string, string> = {
+    pending_payment: 'Pago pendiente',
+    confirmed: 'Confirmada',
+    completed: 'Completada',
+    cancelled: 'Cancelada',
+    no_show: 'No asistió',
+  }
   return <section className="agenda-manager">
     <div className="section-title"><div><p className="eyebrow">Agenda profesional</p><h2 className="form-title">Tus sesiones, claras.</h2></div><button className={`status-toggle ${respondsNow ? 'active' : ''}`} onClick={toggleRespondsNow}><span className="live-dot" /> {respondsNow ? 'Respondo ahora' : 'Activar Responde ahora'}</button></div>
     <p className="form-intro">Consulta qué sesiones están reservadas y administra debajo tu disponibilidad recurrente.</p>
@@ -4514,25 +5236,17 @@ function AvailabilityForm() {
   </section>
 }
 
-function CredentialForm({ userId }: { userId: string }) {
+function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore }) {
   const [busy, setBusy] = useState(false)
   const [videoBusy, setVideoBusy] = useState(false)
-  const [status, setStatus] = useState<CredentialStatus | null>(null)
-  const [loaded, setLoaded] = useState(false)
-  const [loadError, setLoadError] = useState('')
-  const refresh = async () => {
-    try {
-      setStatus(await api<CredentialStatus>('/api/v1/coach/credentials/status'))
-      setLoadError('')
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'No pudimos consultar la validación')
-    } finally {
-      setLoaded(true)
-    }
-  }
+  const status = store.credentials as CredentialStatus | null
+  const loaded = store.credentialsReady
+  const loadError = store.credentialsError
+
   useEffect(() => {
-    void refresh()
-  }, [])
+    void store.loadCredentials()
+  }, [store])
+
   const upload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget
     const file = input.files?.[0]
@@ -4554,7 +5268,7 @@ function CredentialForm({ userId }: { userId: string }) {
           storage_path: path,
         }),
       })
-      await refresh()
+      await store.loadCredentials({ force: true })
       toast.success('Título enviado para revisión manual')
     } catch (apiError) {
       toast.error(apiError instanceof Error ? apiError.message : 'No se pudo registrar')
@@ -4580,7 +5294,7 @@ function CredentialForm({ userId }: { userId: string }) {
         method: 'POST',
         body: JSON.stringify({ storage_path: path }),
       })
-      await refresh()
+      await store.loadCredentials({ force: true })
       toast.success('Vídeo enviado para revisión')
     } catch (apiError) {
       toast.error(apiError instanceof Error ? apiError.message : 'No se pudo registrar el vídeo')
@@ -4589,7 +5303,7 @@ function CredentialForm({ userId }: { userId: string }) {
       input.value = ''
     }
   }
-  if (!loaded) return <LoadingBlock label="Consultando tu validación" />
+  if (!loaded && !status) return <LoadingBlock label="Consultando tu validación" />
   const hasCredential = Boolean(status?.credential)
   const hasVideo = Boolean(status?.video_path)
   const waiting = status?.verification_status === 'credentials_submitted' || status?.verification_status === 'under_review' || status?.credential?.status === 'pending'
@@ -4686,25 +5400,12 @@ function CredentialForm({ userId }: { userId: string }) {
   )
 }
 
-function Integrations() {
-  type IntegrationStatus = {
-    stripe: boolean
-    stripe_status?: 'not_connected' | 'pending' | 'active' | 'unavailable'
-    stripe_requirements_due?: number
-    providers: string[]
-    connections?: ConnectedIntegration[]
-    custom_video_url?: string
-  }
-  const [status, setStatus] = useState<IntegrationStatus>({
-    stripe: false,
-    stripe_status: 'not_connected',
-    providers: [],
-  })
+function Integrations({ store }: { store: ProTabsStore }) {
+  const status = store.integrations
   useEffect(() => {
-    api<IntegrationStatus>('/api/v1/coach/integrations')
-      .then(setStatus)
-      .catch(() => undefined)
-  }, [])
+    void store.loadIntegrations()
+  }, [store])
+
   const connect = async (provider: 'google' | 'zoom') => {
     try {
       const result = await api<{ url: string }>(`/api/v1/integrations/${provider}/oauth-url`)
@@ -4731,7 +5432,7 @@ function Integrations() {
         method: 'PUT',
         body: JSON.stringify({ url }),
       })
-      setStatus((current) => ({ ...current, custom_video_url: url }))
+      store.setIntegrations((current) => ({ ...current, custom_video_url: url }))
       toast.success('Enlace guardado')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar')
@@ -4743,7 +5444,7 @@ function Integrations() {
     if (!google) return void connect('google')
     try {
       const saved = await api<ConnectedIntegration>('/api/v1/integrations/google/calendar', { method: 'PATCH', body: JSON.stringify({ enabled: !google.calendar_enabled, calendar_id: google.calendar_id || 'primary' }) })
-      setStatus((current) => ({ ...current, connections: (current.connections || []).map((item) => item.provider === 'google' ? saved : item) }))
+      store.setIntegrations((current) => ({ ...current, connections: (current.connections || []).map((item) => item.provider === 'google' ? saved : item) }))
       toast.success(saved.calendar_enabled ? 'Google Calendar activado' : 'Google Calendar pausado')
     } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo actualizar Calendar') }
   }

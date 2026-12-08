@@ -225,4 +225,68 @@ describe('profile loading transitions', () => {
     expect(screen.getByLabelText('Nombre visible')).toHaveValue('Marta Entrenadora')
     expect(screen.queryByText('Cargando tu perfil')).not.toBeInTheDocument()
   })
+
+  it('switches instantly across all professional tabs without repeated loading screens and renders Spanish labels + inline review reply', async () => {
+    window.history.replaceState(null, '', '/profesional')
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', email: 'correo@example.com', city: 'Madrid' }
+      if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', headline: 'Fuerza y técnica', bio: 'Entrenamiento funcional adaptado a tu nivel y objetivos.', city: 'Madrid', mode: 'hibrido', verification_status: 'verified', responds_now: true, rating: 4.9, review_count: 5, availability_rules: [{ weekday: 0, starts_at: '09:00', ends_at: '19:00' }] }
+      if (path === '/api/v1/coach/services') return [{ id: 'service-1', category_id: 'fitness-0', name: 'Sesión de fuerza', description: 'Trabajo completo', mode: 'online', duration_minutes: 60, price_cents: 3500, package_size: 1, active: true, offer_type: 'single', booking_mode: 'instant' }]
+      if (path === '/api/v1/bookings?perspective=coach') return []
+      if (path === '/api/v1/coach/booking-requests') return [{ id: 'req-1', status: 'awaiting_coach', expires_at: '2026-12-10T10:00:00Z', created_at: '2026-12-08T10:00:00Z', client: { display_name: 'Carlos Ruiz' }, bookings: { starts_at: '2026-12-12T10:00:00Z', coach_services: { name: 'Sesión de fuerza' } }, client_reputation: { unique_reviewers: 4, star_rating: 4.8, reliability_percent: 96, completed_sessions: 8 } }]
+      if (path === '/api/v1/coach/reviews') return { summary: { unique_reviewers: 4, star_rating: 4.9, reliability_percent: 98, median_response_minutes: 12 }, items: [{ id: 'rev-1', rating: 5, revealed_at: '2026-12-01T10:00:00Z', punctuality: 5, communication: 5, comment: 'Gran sesión', profiles: { display_name: 'Laura Pérez' }, review_replies: [] }] }
+      if (path === '/api/v1/feedback/pending?perspective=coach') return { items: [], reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 } }
+      if (path === '/api/v1/coach/availability') return { rules: [{ weekday: 0, starts_at: '09:00', ends_at: '19:00' }], exceptions: [] }
+      if (path.startsWith('/api/v1/coach/calendar')) return { bookings: [], exceptions: [] }
+      if (path === '/api/v1/coach/credentials/status') return { verification_status: 'verified', video_status: 'none', updated_at: '2026-12-01T10:00:00Z', credential: { id: 'cred-1', title: 'CAFyD.pdf', status: 'approved', created_at: '2026-11-01T10:00:00Z' } }
+      if (path === '/api/v1/coach/integrations') return { stripe: true, stripe_status: 'active', providers: ['google'], connections: [] }
+      if (path === '/api/v1/feedback/pending' || path === '/api/v1/feedback/pending?perspective=consumer') return { items: [], reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 } }
+      return []
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: /tu negocio, de un vistazo/i })).toBeInTheDocument()
+
+    // Wait for background prewarm to populate requests & reviews cache
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('/api/v1/coach/booking-requests'))
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('/api/v1/coach/reviews'))
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('/api/v1/coach/credentials/status'))
+
+    const proNav = screen.getByRole('navigation', { name: /secciones del panel profesional/i })
+
+    // Switch to Solicitudes — instant, no LoadingBlock, Spanish status label
+    fireEvent.click(within(proNav).getByRole('button', { name: /solicitudes/i }))
+    expect(screen.queryByText('Cargando solicitudes')).not.toBeInTheDocument()
+    expect(screen.getByText('Carlos Ruiz')).toBeInTheDocument()
+    expect(screen.getByText('Pendiente de respuesta')).toBeInTheDocument()
+    expect(screen.queryByText('awaiting coach')).not.toBeInTheDocument()
+
+    // Switch to Valoraciones — instant, Spanish dimensions, inline reply composer (no window.prompt)
+    fireEvent.click(within(proNav).getByRole('button', { name: /valoraciones/i }))
+    expect(screen.queryByText('Calculando tu reputación')).not.toBeInTheDocument()
+    expect(screen.getByText('Laura Pérez')).toBeInTheDocument()
+    expect(screen.getByText(/puntualidad:/i)).toBeInTheDocument()
+    expect(screen.getByText(/comunicación:/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /responder públicamente/i }))
+    expect(screen.getByLabelText(/tu respuesta pública/i)).toBeInTheDocument()
+
+    // Switch to Servicios — instant, no LoadingBlock
+    fireEvent.click(within(proNav).getByRole('button', { name: /servicios/i }))
+    expect(screen.queryByText('Cargando tus servicios')).not.toBeInTheDocument()
+    expect(screen.getByText('Sesión de fuerza')).toBeInTheDocument()
+
+    // Switch to Agenda — instant, no calendar LoadingBlock
+    fireEvent.click(within(proNav).getByRole('button', { name: /agenda/i }))
+    expect(screen.queryByText('Cargando el calendario')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /tus sesiones, claras/i })).toBeInTheDocument()
+
+    // Switch to Validación — instant, no LoadingBlock
+    fireEvent.click(within(proNav).getByRole('button', { name: /validación/i }))
+    expect(screen.queryByText('Consultando tu validación')).not.toBeInTheDocument()
+    expect(screen.getByText('Validación completada')).toBeInTheDocument()
+
+    // Switch to Pagos y vídeo — instant
+    fireEvent.click(within(proNav).getByRole('button', { name: /pagos y vídeo/i }))
+    expect(screen.getByText('Stripe Connect')).toBeInTheDocument()
+  })
 })
