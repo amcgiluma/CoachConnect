@@ -470,7 +470,7 @@ function CoachConnect() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <Footer onHelp={() => setHelpOpen(true)} />
+      {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       <Toaster position="bottom-center" theme={theme} richColors closeButton />

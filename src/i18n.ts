@@ -35,7 +35,6 @@ const resources = {
       home: {
         question: '¿Qué quieres entrenar?',
         search: 'Buscar entrenadores',
-        meta: 'Entrenadores online y presenciales · Sin registro',
         featured: 'Entrenadores destacados',
         featuredPreview: 'Espacio reservado. Criterios de selección por definir.',
         categories: {
@@ -96,7 +95,6 @@ const resources = {
       home: {
         question: 'What do you want to train?',
         search: 'Find coaches',
-        meta: 'Online & in-person coaches · No sign-up required',
         featured: 'Featured coaches',
         featuredPreview: 'Preview space for featured coaches.',
         categories: {
