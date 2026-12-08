@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import App, { AccountIdentity, AccountNavigation, BookingDetailsDialog, SessionCalendar, type Profile } from './App'
@@ -92,18 +92,19 @@ describe('CoachConnect', () => {
   it('always returns to the initial home screen when clicking the CoachConnect brand icon', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
-    expect(screen.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
 
     fireEvent.click(screen.getByRole('link', { name: /eres entrenador/i }))
     expect(window.location.pathname).toBe('/profesional')
 
     fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
-    expect(screen.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
   })
 
@@ -128,11 +129,9 @@ describe('CoachConnect', () => {
 
   it('starts the matching questionnaire from a category', () => {
     render(<App />)
-    expect(screen.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
-    expect(screen.getByText(/para que reserves con el entrenador adecuado/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /elegir qué quiero entrenar/i })).toBeInTheDocument()
-    expect(screen.getByText(/online y presencial, con reserva desde la app/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /fitness & fuerza/i }))
+    expect(screen.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
@@ -151,7 +150,8 @@ describe('CoachConnect', () => {
 
   it('moves directly from specialty to mode without asking for a goal', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /danza & movimiento/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /danza & movimiento/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /danza urbana/i }))
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
     expect(screen.queryByText(/objetivo/i)).not.toBeInTheDocument()
@@ -167,9 +167,10 @@ describe('CoachConnect', () => {
       }],
     } as Response)
     render(<App />)
-    await waitFor(() => expect(screen.queryByRole('button', { name: /running & resistencia/i })).not.toBeInTheDocument())
-    expect(document.querySelector('.match-core-photo img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
-    fireEvent.click(screen.getByRole('button', { name: /artes marciales/i }))
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /running & resistencia/i })).not.toBeInTheDocument())
+    expect(document.querySelector('.home-category-photo.is-selected img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
+    fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     expect(screen.getByRole('button', { name: /jiu-jitsu/i }).querySelector('.lucide-bike')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /muay thai/i })).not.toBeInTheDocument()
   })
@@ -196,7 +197,8 @@ describe('CoachConnect', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
 
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
@@ -205,7 +207,8 @@ describe('CoachConnect', () => {
 
   it('keeps the selected specialty image visible throughout the questionnaire', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
 
     const context = screen.getByLabelText(/especialidad elegida: artes marciales/i)
     expect(context.querySelector('img')).toHaveAttribute('src', '/images/categories/martial.webp')
@@ -219,7 +222,8 @@ describe('CoachConnect', () => {
       json: async () => ({ features: [{ properties: { osm_type: 'N', osm_id: 1, osm_key: 'place', name: 'Granada', state: 'Andalucía', countrycode: 'ES', type: 'city' } }] }),
     } as Response)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /muay thai/i }))
     fireEvent.click(screen.getByRole('button', { name: /^presencial$/i }))
 
@@ -232,7 +236,8 @@ describe('CoachConnect', () => {
 
   it('shows contextual symbols in the questionnaire options', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
 
     const online = screen.getByRole('button', { name: /online/i })
@@ -241,48 +246,40 @@ describe('CoachConnect', () => {
     expect(inPerson.querySelector('svg')).toBeInTheDocument()
   })
 
-  it('previews the matching system from hover and focus', () => {
+  it('changes the selected category and photo with the keyboard', () => {
     render(<App />)
-    const dance = screen.getByRole('button', { name: /danza & movimiento/i })
+    const fitness = screen.getByRole('radio', { name: 'Fitness & fuerza' })
+    fireEvent.keyDown(fitness, { key: 'ArrowDown' })
 
-    fireEvent.mouseEnter(dance)
-    expect(screen.getByRole('heading', { level: 2, name: /danza & movimiento/i })).toBeInTheDocument()
-
-    const running = screen.getByRole('button', { name: /running & resistencia/i })
-    fireEvent.focus(running)
-    expect(screen.getByRole('heading', { level: 2, name: /running & resistencia/i })).toBeInTheDocument()
-    expect(document.querySelector('.match-core-photo img')).toHaveAttribute('src', '/images/categories/running.webp')
-  })
-
-  it('shows trainer portraits with resilient image dimensions', () => {
-    render(<App />)
-    const portraits = document.querySelectorAll('.coach-proof .coach-avatar img')
-
-    expect(portraits).toHaveLength(4)
-    portraits.forEach((portrait) => {
-      expect(portrait).toHaveAttribute('width', '320')
-      expect(portrait).toHaveAttribute('height', '320')
-    })
-  })
-
-  it('moves to the exact next category and keeps the wheel in sync', () => {
-    render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /categoría siguiente/i }))
-
-    const martial = screen.getByRole('button', { name: /artes marciales/i })
+    const martial = screen.getByRole('radio', { name: 'Artes marciales', checked: true })
     expect(martial).toHaveFocus()
-    expect(screen.getByRole('heading', { level: 2, name: /artes marciales/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Artes marciales' })).toBeInTheDocument()
+    expect(document.querySelector('.home-category-photo.is-selected img')).toHaveAttribute('src', '/images/categories/martial.webp')
+    expect(document.querySelector('.home-category-scene')).toHaveStyle('--photo-offset: 16px')
+
+    fireEvent.keyDown(martial, { key: 'ArrowUp' })
+    expect(fitness).toHaveFocus()
+    expect(document.querySelector('.home-category-scene')).toHaveStyle('--photo-offset: -16px')
   })
 
-  it('uses the wheel action to guide focus to the active category', () => {
+  it('rotates after six idle seconds and stops when the user selects a category', () => {
+    vi.useFakeTimers()
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /elegir especialidad/i }))
-    expect(screen.getByRole('button', { name: /fitness & fuerza/i })).toHaveFocus()
+    expect(screen.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeInTheDocument()
+
+    act(() => vi.advanceTimersByTime(6000))
+    expect(screen.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Preparación deportiva' }))
+    act(() => vi.advanceTimersByTime(12000))
+    expect(screen.getByRole('radio', { name: 'Preparación deportiva', checked: true })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /avance automático/i })).not.toBeInTheDocument()
   })
 
   it('uses distinct, meaningful martial arts symbols', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
 
     const iconClasses = ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu'].map((label) =>
       screen.getByRole('button', { name: new RegExp(label, 'i') }).querySelector('svg')?.getAttribute('class'),

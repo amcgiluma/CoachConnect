@@ -31,5 +31,7 @@ test('cambia la apariencia con el teclado y recuerda la elección al recargar', 
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeInViewport()
-  await expect(page.getByRole('heading', { name: /encuentra tu próximo entrenador/i })).toHaveCSS('color', 'rgb(242, 243, 236)')
+  await page.getByRole('radio', { name: 'Fitness & fuerza' }).click()
+  await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
+  await expect(page.getByRole('heading', { name: '¿Qué tipo de entrenamiento buscas?' })).toHaveCSS('color', 'rgb(242, 243, 236)')
 })

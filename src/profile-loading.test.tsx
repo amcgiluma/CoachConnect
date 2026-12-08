@@ -117,6 +117,7 @@ describe('profile loading transitions', () => {
       if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', headline: 'Fuerza', bio: 'Entrenamiento funcional', city: 'Madrid', mode: 'hibrido', verification_status: 'verified', responds_now: true, rating: 5, review_count: 1, availability_rules: [{}] }
       if (path === '/api/v1/coach/services') return [{ id: 'service-1' }]
       if (path === '/api/v1/bookings?perspective=coach') return []
+      if (path === '/api/v1/categories') return [{ id: 'fitness', name: 'Fitness & fuerza', name_en: 'Fitness & strength', subcategories: ['Musculación'] }]
       return []
     })
 
@@ -152,7 +153,7 @@ describe('profile loading transitions', () => {
     expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
 
     fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
-    expect(await screen.findByRole('heading', { name: /encuentra tu próximo entrenador/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
 
     // Re-entering "Mi cuenta" from home opens immediately from cache without full-page loading

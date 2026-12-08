@@ -21,11 +21,10 @@ import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
-import { HomeMatchStage } from './components/HomeMatchStage'
 import { getCategoryIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
-import { getCategoryVisual } from './lib/media'
+import { categoryImageSize, getCategoryVisual } from './lib/media'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, isRemoteCoach, type Category, type Coach, type CoachService, type Mode } from './data'
@@ -742,16 +741,12 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
   const [publicCatalog, setPublicCatalog] = useState<PublicCategory[] | null>(null)
   const [step, setStep] = useState(0)
   const [category, setCategory] = useState<Category | null>(null)
-  const [previewId, setPreviewId] = useState(categories[0].id)
   const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [guideActive, setGuideActive] = useState(false)
-  const categorySelectorRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (resetVersion === 0) return
     setStep(0)
     setCategory(null)
     setAnswers({})
-    setGuideActive(false)
     if (window.scrollY > 0) window.scrollTo({ top: 0 })
   }, [resetVersion])
   useEffect(() => {
@@ -799,103 +794,14 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
         : item.examples.map((example, option) => t(`home.categories.${item.id}.examples.${option}`, { defaultValue: example })),
     }
   })
-  const previewIndex = Math.max(
-    0,
-    currentCategories.findIndex((item) => item.id === previewId),
-  )
-  const previewCategory = displayCategories[previewIndex]
-  const visibleCategoryId = previewCategory?.id
-  const verifiedCoaches = coaches.filter((item) => item.verified)
-  const focusCategorySelector = () => {
-    const selector = categorySelectorRef.current
-    if (!selector || !visibleCategoryId) return
-    setGuideActive(false)
-    selector.scrollIntoView({
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      block: 'center',
-    })
-    selector.querySelector<HTMLButtonElement>(`[data-category-id="${visibleCategoryId}"]`)?.focus({ preventScroll: true })
-    window.requestAnimationFrame(() => {
-      setGuideActive(true)
-    })
-  }
   if (step === 0)
-    return (
-      <section className="hero-screen" aria-labelledby="home-title">
-        <div className="hero-grid" />
-        <div className="hero-copy">
-          <p className="eyebrow">
-            <span className="live-dot" /> {t('home.eyebrow')}
-          </p>
-          <h1 id="home-title">
-            {t('home.titleBefore')}
-            <br />
-            <em>{t('home.titleAccent')}</em>
-            <br />
-            {t('home.titleAfter')}
-          </h1>
-          <p className="hero-deck">{t('home.description')}</p>
-          <div className="hero-cta-row">
-            <Button className="hero-selector-cta" size="lg" onClick={focusCategorySelector} disabled={!visibleCategoryId}>
-              {t('home.action')} <ArrowRight aria-hidden="true" />
-            </Button>
-            {verifiedCoaches.length > 0 && (
-              <div className="coach-proof">
-                <span className="coach-proof-avatars">
-                  {verifiedCoaches.slice(0, 4).map((coach) => (
-                    <CoachAvatar coach={coach} className="proof-avatar" key={coach.id} eager title={`${coach.name} · ${coach.specialty}`} />
-                  ))}
-                </span>
-                <span>
-                  <strong>
-                    <ShieldCheck aria-hidden="true" /> {t('home.verified')}
-                  </strong>
-                  <small>{t('home.proofRating')}</small>
-                  <small>{t('home.proofDetail')}</small>
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-        {previewCategory && <HomeMatchStage
-          category={previewCategory}
-          categoryIndex={previewIndex}
-          categoryCount={displayCategories.length}
-          categoryIcon={getCategoryIcon(previewCategory.id)}
-          onGuide={focusCategorySelector}
-          labels={{
-            eyebrow: t('home.stage.eyebrow'),
-            status: t('home.stage.status'),
-            specialty: t('home.stage.specialty'),
-            criteria: t('home.stage.criteria'),
-            location: t('home.stage.location'),
-            rating: t('home.stage.rating'),
-            response: t('home.stage.response'),
-            ready: t('home.stage.ready'),
-            action: t('home.stage.action'),
-          }}
-        />}
-        <div className="hero-number" aria-hidden="true">
-          01<span>/04</span>
-        </div>
-        {visibleCategoryId ? <CategorySelector
-          ref={categorySelectorRef}
-          categories={displayCategories}
-          activeCategoryId={visibleCategoryId}
-          guideActive={guideActive}
-          onActiveChange={setPreviewId}
-          onSelect={(item) => begin(currentCategories.find((categoryItem) => categoryItem.id === item.id) || item)}
-          labels={{
-            question: t('home.question'),
-            help: t('home.questionHelp'),
-            previous: t('home.categoriesPrevious'),
-            next: t('home.categoriesNext'),
-            region: t('home.categoriesRegion'),
-            active: t('home.categoryActive'),
-          }}
-        /> : <p>{t('home.noCategories')}</p>}
-      </section>
-    )
+    return displayCategories.length ? (
+      <CategorySelector
+        categories={displayCategories}
+        initialCategoryId={category?.id}
+        onSelect={(item) => begin(currentCategories.find((categoryItem) => categoryItem.id === item.id) || item)}
+      />
+    ) : <p>{t('home.noCategories')}</p>
   if (!category) return null
   const steps = getQuestionnaireSteps(category, answers)
   const current = steps[step - 1]
@@ -931,7 +837,7 @@ function QuestionnaireContext({ category, answers, step, total, onChange }: { ca
     <aside className={`question-category-card accent-${category.accent}`} aria-label={`Especialidad elegida: ${category.label}`}>
       {visual && <picture className="question-category-photo" aria-hidden="true">
         {visual.avif && <source srcSet={visual.avif} type="image/avif" />}
-        <img src={visual.src} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
+        <img src={visual.src} alt="" {...categoryImageSize} decoding="async" style={{ objectPosition: visual.objectPosition }} />
       </picture>}
       <div className="question-category-content">
         <span className="question-category-kicker">

@@ -35,15 +35,8 @@
   --scrim: #11120f99;
   --shadow-color: #11120f;
 
-  /* Landing page and its photo-backed category tiles. */
+  /* Landing and questionnaire surfaces. */
   --home-bg: #f1efe9;
-  --hero-start: #e7e3da;
-  --hero-middle: #f7f6f2;
-  --hero-end: #ebe7df;
-  --category-dock-bg: #e2ded5;
-  --category-dock-highlight: #eeebe5;
-  --category-photo-scrim: #ffffffb0;
-  --category-photo-cover: #ffffffe8;
   --question-photo-scrim: #ffffff40;
   --category-icon-ink: #11120f;
   --category-accent-strength: 36%;
@@ -94,13 +87,6 @@
   --shadow-color: #050704;
 
   --home-bg: #131712;
-  --hero-start: #171d16;
-  --hero-middle: #20271e;
-  --hero-end: #151a14;
-  --category-dock-bg: #20271e;
-  --category-dock-highlight: #272f24;
-  --category-photo-scrim: #1d241cc4;
-  --category-photo-cover: #1d241cef;
   --question-photo-scrim: #13171240;
   --category-icon-ink: #f2f3ec;
   --category-accent-strength: 76%;
