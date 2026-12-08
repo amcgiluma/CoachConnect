@@ -162,7 +162,9 @@ site_url = "http://localhost:5173"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = [
   "http://localhost:5173",
-  "http://127.0.0.1:5173"
+  "http://127.0.0.1:5173",
+  "http://localhost:5179/?recovery-language=es",
+  "http://localhost:5179/?recovery-language=en"
 ]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
@@ -251,7 +253,7 @@ subject = "Confirma tu cuenta de CoachConnect"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
-subject = "Recupera tu acceso a CoachConnect"
+subject = '''{{- $redirect := printf "%s" .RedirectTo -}}{{- $english := false -}}{{- range $index := len $redirect -}}{{- if eq (slice $redirect $index) "?recovery-language=en" -}}{{- $english = true -}}{{- break -}}{{- end -}}{{- end -}}{{- if $english -}}Reset your CoachConnect password{{- else -}}Restablece tu contraseña de CoachConnect{{- end -}}'''
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.template.magic_link]

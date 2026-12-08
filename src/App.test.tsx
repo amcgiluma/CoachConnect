@@ -183,6 +183,15 @@ describe('CoachConnect', () => {
     expect(window.location.search + window.location.hash).toBe('')
   })
 
+  it('opens password recovery with an expiry notice when returning from an expired recovery link', async () => {
+    window.history.replaceState({}, '', '/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
+    render(<App />)
+    const heading = await screen.findByRole('heading', { name: 'Recupera tu contraseña.' })
+    expect(heading).toHaveFocus()
+    expect(screen.getByRole('alert')).toHaveTextContent(/enlace de recuperación ha caducado/i)
+    expect(window.location.search + window.location.hash).toBe('')
+  })
+
   it('does not force the viewport to the top between questionnaire answers', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     render(<App />)

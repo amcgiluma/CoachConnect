@@ -460,7 +460,10 @@ function App() {
 function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThemeChange: (next: ThemePreference) => void }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const [authDialog, setAuthDialog] = useState<'sign-in' | 'suspended' | null>(null)
+  const { t } = useTranslation()
+  const { user, passwordRecovery, clearPasswordRecovery } = useAuth()
+  const [authDialog, setAuthDialog] = useState<'sign-in' | 'forgot' | 'suspended' | null>(null)
+  const [authNotice, setAuthNotice] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
   const [homeResetVersion, setHomeResetVersion] = useState(0)
   const handleGoHome = useCallback(() => {
@@ -471,22 +474,40 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   useEffect(() => {
     const query = new URLSearchParams(location.search)
     const fragment = new URLSearchParams(location.hash.slice(1))
-    const authParams = [query, fragment].filter((params) => params.get('error_code') === 'user_banned')
+    const bannedParams = [query, fragment].filter((params) => params.get('error_code') === 'user_banned')
+    const expiredParams = [query, fragment].filter((params) => params.get('error_code') === 'otp_expired')
+    const authParams = bannedParams.length ? bannedParams : expiredParams
     if (!authParams.length) return
-    setAuthDialog('suspended')
+    if (bannedParams.length) {
+      setAuthNotice('')
+      setAuthDialog('suspended')
+    } else {
+      setAuthNotice(t('auth.recoveryExpired'))
+      setAuthDialog('forgot')
+    }
     for (const params of authParams) {
       for (const key of ['error', 'error_code', 'error_description', 'sb']) params.delete(key)
     }
     const search = query.size ? `?${query}` : ''
     const hash = authParams.includes(fragment) ? (fragment.size ? `#${fragment}` : '') : location.hash
     navigate({ pathname: location.pathname, search, hash }, { replace: true })
-  }, [location.search, location.hash, location.pathname, navigate])
+  }, [location.search, location.hash, location.pathname, navigate, t])
+  const openSignIn = () => {
+    setAuthNotice('')
+    setAuthDialog('sign-in')
+  }
+  const activeAuthDialog = passwordRecovery && user ? 'reset' : authDialog
+  const closeAuthDialog = () => {
+    setAuthDialog(null)
+    setAuthNotice('')
+    if (passwordRecovery) clearPasswordRecovery?.()
+  }
   const isHomeRoute = location.pathname === '/'
   return (
     <AccountWorkspaceProvider>
       <div className={`app-shell ${isHomeRoute ? 'home-route' : ''}`}>
         <Header
-          onAuth={() => setAuthDialog('sign-in')}
+          onAuth={openSignIn}
           onHelp={() => setHelpOpen(true)}
           onHome={handleGoHome}
           theme={theme}
@@ -497,21 +518,28 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
           <Routes>
             <Route path="/" element={<Home resetVersion={homeResetVersion} />} />
             <Route path="/buscar" element={<Results />} />
-            <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={() => setAuthDialog('sign-in')} />} />
+            <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={openSignIn} />} />
             <Route element={<AccountLayout />}>
-              <Route path="/cuenta" element={<Account onAuth={() => setAuthDialog('sign-in')} />} />
-              <Route path="/reservas" element={<Trainings onAuth={() => setAuthDialog('sign-in')} />} />
-              <Route path="/mensajes" element={<Messages onAuth={() => setAuthDialog('sign-in')} />} />
-              <Route path="/notificaciones" element={<Notifications onAuth={() => setAuthDialog('sign-in')} />} />
-              <Route path="/profesional" element={<ProPortal onAuth={() => setAuthDialog('sign-in')} />} />
+              <Route path="/cuenta" element={<Account onAuth={openSignIn} />} />
+              <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
+              <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
+              <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
+              <Route path="/profesional" element={<ProPortal onAuth={openSignIn} />} />
             </Route>
             <Route path="/admin" element={<AdminRoute />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
         {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
-        {authDialog && <AuthModal key={authDialog} initiallySuspended={authDialog === 'suspended'} onClose={() => setAuthDialog(null)}
-          onHelp={() => { setAuthDialog(null); setHelpOpen(true) }} />}
+        {activeAuthDialog && <AuthModal
+          key={`${activeAuthDialog}:${authNotice}`}
+          initialMode={activeAuthDialog}
+          initialNotice={activeAuthDialog === 'forgot' ? authNotice : ''}
+          recoveryEmail={activeAuthDialog === 'reset' ? (user?.email ?? '') : ''}
+          onRecoveryComplete={() => clearPasswordRecovery?.()}
+          onClose={closeAuthDialog}
+          onHelp={() => { closeAuthDialog(); setHelpOpen(true) }}
+        />}
         {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
         <Toaster position="bottom-center" theme={theme} richColors closeButton />
       </div>
