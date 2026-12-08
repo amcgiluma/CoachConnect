@@ -908,11 +908,11 @@
   background: var(--surface-muted);
 }
 
-.coach-profile-form .profile-form-identity strong {
+.coach-profile-form .profile-form-identity > div > strong {
   font-size: 15px;
 }
 
-.coach-profile-form .profile-form-identity span {
+.coach-profile-form .profile-form-identity > div > span {
   font-size: 13px;
   color: var(--muted);
 }
@@ -948,6 +948,33 @@
   min-height: 112px;
   line-height: 1.55;
   resize: vertical;
+}
+
+.coach-profile-form .pro-location-field .location-input-shell {
+  min-height: 44px;
+  padding: 0 12px;
+  gap: 10px;
+}
+
+.coach-profile-form .pro-location-field .location-input-shell input {
+  min-height: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: 500 14px var(--body);
+}
+
+.coach-profile-form .pro-location-field .location-input-shell input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+.coach-profile-form .pro-location-field .location-status {
+  min-height: 0;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .coach-profile-form .profile-readonly-field strong {
