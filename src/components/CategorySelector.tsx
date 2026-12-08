@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { ArrowDown, ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Category } from '../data'
-import { getCategoryVisual } from '../lib/media'
+import { categoryImageSize, getCategoryVisual } from '../lib/media'
 import { getCategoryIcon } from './icons/trainingIcons'
 import { ParticleField } from './ParticleField'
 import { Button } from './ui/button'
@@ -348,8 +348,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                   <img
                     src={visual.webp}
                     alt=""
-                    width={800}
-                    height={600}
+                    {...categoryImageSize}
                     {...{ fetchpriority: selected ? 'high' : 'auto' }}
                     decoding="sync"
                     style={{ objectPosition: visual.objectPosition }}
@@ -362,13 +361,25 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
           <div className="home-category-grain" />
         </div>
 
-        <ParticleField accent={active.accent} active={visible && inView} reducedMotion={reducedMotion} />
+        <ParticleField
+          accent={active.accent}
+          active={visible && inView}
+          reducedMotion={reducedMotion}
+          stepId={preview.stepId}
+          direction={preview.direction}
+        />
         <div className="home-curtain" aria-hidden="true" />
         <div className="home-downward-horizon" aria-hidden="true" />
 
         <div className="home-category-layout">
           <div className="home-category-rail">
-            <h1 id="home-category-question">{t('home.question')}</h1>
+            <div className="home-category-rail-head">
+              <h1 id="home-category-question">{t('home.question')}</h1>
+              <span className="home-category-counter" aria-hidden="true">
+                <b>{String(preview.index + 1).padStart(2, '0')}</b>
+                <span>/{String(categories.length).padStart(2, '0')}</span>
+              </span>
+            </div>
             <div
               className="home-category-list"
               ref={rail}
@@ -409,10 +420,13 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                 <h2>{active.label}</h2>
                 <p>{active.examples.join(' · ')}</p>
               </div>
-              <Button className="home-category-search" size="lg" type="button" onClick={() => onSelect(active)}>
-                <span>{t('home.search')}</span>
-                <ArrowRight aria-hidden="true" />
-              </Button>
+              <div className="home-category-actions">
+                <Button className="home-category-search" size="lg" type="button" onClick={() => onSelect(active)}>
+                  <span>{t('home.search')}</span>
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+                <span className="home-category-meta">{t('home.meta')}</span>
+              </div>
             </div>
             <div className="home-mobile-dots" aria-hidden="true">
               {categories.map((item, index) => (

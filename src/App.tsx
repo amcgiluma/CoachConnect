@@ -20,7 +20,7 @@ import { HelpDialog } from './components/HelpDialog'
 import { getCategoryIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
-import { getCategoryVisual } from './lib/media'
+import { categoryImageSize, getCategoryVisual } from './lib/media'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, isRemoteCoach, type Category, type Coach, type CoachService, type Mode } from './data'
@@ -470,7 +470,7 @@ function CoachConnect() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
+      <Footer onHelp={() => setHelpOpen(true)} />
       {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
       {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
       <Toaster position="bottom-center" theme={theme} richColors closeButton />
@@ -718,7 +718,7 @@ function QuestionnaireContext({ category, answers, step, total, onChange }: { ca
     <aside className={`question-category-card accent-${category.accent}`} aria-label={`Especialidad elegida: ${category.label}`}>
       <picture className="question-category-photo" aria-hidden="true">
         <source srcSet={visual.avif} type="image/avif" />
-        <img src={visual.webp} alt="" width="800" height="600" decoding="async" style={{ objectPosition: visual.objectPosition }} />
+        <img src={visual.webp} alt="" {...categoryImageSize} decoding="async" style={{ objectPosition: visual.objectPosition }} />
       </picture>
       <div className="question-category-content">
         <span className="question-category-kicker">
