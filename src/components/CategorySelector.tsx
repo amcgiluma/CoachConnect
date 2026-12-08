@@ -40,14 +40,13 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const scene = useRef<HTMLDivElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
+  const featuredCue = useRef<HTMLAnchorElement>(null)
   const wheel = useRef({ time: -Infinity, lastSwitch: -Infinity, direction: 0, distance: 0, moved: false })
   const lastPageScroll = useRef(-Infinity)
-  const downPulseTimer = useRef<number | null>(null)
   const touchSwipe = useRef({ active: false, startX: 0, startY: 0, lastX: 0, locked: false, horizontal: false })
   const active = categories[preview.index]
   const rotating = playing && !reducedMotion && visible && inView
   const showFeaturedPreview = import.meta.env.DEV
-  const isAtEnd = preview.index === categories.length - 1
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -69,7 +68,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       media.removeEventListener('change', updateMotion)
       document.removeEventListener('visibilitychange', updateVisibility)
       observer?.disconnect()
-      if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
     }
   }, [])
 
@@ -112,7 +110,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     let targetY = 0
     let currentX = 0
     let currentY = 0
-    let lastClientY: number | null = null
     let rafId = 0
 
     function onMove(event: PointerEvent) {
@@ -125,23 +122,23 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       targetX = Math.max(-1, Math.min(1, nx)) * -15
       targetY = Math.max(-1, Math.min(1, ny)) * -11
 
-      // Reactively update ambient light focus & downward feedback when moving cursor downward
       layer!.style.setProperty('--light-x', `${Math.round(Math.max(10, Math.min(92, relX * 100)))}%`)
       layer!.style.setProperty('--light-y', `${Math.round(Math.max(10, Math.min(90, relY * 100)))}%`)
 
-      const dy = lastClientY === null ? 0 : event.clientY - lastClientY
-      lastClientY = event.clientY
-      if (relY > 0.7 || dy > 16) {
-        setDownwardCue(true)
-        if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
-        downPulseTimer.current = window.setTimeout(() => setDownwardCue(false), 1100)
+      const cueEl = featuredCue.current
+      if (cueEl) {
+        const cueRect = cueEl.getBoundingClientRect()
+        const nearX = Math.max(cueRect.left, Math.min(event.clientX, cueRect.right))
+        const nearY = Math.max(cueRect.top, Math.min(event.clientY, cueRect.bottom))
+        setDownwardCue(Math.hypot(event.clientX - nearX, event.clientY - nearY) <= 130)
+      } else {
+        setDownwardCue(false)
       }
     }
 
     function onLeave() {
       targetX = 0
       targetY = 0
-      lastClientY = null
       setDownwardCue(false)
     }
 
@@ -183,11 +180,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       if (direction < 0 && performance.now() - lastPageScroll.current < 180) {
         event.preventDefault()
         return
-      }
-      if (direction > 0) {
-        setDownwardCue(true)
-        if (downPulseTimer.current) window.clearTimeout(downPulseTimer.current)
-        downPulseTimer.current = window.setTimeout(() => setDownwardCue(false), 1200)
       }
       const gesture = wheel.current
       if (event.timeStamp - gesture.time > 140 || gesture.direction !== direction) {
@@ -305,7 +297,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     choose(nextIndex, direction)
   }
 
-  const cueLit = downwardCue || isAtEnd
+  const cueLit = downwardCue
 
   return (
     <section
@@ -421,7 +413,11 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
         </div>
 
         {showFeaturedPreview && (
-          <a className={`home-featured-cue${cueLit ? ' is-lit' : ''}`} href="#home-featured">
+          <a
+            ref={featuredCue}
+            className={`home-featured-cue${cueLit ? ' is-lit' : ''}`}
+            href="#home-featured"
+          >
             <span className="home-featured-cue-line" aria-hidden="true" />
             <span>{t('home.featured')}</span>
             <ArrowDown aria-hidden="true" />
