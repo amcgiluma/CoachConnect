@@ -780,7 +780,7 @@ function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, onCa
 
 type PublicCategory = {
   id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[]
-  image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
+  image_url?: string | null; image_hidden?: boolean; icon_key?: string | null; subcategory_icons?: (string | null)[]
 }
 
 function Home({ resetVersion = 0 }: { resetVersion?: number }) {
@@ -827,7 +827,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
     return {
       id: row.id, label: row.name,
       accent: existing?.accent ?? categories[index % categories.length].accent, examples: row.subcategories,
-      imageUrl: row.image_url, imageHidden: row.image_hidden, subcategoryIcons: row.subcategory_icons,
+      imageUrl: row.image_url, imageHidden: row.image_hidden, iconKey: row.icon_key, subcategoryIcons: row.subcategory_icons,
     }
   }) ?? categories
   const isEnglish = i18n.resolvedLanguage?.startsWith('en') ?? false

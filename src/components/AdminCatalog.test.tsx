@@ -7,7 +7,7 @@ import { AdminCatalog, type AdminCategory } from './AdminCatalog'
 vi.mock('../lib/api', () => ({ api: vi.fn(), ApiError: class ApiError extends Error {} }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('groups subcategories and submits a new one with its parent and a generated identifier', async () => {
+it('groups subcategories and submits a new one with its parent, generated identifier and chosen icon', async () => {
   const parent: AdminCategory = { id: 'martial', parent_id: null, slug: 'martial', name_es: 'Artes marciales', name_en: 'Martial arts', sort_order: 10, active: true, image_hidden: false }
   const child = { ...parent, id: 'thai', parent_id: parent.id, slug: 'muay-thai', name_es: 'Muay Thai', name_en: 'Muay Thai', sort_order: 7 }
   const created = vi.fn()
@@ -21,13 +21,46 @@ it('groups subcategories and submits a new one with its parent and a generated i
   fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: 'Esgrima histórica' } })
   fireEvent.change(screen.getByLabelText('Nombre en inglés'), { target: { value: 'Historical fencing' } })
   expect(screen.getByLabelText('Identificador interno')).toHaveValue('esgrima-historica')
-  fireEvent.click(screen.getByText('Icono de la subcategoría'))
+  fireEvent.click(screen.getByText('Icono'))
   fireEvent.click(screen.getByRole('radio', { name: 'Raqueta de tenis' }))
   fireEvent.click(screen.getByRole('button', { name: 'Crear subcategoría' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Esgrima histórica')
   expect(api).toHaveBeenCalledWith('/api/v1/admin/categories', {
     method: 'POST',
     body: JSON.stringify({ slug: 'esgrima-historica', name_es: 'Esgrima histórica', name_en: 'Historical fencing', parent_id: parent.id, sort_order: 17, active: true, icon_key: 'tennis' }),
+  })
+  expect(created).toHaveBeenCalledOnce()
+})
+
+it('filters icons by search and group and allows choosing an icon for a main category', async () => {
+  const existing: AdminCategory = { id: 'sport', parent_id: null, slug: 'sport', name_es: 'Preparación deportiva', name_en: 'Sports performance', sort_order: 50, active: true, image_hidden: false }
+  const created = vi.fn()
+  vi.mocked(api).mockResolvedValue({ ...existing, id: 'climb', slug: 'escalada', name_es: 'Escalada', name_en: 'Climbing', sort_order: 60, icon_key: 'climbing' })
+  render(<AdminCatalog categories={[existing]} onSaved={created} />)
+
+  fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: 'Escalada' } })
+  fireEvent.change(screen.getByLabelText('Nombre en inglés'), { target: { value: 'Climbing' } })
+  fireEvent.click(screen.getByText('Icono'))
+
+  const themes = screen.getByRole('combobox', { name: 'Temática de los iconos' })
+  fireEvent.change(themes, { target: { value: 'martial' } })
+  expect(screen.getByRole('radio', { name: 'Judo / Kimono' })).toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'Ballet' })).not.toBeInTheDocument()
+
+  fireEvent.change(themes, { target: { value: 'all' } })
+  const search = screen.getByRole('searchbox', { name: 'Buscar icono' })
+  fireEvent.change(search, { target: { value: 'artes marciales' } })
+  expect(screen.getByRole('radio', { name: 'Judo / Kimono' })).toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'Ballet' })).not.toBeInTheDocument()
+  fireEvent.change(search, { target: { value: 'mosqueton' } })
+  fireEvent.click(screen.getByRole('radio', { name: 'Escalada / Búlder' }))
+  expect(screen.getByText('Icono').closest('summary')).toHaveTextContent('Escalada / Búlder')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Crear categoría principal' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Escalada')
+  expect(api).toHaveBeenCalledWith('/api/v1/admin/categories', {
+    method: 'POST',
+    body: JSON.stringify({ slug: 'escalada', name_es: 'Escalada', name_en: 'Climbing', parent_id: null, sort_order: 60, active: true, icon_key: 'climbing' }),
   })
   expect(created).toHaveBeenCalledOnce()
 })
@@ -50,12 +83,12 @@ it('edits, archives and restores a category from the same directory', async () =
   expect(screen.getByLabelText('Nombre en español')).toHaveValue(parent.name_es)
   fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: edited.name_es } })
   fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Eliminar Artes marciales y defensa del catálogo' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Retirar Artes marciales y defensa del catálogo' }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar retirada' }))
   expect(await screen.findByText('No hay categorías principales en esta vista.')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar archivadas' }))
   fireEvent.click(screen.getByRole('button', { name: 'Restaurar Artes marciales y defensa' }))
-  expect(await screen.findByRole('button', { name: 'Eliminar Artes marciales y defensa del catálogo' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Retirar Artes marciales y defensa del catálogo' })).toBeInTheDocument()
   expect(api).toHaveBeenNthCalledWith(2, '/api/v1/admin/categories/martial', { method: 'DELETE' })
   expect(api).toHaveBeenNthCalledWith(3, '/api/v1/admin/categories/martial/restore', { method: 'PATCH' })
 })

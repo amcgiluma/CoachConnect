@@ -245,6 +245,7 @@ async def list_categories() -> list[Category]:
             id=row["slug"], name=row["name_es"], name_en=row["name_en"],
             subcategories=[item["name_es"] for item in children.get(row["id"], [])],
             subcategories_en=[item["name_en"] for item in children.get(row["id"], [])],
+            icon_key=row.get("icon_key"),
             subcategory_icons=[item.get("icon_key") for item in children.get(row["id"], [])],
             image_url=category_image_url(row), image_hidden=row.get("image_hidden", False),
         )

@@ -18,6 +18,7 @@ class Category(BaseModel):
     name_en: str
     subcategories: list[str] = []
     subcategories_en: list[str] = []
+    icon_key: str | None = None
     subcategory_icons: list[str | None] = []
     image_url: str | None = None
     image_hidden: bool = False
@@ -287,12 +288,6 @@ class CategoryWriteRequest(BaseModel):
     sort_order: int = Field(default=0, ge=0, le=10000)
     active: bool = True
     icon_key: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=64)
-
-    @model_validator(mode="after")
-    def validate_icon(self):
-        if self.icon_key and self.parent_id is None:
-            raise ValueError("Solo las subcategorías pueden elegir icono")
-        return self
 
 
 class CancellationRequest(BaseModel):

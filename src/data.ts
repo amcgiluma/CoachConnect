@@ -2,7 +2,7 @@ export type Mode = 'online' | 'presencial' | 'hibrido'
 
 export type Category = {
   id: string; label: string; examples: string[]; accent: string
-  imageUrl?: string | null; imageHidden?: boolean; subcategoryIcons?: (string | null)[]
+  imageUrl?: string | null; imageHidden?: boolean; iconKey?: string | null; subcategoryIcons?: (string | null)[]
 }
 export type CoachService = {
   id?: string; name: string; detail: string; price: number; duration?: number; packageSize?: number

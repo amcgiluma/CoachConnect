@@ -4,12 +4,11 @@ import {
   Languages,
   MapPin,
   SlidersHorizontal,
-  type LucideIcon,
 } from 'lucide-react'
 import type { Category } from './data'
-import { getTrainingIcon } from './components/icons/trainingIcons'
+import { getTrainingIcon, type TrainingIconComponent } from './components/icons/trainingIcons'
 
-export type QuestionnaireOption = { label: string; icon: LucideIcon }
+export type QuestionnaireOption = { label: string; icon: TrainingIconComponent }
 export type QuestionnaireStep = {
   title: string
   key: 'subcategory' | 'mode' | 'city' | 'budget' | 'language'
@@ -41,7 +40,10 @@ export function getQuestionnaireSteps(category: Category, answers: Record<string
     steps.unshift({
       title: disciplineTitles[category.id] || disciplineTitles.fitness,
       key: 'subcategory',
-      options: category.examples.map((label, index) => ({ label, icon: getTrainingIcon(label, category.id, category.subcategoryIcons?.[index]) })),
+      options: category.examples.map((label, index) => ({
+        label,
+        icon: getTrainingIcon(label, category.id, category.subcategoryIcons?.[index], category.iconKey),
+      })),
     })
   }
 

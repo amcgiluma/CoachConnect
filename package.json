@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.110.8",
+    "@tabler/icons-react": "^3.56.0",
     "@vitejs/plugin-react": "^6.0.3",
     "i18next": "26.3.6",
     "leaflet": "^1.9.4",
