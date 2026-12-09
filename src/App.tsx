@@ -1120,18 +1120,33 @@ function Results() {
     })
   }, [items, sort])
   const label = categories.find((item) => item.id === category)?.label || 'Entrenamientos'
+  const categoryAccent = categoryAccentClass(category)
   const discipline = search.get('subcategory')
   const city = search.get('city')
+  const rawBudget = search.get('budget')
+  const rawLanguage = search.get('language')
+  const activeCity = city && !city.startsWith('Cualquier') && mode !== 'online' ? city : ''
+  const activeBudget = rawBudget && rawBudget.startsWith('Hasta') ? rawBudget : ''
+  const activeLanguage = rawLanguage && rawLanguage !== 'Me da igual' ? rawLanguage : ''
+  const HeaderIcon = getTrainingIcon(discipline || label, category)
   const resultsPath = `/buscar?${search}`
   const trainingPath = (coach: Coach) => `/entrenadores/${coach.id}${coach.training?.id ? `?training=${encodeURIComponent(coach.training.id)}` : ''}`
   return (
     <section className="results-screen">
       <div className="results-head">
         <Link className="back-link" to="/">
-          <ArrowLeft /> Cambiar búsqueda
+          <ArrowLeft aria-hidden="true" /> Cambiar búsqueda
         </Link>
         <div className="results-title">
-          <h1>{discipline || label}</h1>
+          <div className={`results-title-main ${categoryAccent}`}>
+            <span className="results-discipline-emblem" aria-hidden="true">
+              <HeaderIcon />
+            </span>
+            <div>
+              {discipline && <p className="results-category-kicker">{label}</p>}
+              <h1>{discipline || label}</h1>
+            </div>
+          </div>
           {!loading && !loadError && (
             <div className="result-count">
               <strong>{shown.length}</strong>
@@ -1139,30 +1154,48 @@ function Results() {
             </div>
           )}
         </div>
-        {city && !city.startsWith('Cualquier') && mode !== 'online' && (
-          <p className="training-search-location"><MapPin aria-hidden="true" /> {city}</p>
+        {(activeCity || activeBudget || activeLanguage) && (
+          <div className="results-context-bar" aria-label="Criterios de búsqueda">
+            {activeCity && (
+              <span className="results-context-chip training-search-location">
+                <MapPin aria-hidden="true" /> {activeCity}
+              </span>
+            )}
+            {activeBudget && (
+              <span className="results-context-chip">
+                <CreditCard aria-hidden="true" /> {activeBudget}
+              </span>
+            )}
+            {activeLanguage && (
+              <span className="results-context-chip">
+                <Languages aria-hidden="true" /> {activeLanguage}
+              </span>
+            )}
+          </div>
         )}
       </div>
       <div className="results-toolbar">
-        <div className="mode-tabs">
+        <div className="mode-tabs" role="group" aria-label="Modalidad">
           {(
             [
-              ['all', 'Todos'],
-              ['online', 'Online'],
-              ['presencial', 'Presencial'],
+              ['all', 'Todos', null],
+              ['online', 'Online', Video],
+              ['presencial', 'Presencial', MapPin],
             ] as const
-          ).map(([value, text]) => (
+          ).map(([value, text, TabIcon]) => (
             <button key={value} className={mode === value ? 'active' : ''} aria-pressed={mode === value} onClick={() => setSearch((current) => {
               const next = new URLSearchParams(current)
               next.set('mode', text)
               return next
             })}>
+              {TabIcon && <TabIcon aria-hidden="true" />}
               {text}
             </button>
           ))}
         </div>
         <div className="toolbar-right">
           <label className="select-wrap">
+            <SlidersHorizontal aria-hidden="true" className="select-prefix-icon" />
             <span>Ordenar</span>
             <select value={sort} onChange={(event) => setSort(event.target.value)}>
               <option value="match">Mejor coincidencia</option>
@@ -1170,16 +1203,16 @@ function Results() {
               <option value="rating">Reputación</option>
               <option value="price">Precio por sesión</option>
             </select>
-            <ChevronDown />
+            <ChevronDown aria-hidden="true" className="select-chevron" />
           </label>
           <button className={`map-toggle ${mapOpen ? 'active' : ''}`} onClick={() => setMapOpen(!mapOpen)}>
-            <MapPin /> {mapOpen ? 'Ocultar mapa' : 'Ver mapa'}
+            <MapPin aria-hidden="true" /> {mapOpen ? 'Ocultar mapa' : 'Ver mapa'}
           </button>
         </div>
       </div>
       {!loading && relaxedFilter && (
         <div className="match-notice">
-          <Sparkles />
+          <SlidersHorizontal aria-hidden="true" />
           <span>
             Alternativas fuera de tu filtro de <strong>{relaxedFilter}</strong>.
           </span>
@@ -1188,13 +1221,23 @@ function Results() {
       <div className={`results-layout ${mapOpen && !loading && shown.length > 0 ? 'with-map' : ''}`}>
         <div className="coach-list">
           {loading && <LoadingBlock label="Buscando el mejor encaje" />}
-          {!loading && loadError && <div className="empty-state" role="alert"><Sparkles /><h2>No pudimos cargar los entrenamientos.</h2><p>{loadError} No mostramos perfiles de muestra para evitar confundirlos con datos reales.</p><Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button></div>}
+          {!loading && loadError && (
+            <div className="empty-state" role="alert">
+              <span className="empty-state-icon" aria-hidden="true"><Search /></span>
+              <h2>No pudimos cargar los entrenamientos.</h2>
+              <p>{loadError} No mostramos perfiles de muestra para evitar confundirlos con datos reales.</p>
+              <Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button>
+            </div>
+          )}
           {!loading && !loadError && shown.map((coach) => <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} />)}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
-              <Sparkles />
+              <span className="empty-state-icon" aria-hidden="true"><Search /></span>
               <h2>No encontramos entrenamientos para esta búsqueda.</h2>
-              <Link to="/">Cambiar búsqueda</Link>
+              <p>Prueba a cambiar la modalidad o ampliar la búsqueda desde el cuestionario.</p>
+              <Link className="button button-secondary button-md" to="/">
+                <ArrowLeft aria-hidden="true" /> Cambiar búsqueda
+              </Link>
             </div>
           )}
         </div>
@@ -1208,6 +1251,17 @@ function Results() {
   )
 }
 
+function modeIcon(mode: Mode) {
+  if (mode === 'online') return Video
+  if (mode === 'presencial') return MapPin
+  return Globe2
+}
+
+function categoryAccentClass(categoryId?: string) {
+  const accent = categories.find((item) => item.id === categoryId)?.accent || 'lime'
+  return `accent-${accent}`
+}
+
 function trainingFormat(training: CoachService) {
   const count = training.packageSize || 1
   if (training.offerType === 'recurring_plan') {
@@ -1216,48 +1270,95 @@ function trainingFormat(training: CoachService) {
       : training.cadenceWeeks
         ? `Elige un horario y repítelo cada ${training.cadenceWeeks === 2 ? 'dos semanas' : 'semana'}.`
         : 'Elige un horario para todo el plan.'
-    return { Icon: CalendarDays, label: `Plan de ${count} sesiones`, schedule }
+    return { Icon: CalendarDays, label: `Plan de ${count} sesiones`, schedule, tone: 'plan' as const }
   }
   if (training.offerType === 'flex_pack') {
-    return { Icon: Ticket, label: `Bono de ${count} sesiones`, schedule: 'Reserva cada clase después de comprar el bono.' }
+    return { Icon: Ticket, label: `Bono de ${count} sesiones`, schedule: 'Reserva cada clase después de comprar el bono.', tone: 'pack' as const }
   }
-  return { Icon: UserRound, label: 'Clase individual', schedule: 'Elige un horario al reservar.' }
+  return { Icon: UserRound, label: 'Clase individual', schedule: 'Elige un horario al reservar.', tone: 'single' as const }
 }
 
-function OfferLabel({ format }: { format: ReturnType<typeof trainingFormat> }) {
-  const { Icon, label } = format
-  return <span className="offer-format"><Icon aria-hidden="true" /> {label}</span>
+function OfferLabel({ format, dark = false }: { format: ReturnType<typeof trainingFormat>; dark?: boolean }) {
+  const { Icon, label, tone } = format
+  return <span className={`offer-format tone-${tone} ${dark ? 'on-dark' : ''}`}><Icon aria-hidden="true" /> {label}</span>
 }
 
 function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; resultsPath: string }) {
   const training = coach.training
   const Icon = getTrainingIcon(training?.discipline || coach.specialty, coach.category, training?.iconKey)
+  const modeValue = training?.mode || coach.mode
+  const ModeIcon = modeIcon(modeValue)
   const sessions = training?.packageSize || 1
   const format = training && trainingFormat(training)
   const showRating = coach.reviews >= 3
+  const accent = categoryAccentClass(coach.category)
+  const locationText = modeValue !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
   return (
-    <article>
+    <article className={`training-card-item ${accent}`}>
       <Link to={to} state={{ coach, resultsPath }} className="training-result">
-        <h2><Icon aria-hidden="true" /> {training?.name || coach.specialty}</h2>
-        {format && <div className="offer-summary"><OfferLabel format={format} /><small>{format.schedule}</small></div>}
-        <div className="training-result-coach">
-          <CoachAvatar coach={coach} className="training-avatar" />
-          <span>{coach.name}</span>
-          {coach.reviews > 0 && (
-            <span className="training-rating">
-              <Star aria-hidden="true" /> {showRating ? `${coach.rating.toLocaleString('es-ES')} · ` : ''}{coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}
+        <div className="training-result-body">
+          <span className="training-card-emblem" aria-hidden="true">
+            <Icon />
+          </span>
+          <div className="training-result-main">
+            <div className="training-result-kicker">
+              {format && <OfferLabel format={format} />}
+              {training?.discipline && (
+                <span className="training-discipline-tag">{training.discipline}</span>
+              )}
+            </div>
+            <h2>{training?.name || coach.specialty}</h2>
+            {format && <p className="training-result-schedule">{format.schedule}</p>}
+            <div className="training-result-facts">
+              <span>
+                <ModeIcon aria-hidden="true" />
+                {modeLabels[modeValue]}{locationText ? ` · ${locationText}` : ''}
+              </span>
+              {training?.duration && (
+                <span>
+                  <Clock3 aria-hidden="true" />
+                  {training.duration} min
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="training-result-aside">
+            {training && (
+              <div className="training-result-price">
+                <strong>{euroPrice.format(training.price)}</strong>
+                <small>{sessions > 1 ? 'total' : 'por sesión'}</small>
+                {sessions > 1 && <small className="training-unit-price">{euroPrice.format(coach.price)} por sesión</small>}
+              </div>
+            )}
+            <span className="training-result-arrow" aria-hidden="true">
+              <ArrowRight />
             </span>
-          )}
+          </div>
         </div>
-        <div className="training-result-details">
-          <span>{modeLabels[coach.mode]}{coach.mode !== 'online' && coach.city !== 'Online' ? ` · ${coach.city}` : ''}{training?.duration ? ` · ${training.duration} min` : ''}</span>
-          {training && (
-            <span className="training-result-price">
-              <strong>{euroPrice.format(training.price)}</strong>
-              <small>{sessions > 1 ? 'total' : 'por sesión'}</small>
-              {sessions > 1 && <small className="training-unit-price">{euroPrice.format(coach.price)} por sesión</small>}
-            </span>
-          )}
+        <div className="training-result-footer">
+          <div className="training-result-coach">
+            <CoachAvatar coach={coach} className="training-avatar" />
+            <div className="training-coach-meta">
+              <span className="training-coach-name">{coach.name}</span>
+              {coach.specialty && coach.specialty !== training?.name && (
+                <small>{coach.specialty}</small>
+              )}
+            </div>
+          </div>
+          <div className="training-result-signals">
+            {coach.reviews > 0 && (
+              <span className="training-rating">
+                <Star aria-hidden="true" />
+                {showRating && <strong>{coach.rating.toLocaleString('es-ES')}</strong>}
+                <span>{showRating ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+              </span>
+            )}
+            {coach.verified && (
+              <span className="training-verification">
+                <BadgeCheck aria-hidden="true" /> Verificado
+              </span>
+            )}
+          </div>
         </div>
       </Link>
     </article>
@@ -1468,86 +1569,169 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     if (!isRemoteCoach(coach.id)) return toast.error('Este perfil es de demostración y no admite mensajes. Elige un entrenador publicado.')
     setChatOpen(true)
   }
+  const activeMode = selectedService?.mode || coach.mode
+  const ActiveModeIcon = modeIcon(activeMode)
+  const CoachModeIcon = modeIcon(coach.mode)
+  const profileAccent = categoryAccentClass(initial?.category || coach.category)
+  const activeCity = activeMode !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
+  const activeDiscipline = selectedService?.discipline || matchedTraining?.discipline || ''
+
   return (
     <section className={`profile-screen ${preview ? 'is-preview' : ''}`}>
       {preview && (
         <div className="preview-banner">
           <span>
-            <Eye /> Así ven tu perfil los clientes
+            <Eye aria-hidden="true" /> Así ven tu perfil los clientes
           </span>
           <small>La reserva y el contacto están desactivados en la previsualización.</small>
           <Link to="/profesional">Volver a editar</Link>
         </div>
       )}
-      <Link className="back-link" to={preview ? '/profesional' : resultsPath}>
-        <ArrowLeft /> {preview ? 'Volver al panel' : 'Volver a resultados'}
-      </Link>
+      <div className="profile-top-nav">
+        <Link className="back-link" to={preview ? '/profesional' : resultsPath}>
+          <ArrowLeft aria-hidden="true" /> {preview ? 'Volver al panel' : 'Volver a resultados'}
+        </Link>
+      </div>
       {trainingLead ? (
-        <div className="training-profile-heading">
-          <h1><TrainingIcon aria-hidden="true" /> {selectedService?.name}</h1>
-          <div className="training-result-coach">
-            <CoachAvatar coach={coach} className="training-avatar" eager />
-            <strong>Con {coach.name}</strong>
-            {coach.reviews > 0 && <a className="training-rating" href="#coach-reviews"><Star aria-hidden="true" /> {coach.reviews >= 3 ? `${coach.rating.toLocaleString('es-ES')} · ` : ''}{coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</a>}
-            {coach.verified && <span className="training-verification"><BadgeCheck aria-hidden="true" /> Identidad y título verificados</span>}
+        <header className={`training-profile-heading ${profileAccent}`}>
+          <div className="training-profile-hero-top">
+            <span className="training-hero-emblem" aria-hidden="true">
+              <TrainingIcon />
+            </span>
+            <div className="training-profile-title-wrap">
+              <div className="training-profile-kicker">
+                {format && <OfferLabel format={format} />}
+                {activeDiscipline && <span className="training-discipline-tag">{activeDiscipline}</span>}
+              </div>
+              <h1>{selectedService?.name}</h1>
+            </div>
           </div>
-          {format && <OfferLabel format={format} />}
-          <p className="training-profile-facts">{modeLabels[selectedService?.mode || coach.mode]}{(selectedService?.mode || coach.mode) !== 'online' && coach.city !== 'Online' ? ` · ${coach.city}` : ''}{selectedService?.duration ? ` · ${selectedService.duration} min` : ''}</p>
-          {selectedService?.description && <p className="training-profile-description">{selectedService.description}</p>}
-        </div>
+          <div className="training-profile-facts">
+            <span>
+              <ActiveModeIcon aria-hidden="true" />
+              {modeLabels[activeMode]}{activeCity ? ` · ${activeCity}` : ''}
+            </span>
+            {selectedService?.duration && (
+              <span>
+                <Clock3 aria-hidden="true" />
+                {selectedService.duration} min
+              </span>
+            )}
+            {!profileLoading && (
+              <span>
+                {selectedService?.bookingMode === 'request'
+                  ? <><ShieldCheck aria-hidden="true" /> Con aprobación</>
+                  : <><Check aria-hidden="true" /> Reserva directa</>}
+              </span>
+            )}
+          </div>
+          {selectedService?.description && (
+            <p className="training-profile-description">{selectedService.description}</p>
+          )}
+          <div className="training-coach-strip">
+            <div className="training-coach-identity">
+              <CoachAvatar coach={coach} className="training-coach-avatar" eager />
+              <div className="training-coach-copy">
+                <strong>Con {coach.name}</strong>
+                {(coach.specialty || (coach.city && coach.city !== 'Online')) && (
+                  <span>
+                    {coach.specialty}
+                    {coach.specialty && coach.city && coach.city !== 'Online' ? ' · ' : ''}
+                    {coach.city && coach.city !== 'Online' ? coach.city : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="training-coach-signals">
+              {coach.reviews > 0 && (
+                <a className="training-rating-link" href="#coach-reviews">
+                  <Star aria-hidden="true" />
+                  {coach.reviews >= 3 && <strong>{coach.rating.toLocaleString('es-ES')}</strong>}
+                  <span>{coach.reviews >= 3 ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+                </a>
+              )}
+              {coach.verified && (
+                <span className="training-verification-badge">
+                  <BadgeCheck aria-hidden="true" /> Identidad y título verificados
+                </span>
+              )}
+            </div>
+          </div>
+        </header>
       ) : (
-        <div className="profile-hero">
+        <header className="profile-hero">
           <CoachAvatar coach={coach} className="profile-avatar" eager />
           <div className="profile-title">
             <div className="profile-title-line">
               <h1>{coach.name}</h1>
               {coach.onlineNow && <span className="live-badge">Disponible ahora</span>}
             </div>
-            <p>
-              {coach.specialty} · {coach.city}
+            <p className="profile-subtitle">
+              <CoachModeIcon aria-hidden="true" />
+              <span>
+                {coach.specialty} · {modeLabels[coach.mode]}
+                {coach.mode !== 'online' && coach.city && coach.city !== 'Online' ? ` · ${coach.city}` : ''}
+              </span>
             </p>
             <div className="profile-rating">
-              <Star fill="currentColor" />
-              <strong>{coach.reviews >= 3 ? coach.rating : 'Nuevo'}</strong>
-              <span>{coach.reviews} reseñas</span>
+              <a className="training-rating-link" href="#coach-reviews">
+                <Star fill="currentColor" aria-hidden="true" />
+                <strong>{coach.reviews >= 3 ? coach.rating.toLocaleString('es-ES') : 'Nuevo'}</strong>
+                <span>· {coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+              </a>
               {coach.verified && (
-                <span className="verified-copy">
-                  <BadgeCheck /> Identidad y título verificados
+                <span className="training-verification-badge">
+                  <BadgeCheck aria-hidden="true" /> Identidad y título verificados
                 </span>
               )}
             </div>
           </div>
-        </div>
+        </header>
       )}
       {trainingId && !selectedService && <p className="training-unavailable" role="status">Este entrenamiento ya no está disponible.</p>}
       <div className="profile-grid">
         {selectedService && format && (
           <aside className="booking-card training-booking" ref={bookingPanel} tabIndex={-1} aria-label="Reserva">
             <div className="booking-card-top">
-              <h2>{packageId ? 'Sesión incluida en tu bono' : trainingLead ? 'Reserva' : format.label}</h2>
-              <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price)}</strong>
-              {!packageId && (
-                <>
+              <div className="booking-card-head">
+                <h2>{packageId ? 'Sesión incluida en tu bono' : trainingLead ? 'Reserva' : format.label}</h2>
+                {trainingLead && !packageId && <OfferLabel format={format} dark />}
+              </div>
+              <div className="booking-price-block">
+                <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price)}</strong>
+                {!packageId && (
                   <span className="price-explanation">
                     {(selectedService.packageSize || 1) > 1
                       ? `Total · ${euroPrice.format(pricePerSession ?? selectedService.price)} por sesión`
                       : 'Por sesión'}
                   </span>
-                  <p className="offer-booking-step">{format.schedule}</p>
-                  {selectedService.offerType === 'flex_pack' && selectedService.expiryDays && (
-                    <small>Caduca a los {selectedService.expiryDays} días.</small>
+                )}
+              </div>
+              {!packageId && <p className="offer-booking-step">{format.schedule}</p>}
+              {(!packageId || !profileLoading) && (
+                <div className="booking-policies">
+                  {!packageId && selectedService.offerType === 'flex_pack' && selectedService.expiryDays && (
+                    <span className="booking-policy-item">
+                      <Ticket aria-hidden="true" /> Caduca a los {selectedService.expiryDays} días.
+                    </span>
                   )}
-                </>
-              )}
-              {!profileLoading && (
-                <>
-                  <small>{trainingLead ? 'Cancelación hasta 24 h antes' : `${selectedService.name} · cancelación hasta 24 h antes`}</small>
-                  {requiresSchedule && <small className="public-booking-policy"><Clock3 aria-hidden="true" /> Reserva con {formatBookingNotice(selectedService.bookingMode === 'request' ? selectedService.requestBookingNoticeMinutes : coach.minBookingNoticeMinutes)} · fechas hasta {selectedService.bookingWindowDays || 31} días</small>}
-                </>
+                  {!profileLoading && (
+                    <>
+                      <span className="booking-policy-item">
+                        <CalendarDays aria-hidden="true" /> {trainingLead ? 'Cancelación hasta 24 h antes' : `${selectedService.name} · cancelación hasta 24 h antes`}
+                      </span>
+                      {requiresSchedule && (
+                        <span className="booking-policy-item public-booking-policy">
+                          <Clock3 aria-hidden="true" /> Reserva con {formatBookingNotice(selectedService.bookingMode === 'request' ? selectedService.requestBookingNoticeMinutes : coach.minBookingNoticeMinutes)} · fechas hasta {selectedService.bookingWindowDays || 31} días
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
             </div>
             {!preview && requiresSchedule && (
-              <>
+              <div className="booking-calendar-section">
                 <p className="calendar-heading">
                   <CalendarDays aria-hidden="true" /> {flexibleRecurring ? 'Elige todas las fechas del plan' : selectedService?.offerType === 'recurring_plan' ? 'Horarios libres para toda la serie' : 'Horarios disponibles'}
                 </p>
@@ -1575,7 +1759,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                   }}
                   loading={slotsLoading}
                 />}
-              </>
+              </div>
             )}
             {!preview && selectedService?.offerType === 'recurring_plan' && !flexibleRecurring && selectedSlot?.occurrences && (
               <div className="series-preview" aria-live="polite">
@@ -1592,29 +1776,45 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 </ol>
               </div>
             )}
-            <Button className="full-button" onClick={reserve} disabled={profileLoading || preview || ownProfile || busy || !coach.verified || (requiresSchedule && (slotsLoading || (flexibleRecurring ? !slots.length : !selectedSlot))) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize)}>
-              {busy && <LoaderCircle className="spin" />} {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? 'Reservar plan y pagar' : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar clase y pagar') : 'Pendiente de verificación'}
-            </Button>
-            <button className="chat-cta" onClick={contact} disabled={profileLoading || preview || ownProfile}>
-              <MessageCircle /> Preguntar antes de reservar
-            </button>
+            <div className="booking-actions-stack">
+              <Button className="full-button" onClick={reserve} disabled={profileLoading || preview || ownProfile || busy || !coach.verified || (requiresSchedule && (slotsLoading || (flexibleRecurring ? !slots.length : !selectedSlot))) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize)}>
+                {busy && <LoaderCircle className="spin" aria-hidden="true" />}
+                {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? 'Reservar plan y pagar' : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar clase y pagar') : 'Pendiente de verificación'}
+                {!busy && !preview && !ownProfile && coach.verified && <ArrowRight aria-hidden="true" />}
+              </Button>
+              <button className="chat-cta" onClick={contact} disabled={profileLoading || preview || ownProfile}>
+                <MessageCircle aria-hidden="true" /> Preguntar antes de reservar
+              </button>
+            </div>
             {!profileLoading && <p className="booking-note">
-              <ShieldCheck /> {preview ? 'Completa los pasos de publicación para activar reservas y mensajes.' : selectedService?.bookingMode === 'request' ? `El cargo queda autorizado y solo se captura si el entrenador acepta en ${selectedService?.acceptanceWindowHours ?? 12} horas.` : 'Pago protegido por Stripe. La dirección exacta nunca se muestra antes de confirmar.'}
+              <ShieldCheck aria-hidden="true" /> {preview ? 'Completa los pasos de publicación para activar reservas y mensajes.' : selectedService?.bookingMode === 'request' ? `El cargo queda autorizado y solo se captura si el entrenador acepta en ${selectedService?.acceptanceWindowHours ?? 12} horas.` : 'Pago protegido por Stripe. La dirección exacta nunca se muestra antes de confirmar.'}
             </p>}
           </aside>
         )}
         <div className="profile-details">
           <section className="profile-block public-reviews" id="coach-reviews">
-            <h2>Reseñas del entrenador</h2>
-            {!trainingLead && coach.reviews >= 3 && <p>{coach.rating.toLocaleString('es-ES')} de 5 en {coach.reviews} reseñas</p>}
-            {publicReviews === null && <p>Cargando reseñas…</p>}
-            {publicReviews?.length === 0 && <p>{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>}
+            <div className="profile-section-head">
+              <h2>Reseñas del entrenador</h2>
+              {!trainingLead && coach.reviews >= 3 && (
+                <p className="reviews-summary-pill">
+                  <Star fill="currentColor" aria-hidden="true" />
+                  {coach.rating.toLocaleString('es-ES')} de 5 en {coach.reviews} reseñas
+                </p>
+              )}
+            </div>
+            {publicReviews === null && <p className="reviews-status-card">Cargando reseñas…</p>}
+            {publicReviews?.length === 0 && (
+              <div className="reviews-empty-card">
+                <Star aria-hidden="true" />
+                <p>{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>
+              </div>
+            )}
             {publicReviews?.map((item) => (
               <article key={item.id}>
                 <div>
                   <strong>{item.profiles?.display_name || 'Cliente verificado'}</strong>
-                  <span>
-                    <Star fill="currentColor" /> {item.rating}/5
+                  <span className="review-score-badge">
+                    <Star fill="currentColor" aria-hidden="true" /> {item.rating}/5
                   </span>
                 </div>
                 {item.comment && <p>{item.comment}</p>}
@@ -1629,46 +1829,99 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           </section>
           {coach.presentationVideoUrl && (
             <section className="profile-block presentation-video">
-              <h2>Vídeo de presentación</h2>
-              <video controls preload="metadata" src={coach.presentationVideoUrl}>
-                Tu navegador no puede reproducir este vídeo.
-              </video>
+              <div className="profile-section-head">
+                <h2>Vídeo de presentación</h2>
+              </div>
+              <div className="presentation-video-frame">
+                <video controls preload="metadata" src={coach.presentationVideoUrl}>
+                  Tu navegador no puede reproducir este vídeo.
+                </video>
+              </div>
             </section>
           )}
-          {!profileLoading && <section className="profile-block">
-            <h2>Cómo entrena</h2>
-            <p className="profile-bio">{coach.bio}</p>
-            <div className="tag-row large">
-              {coach.tags.map((tag) => (
-                <span key={tag}>{tag}</span>
-              ))}
-            </div>
-          </section>}
+          {!profileLoading && (
+            <section className="profile-block">
+              <div className="profile-section-head">
+                <h2>Cómo entrena</h2>
+              </div>
+              <div className="profile-bio-panel">
+                <p className="profile-bio">{coach.bio}</p>
+                {coach.tags.length > 0 && (
+                  <div className="tag-row large">
+                    {coach.tags.map((tag) => (
+                      <span key={tag}>{tag}</span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
           {!profileLoading && (!trainingLead || serviceOptions.length > 0) && (
             <section className="profile-block">
-              <h2>{trainingLead ? 'Otros entrenamientos' : 'Entrenamientos'}</h2>
+              <div className="profile-section-head">
+                <h2>{trainingLead ? 'Otros entrenamientos' : 'Entrenamientos'}</h2>
+                <span className="section-count-note">
+                  {serviceOptions.length} {serviceOptions.length === 1 ? 'opción' : 'opciones'}
+                </span>
+              </div>
               <div className="service-list">
-                {serviceOptions.map(({ item, index }) => (
-                  <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
-                    <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
-                    <span>
-                      <strong>{item.name}</strong>
-                      <OfferLabel format={trainingFormat(item)} />
-                      {item.detail && <small>{item.detail}</small>}
-                      {item.bookingMode === 'request' && <small>Requiere aprobación</small>}
-                      {item.availableWeekdays && <small className="service-availability-summary">{formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días</small>}
-                    </span>
-                    <b className="service-price">
-                      {euroPrice.format(item.price)}
-                      <small>
-                        {(item.packageSize || 1) > 1 ? 'total' : 'por sesión'}
-                      </small>
-                    </b>
-                  </button>
-                ))}
+                {serviceOptions.map(({ item, index }) => {
+                  const ServiceIcon = getTrainingIcon(item.discipline || item.name, coach.category, item.iconKey)
+                  const serviceMode = item.mode || coach.mode
+                  const ServiceModeIcon = modeIcon(serviceMode)
+                  const autoDetail = item.duration
+                    ? `${item.duration} min · ${modeLabels[serviceMode]}`.toLowerCase()
+                    : ''
+                  const extraDetail = item.description?.trim()
+                    || (item.detail && item.detail.trim().toLowerCase() !== autoDetail ? item.detail : '')
+                  return (
+                    <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
+                      <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
+                      <span className={`service-row-icon ${profileAccent}`} aria-hidden="true">
+                        <ServiceIcon />
+                      </span>
+                      <span className="service-row-copy">
+                        <span className="service-row-top">
+                          <strong>{item.name}</strong>
+                          <OfferLabel format={trainingFormat(item)} />
+                        </span>
+                        {extraDetail && <small className="service-row-detail">{extraDetail}</small>}
+                        <span className="service-row-meta">
+                          <span>
+                            <ServiceModeIcon aria-hidden="true" />
+                            {modeLabels[serviceMode]}
+                          </span>
+                          {item.duration && (
+                            <span>
+                              <Clock3 aria-hidden="true" />
+                              {item.duration} min
+                            </span>
+                          )}
+                          {item.bookingMode === 'request' && (
+                            <span>
+                              <ShieldCheck aria-hidden="true" />
+                              Requiere aprobación
+                            </span>
+                          )}
+                        </span>
+                        {item.availableWeekdays && (
+                          <small className="service-availability-summary">
+                            {formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días
+                          </small>
+                        )}
+                      </span>
+                      <b className="service-price">
+                        <span>{euroPrice.format(item.price)}</span>
+                        <small>
+                          {(item.packageSize || 1) > 1 ? 'total' : 'por sesión'}
+                        </small>
+                      </b>
+                    </button>
+                  )
+                })}
                 {!coach.services.length && (
                   <div className="profile-empty">
-                    <CalendarDays />
+                    <CalendarDays aria-hidden="true" />
                     <strong>Aún no hay servicios publicados</strong>
                   </div>
                 )}
