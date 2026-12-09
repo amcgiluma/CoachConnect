@@ -1180,3 +1180,104 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   .top-actions .login-button { padding-inline: 8px; }
   .top-actions .login-button svg { display: none; }
 }
+
+.training-result {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.training-result:hover { border-color: var(--ink); }
+.training-result:focus-visible, .training-booking:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.training-result h2, .training-profile-heading h1 {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.training-result h2 {
+  font: 700 clamp(20px, 3vw, 28px)/1.15 var(--display);
+  letter-spacing: -.04em;
+}
+
+.training-result h2 svg, .training-profile-heading h1 svg {
+  flex: 0 0 auto;
+  width: 1em;
+  height: 1em;
+  margin-top: .06em;
+}
+
+.training-result-coach, .training-result-details {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+
+.training-result-details {
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--muted);
+}
+
+.training-avatar { width: 32px; height: 32px; }
+.training-rating, .training-verification, .training-search-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.training-rating svg, .training-verification svg, .training-search-location svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.training-rating svg { color: var(--rating); fill: currentColor; }
+.training-verification { color: var(--success-ink); }
+.training-search-location { margin: 12px 0 0; color: var(--muted); }
+.training-result-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; }
+.training-result-price strong { color: var(--ink); font-size: 18px; font-variant-numeric: tabular-nums; }
+.training-result-price small { font-size: 12px; }
+.training-result-price .training-unit-price { flex-basis: 100%; }
+
+.training-profile-heading {
+  display: grid;
+  gap: 12px;
+  max-width: 1100px;
+  margin: clamp(24px, 5vw, 56px) auto 24px;
+}
+
+.training-profile-heading h1 {
+  font: 700 clamp(30px, 5vw, 58px)/1.06 var(--display);
+  letter-spacing: -.055em;
+}
+
+.training-profile-facts, .training-profile-description { margin: 0; }
+.training-profile-facts { color: var(--muted); }
+.training-profile-description { max-width: 65ch; overflow-wrap: anywhere; }
+.training-unavailable { max-width: 1100px; margin: 0 auto 20px; }
+
+.profile-grid > .training-booking { grid-column: 2; grid-row: 1; }
+.profile-grid > .profile-details { grid-column: 1; grid-row: 1; min-width: 0; }
+.training-booking h2 { margin: 0; font-size: 18px; }
+.training-booking, #coach-reviews { scroll-margin-top: 85px; }
+.profile-details .profile-block h2 { margin: 0 0 12px; font-size: 22px; }
+
+@media (max-width: 850px) {
+  .profile-grid > .training-booking, .profile-grid > .profile-details { grid-column: auto; grid-row: auto; }
+}

@@ -24,13 +24,13 @@ import { HelpDialog } from './components/HelpDialog'
 import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
 import { ServiceWizard } from './components/ServiceWizard'
 import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components/useProTabsStore'
-import { getCategoryIcon } from './components/icons/trainingIcons'
+import { getCategoryIcon, getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
 import { categoryImageSize, getCategoryVisual } from './lib/media'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { hasSupabase, supabase } from './lib/supabase'
-import { categories, coaches, isRemoteCoach, type Category, type Coach, type CoachService, type Mode } from './data'
+import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
 import './i18n'
 
@@ -51,6 +51,16 @@ type MatchApiCoach = {
   specialties: string[]
   match_reasons: string[]
   avatar_url?: string | null
+  training?: {
+    id: string
+    name: string
+    discipline?: string | null
+    icon_key?: string | null
+    duration_minutes?: number | null
+    price_cents: number
+    package_size: number
+    offer_type: CoachService['offerType']
+  } | null
 }
 type MatchApiResponse = {
   items: MatchApiCoach[]
@@ -137,7 +147,7 @@ type CoachServiceRecord = {
   available_weekdays?: number[]
   available_start_time?: string
   available_end_time?: string
-  categories?: { slug?: string; name_es?: string } | null
+  categories?: { slug?: string; name_es?: string; icon_key?: string | null } | null
   location_policy?: 'fixed_private' | 'travel' | 'agreed'
   public_area_label?: string | null
   private_location?: {
@@ -267,7 +277,7 @@ const CoachMap = lazy(() =>
 
 const mergeMessage = (items: ChatMessage[], row: ChatMessage) => (items.some((item) => item.id === row.id) ? items : [...items, row])
 
-const fallbackCoach = (row: MatchApiCoach): Coach => ({
+const coachFromMatch = (row: MatchApiCoach): Coach => ({
   id: row.id,
   name: row.name,
   initials: row.name
@@ -287,10 +297,22 @@ const fallbackCoach = (row: MatchApiCoach): Coach => ({
   nextSlot: row.next_slot,
   verified: row.verified,
   onlineNow: row.responds_now,
-  bio: 'Un enfoque claro, profesional y adaptado a tu objetivo.',
+  bio: '',
   avatarUrl: row.avatar_url || undefined,
   tags: [row.specialty, ...(row.specialties || []), ...(row.languages || []), row.mode === 'presencial' ? 'Presencial' : 'Online'],
-  services: [{ name: 'Sesión individual', detail: '60 min', price: row.price_from }],
+  services: coaches.find((coach) => coach.id === row.id)?.services || [],
+  training: row.training ? {
+    id: row.training.id,
+    name: row.training.name,
+    detail: '',
+    price: row.training.price_cents / 100,
+    duration: row.training.duration_minutes ?? undefined,
+    packageSize: row.training.package_size,
+    offerType: row.training.offer_type,
+    mode: row.mode,
+    discipline: row.training.discipline ?? undefined,
+    iconKey: row.training.icon_key ?? undefined,
+  } : undefined,
   matchReasons: row.match_reasons,
 })
 
@@ -300,19 +322,24 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
     .map((item) => ({
       id: item.id,
       name: item.name,
+      description: item.description,
+      mode: item.mode,
+      discipline: item.categories?.name_es,
+      iconKey: item.categories?.icon_key ?? undefined,
       detail: item.offer_type === 'recurring_plan'
         ? item.recurring_schedule_mode === 'flexible'
           ? `Serie de ${item.package_size} sesiones · eliges todas las fechas · pago único`
           : `Serie de ${item.package_size} sesiones · mismo día y hora cada ${item.cadence_weeks === 2 ? '2 semanas' : 'semana'} · pago único`
         : item.offer_type === 'flex_pack'
           ? `Bono de ${item.package_size} sesiones · eliges cada fecha después · caduca en ${item.expiry_days} días`
-          : `${item.duration_minutes} min · ${item.mode}`,
+          : `${item.duration_minutes} min · ${modeLabels[item.mode] || modeLabels[row.mode]}`,
       price: item.price_cents / 100,
       duration: item.duration_minutes,
       packageSize: item.package_size,
       offerType: item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single'),
       bookingMode: item.booking_mode || 'instant',
       requestBookingNoticeMinutes: item.request_booking_notice_minutes ?? 2160,
+      acceptanceWindowHours: item.acceptance_window_hours,
       expiryDays: item.expiry_days,
       cadenceWeeks: item.cadence_weeks,
       recurringScheduleMode: item.recurring_schedule_mode || (item.offer_type === 'recurring_plan' && item.cadence_weeks == null ? 'flexible' : 'fixed'),
@@ -1034,62 +1061,69 @@ function CityAutocompleteField({ initialValue = '', onValueChange }: { initialVa
 
 function Results() {
   const navigate = useNavigate()
-  const [search] = useSearchParams()
-  const requestedOnline = search.get('mode') === 'Online' || search.get('city')?.startsWith('Cualquier') === true
+  const [search, setSearch] = useSearchParams()
+  const requestedMode = search.get('mode')
+  const mode = requestedMode === 'Online' || (!requestedMode && search.get('city')?.startsWith('Cualquier'))
+    ? 'online'
+    : requestedMode === 'Presencial' ? 'presencial' : 'all'
   const [items, setItems] = useState<Coach[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [retryKey, setRetryKey] = useState(0)
   const [relaxedFilter, setRelaxedFilter] = useState<string | null>(null)
-  const [mode, setMode] = useState<'all' | 'online' | 'presencial'>(requestedOnline ? 'online' : 'all')
   const [sort, setSort] = useState('match')
   const [mapOpen, setMapOpen] = useState(false)
   const category = search.get('category') || 'fitness'
   useEffect(() => {
     setLoading(true)
     setLoadError('')
-    const rawMode = search.get('mode')
+    const controller = new AbortController()
     const rawBudget = search.get('budget')
     const language = search.get('language')
     const payload = {
       category,
       subcategory: search.get('subcategory'),
       city: search.get('city')?.startsWith('Cualquier') ? undefined : search.get('city'),
-      mode: requestedOnline || rawMode === 'Online' ? 'online' : rawMode === 'Presencial' ? 'presencial' : undefined,
+      mode: mode === 'all' ? undefined : mode,
       max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
       languages: language === 'Español' ? ['es'] : language === 'Inglés' ? ['en'] : [],
     }
     api<MatchApiResponse>('/api/v1/matching/search', {
       method: 'POST',
       body: JSON.stringify(payload),
+      signal: controller.signal,
     })
       .then((data) => {
-        setItems(data.items.map(fallbackCoach))
+        if (controller.signal.aborted) return
+        setItems(data.items.map(coachFromMatch))
         setRelaxedFilter(data.relaxed_filter)
       })
       .catch((error) => {
-        const message = error instanceof Error ? error.message : 'No pudimos consultar los entrenadores.'
+        if (controller.signal.aborted) return
+        const message = error instanceof Error ? error.message : 'No pudimos consultar los entrenamientos.'
         setItems([])
         setRelaxedFilter(null)
         setLoadError(message)
         toast.error(message)
       })
-      .finally(() => setLoading(false))
-  }, [category, requestedOnline, search, retryKey])
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [category, mode, search, retryKey])
   const shown = useMemo(() => {
-    const filtered = items.filter((coach) => (mode === 'all' || coach.mode === mode || coach.mode === 'hibrido') && (coach.category === category || !items.some((item) => item.category === category)))
-    const requestedSubcategory = search.get('subcategory')?.toLocaleLowerCase('es') || ''
-    const requestedCity = search.get('city')?.toLocaleLowerCase('es') || ''
-    return [...filtered].sort((a, b) => {
+    if (sort === 'match') return items
+    return [...items].sort((a, b) => {
       if (sort === 'price') return a.price - b.price
       if (sort === 'rating') return b.rating - a.rating || b.reviews - a.reviews
-      if (sort === 'availability') return Number(b.onlineNow) - Number(a.onlineNow)
-      const specialtyDifference = Number(b.category === category) - Number(a.category === category) || Number(Boolean(requestedSubcategory) && [b.specialty, ...b.tags].some((value) => value.toLocaleLowerCase('es').includes(requestedSubcategory))) - Number(Boolean(requestedSubcategory) && [a.specialty, ...a.tags].some((value) => value.toLocaleLowerCase('es').includes(requestedSubcategory)))
-      const locationDifference = Number(Boolean(requestedCity) && b.city.toLocaleLowerCase('es') === requestedCity) - Number(Boolean(requestedCity) && a.city.toLocaleLowerCase('es') === requestedCity)
-      return specialtyDifference || locationDifference || b.rating - a.rating || b.reviews - a.reviews || Number(b.onlineNow) - Number(a.onlineNow)
+      return Number(b.onlineNow) - Number(a.onlineNow)
     })
-  }, [items, mode, sort, category, search])
-  const label = categories.find((item) => item.id === category)?.label || 'Entrenadores'
+  }, [items, sort])
+  const label = categories.find((item) => item.id === category)?.label || 'Entrenamientos'
+  const discipline = search.get('subcategory')
+  const city = search.get('city')
+  const resultsPath = `/buscar?${search}`
+  const trainingPath = (coach: Coach) => `/entrenadores/${coach.id}${coach.training?.id ? `?training=${encodeURIComponent(coach.training.id)}` : ''}`
   return (
     <section className="results-screen">
       <div className="results-head">
@@ -1097,34 +1131,17 @@ function Results() {
           <ArrowLeft /> Cambiar búsqueda
         </Link>
         <div className="results-title">
-          <div>
-            <p className="eyebrow">Tu búsqueda</p>
-            <h1>
-              {label}
-              <span> que encajan contigo.</span>
-            </h1>
-          </div>
-          <div className="result-count">
-            <strong>{shown.length}</strong>
-            <small>
-              coincidencias
-              <br />
-              encontradas
-            </small>
-          </div>
-        </div>
-        <div className="answer-pills">
-          <span>
-            <b>Especialidad</b>
-            {label}
-          </span>
-          {search.get('city') && (
-            <span>
-              <b>Zona</b>
-              {search.get('city')}
-            </span>
+          <h1>{discipline || label}</h1>
+          {!loading && !loadError && (
+            <div className="result-count">
+              <strong>{shown.length}</strong>
+              <small>{shown.length === 1 ? 'resultado' : 'resultados'}</small>
+            </div>
           )}
         </div>
+        {city && !city.startsWith('Cualquier') && mode !== 'online' && (
+          <p className="training-search-location"><MapPin aria-hidden="true" /> {city}</p>
+        )}
       </div>
       <div className="results-toolbar">
         <div className="mode-tabs">
@@ -1135,7 +1152,11 @@ function Results() {
               ['presencial', 'Presencial'],
             ] as const
           ).map(([value, text]) => (
-            <button key={value} className={mode === value ? 'active' : ''} aria-pressed={mode === value} onClick={() => setMode(value)}>
+            <button key={value} className={mode === value ? 'active' : ''} aria-pressed={mode === value} onClick={() => setSearch((current) => {
+              const next = new URLSearchParams(current)
+              next.set('mode', text)
+              return next
+            })}>
               {text}
             </button>
           ))}
@@ -1145,9 +1166,9 @@ function Results() {
             <span>Ordenar</span>
             <select value={sort} onChange={(event) => setSort(event.target.value)}>
               <option value="match">Mejor coincidencia</option>
-              <option value="availability">Disponibilidad</option>
+              <option value="availability">Respuesta</option>
               <option value="rating">Reputación</option>
-              <option value="price">Precio</option>
+              <option value="price">Precio por sesión</option>
             </select>
             <ChevronDown />
           </label>
@@ -1156,30 +1177,30 @@ function Results() {
           </button>
         </div>
       </div>
-      {relaxedFilter && (
+      {!loading && relaxedFilter && (
         <div className="match-notice">
           <Sparkles />
           <span>
-            No encontramos una coincidencia completa. Hemos relajado <strong>{relaxedFilter}</strong> para enseñarte la alternativa más cercana.
+            Alternativas fuera de tu filtro de <strong>{relaxedFilter}</strong>.
           </span>
         </div>
       )}
-      <div className={`results-layout ${mapOpen ? 'with-map' : ''}`}>
+      <div className={`results-layout ${mapOpen && !loading && shown.length > 0 ? 'with-map' : ''}`}>
         <div className="coach-list">
           {loading && <LoadingBlock label="Buscando el mejor encaje" />}
-          {!loading && loadError && <div className="empty-state" role="alert"><Sparkles /><h2>No pudimos cargar los entrenadores.</h2><p>{loadError} No mostramos perfiles de muestra para evitar confundirlos con datos reales.</p><Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button></div>}
-          {!loading && !loadError && shown.map((coach, index) => <CoachCard key={coach.id} coach={coach} rank={index + 1} onClick={() => navigate(`/entrenadores/${coach.id}`, { state: { coach } })} />)}
+          {!loading && loadError && <div className="empty-state" role="alert"><Sparkles /><h2>No pudimos cargar los entrenamientos.</h2><p>{loadError} No mostramos perfiles de muestra para evitar confundirlos con datos reales.</p><Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button></div>}
+          {!loading && !loadError && shown.map((coach) => <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} />)}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
               <Sparkles />
-              <h2>Podemos abrir un poco la búsqueda.</h2>
-              <p>Prueba con otra modalidad o zona.</p>
+              <h2>No encontramos entrenamientos para esta búsqueda.</h2>
+              <Link to="/">Cambiar búsqueda</Link>
             </div>
           )}
         </div>
-        {mapOpen && (
+        {mapOpen && !loading && !loadError && shown.length > 0 && (
           <Suspense fallback={<LoadingBlock label="Cargando mapa" />}>
-            <CoachMap coaches={shown} onCoach={(coach) => navigate(`/entrenadores/${coach.id}`, { state: { coach } })} />
+            <CoachMap coaches={shown} onCoach={(coach) => navigate(trainingPath(coach), { state: { coach, resultsPath } })} />
           </Suspense>
         )}
       </div>
@@ -1187,54 +1208,35 @@ function Results() {
   )
 }
 
-function CoachCard({ coach, rank, onClick }: { coach: Coach; rank: number; onClick: () => void }) {
+function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; resultsPath: string }) {
+  const training = coach.training
+  const Icon = getTrainingIcon(training?.discipline || coach.specialty, coach.category, training?.iconKey)
+  const sessions = training?.packageSize || 1
+  const showRating = coach.reviews >= 3
   return (
-    <article className="coach-card" onClick={onClick} tabIndex={0} onKeyDown={(event) => event.key === 'Enter' && onClick()}>
-      <CoachAvatar coach={coach} className={`avatar avatar-${rank}`} />
-      <div className="coach-main">
-        <div className="coach-card-top">
-          <div>
-            <p className="coach-specialty">{coach.specialty}</p>
-            <h2>{coach.name}</h2>
-          </div>
-          <div className="rating">
-            <Star fill="currentColor" /> <strong>{coach.reviews >= 3 ? coach.rating : 'Nuevo'}</strong>
-            <span>({coach.reviews} relaciones)</span>
-          </div>
+    <article>
+      <Link to={to} state={{ coach, resultsPath }} className="training-result">
+        <h2><Icon aria-hidden="true" /> {training?.name || coach.specialty}</h2>
+        <div className="training-result-coach">
+          <CoachAvatar coach={coach} className="training-avatar" />
+          <span>{coach.name}</span>
+          {coach.reviews > 0 && (
+            <span className="training-rating">
+              <Star aria-hidden="true" /> {showRating ? `${coach.rating.toLocaleString('es-ES')} · ` : ''}{coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}
+            </span>
+          )}
         </div>
-        <p className="coach-bio">{coach.bio}</p>
-        {coach.matchReasons?.length ? (
-          <div className="match-reasons">
-            {coach.matchReasons.slice(0, 3).map((reason) => (
-              <span key={reason}>
-                <Check /> {reason}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <div className="coach-meta">
-          <span>
-            <MapPin /> {coach.city}
-          </span>
-          <span>
-            <Clock3 /> {coach.nextSlot}
-          </span>
-          <span className={coach.onlineNow ? 'is-live' : ''}>
-            <Zap /> {coach.onlineNow ? 'Responde ahora' : coach.response}
-          </span>
+        <div className="training-result-details">
+          <span>{modeLabels[coach.mode]}{coach.mode !== 'online' && coach.city !== 'Online' ? ` · ${coach.city}` : ''}{training?.duration ? ` · ${training.duration} min` : ''}</span>
+          {training && (
+            <span className="training-result-price">
+              <strong>{euroPrice.format(training.price)}</strong>
+              <small>{sessions > 1 ? `total · ${sessions} sesiones` : 'por sesión'}</small>
+              {sessions > 1 && <small className="training-unit-price">{euroPrice.format(coach.price)} por sesión</small>}
+            </span>
+          )}
         </div>
-        <div className="coach-card-bottom">
-          <div className="tag-row">
-            {coach.tags.slice(0, 2).map((tag) => (
-              <span key={tag}>{tag}</span>
-            ))}
-          </div>
-          <strong className="price-from">
-            Desde {coach.price} € <small>/ sesión</small>
-          </strong>
-        </div>
-      </div>
-      <ArrowRight className="card-arrow" />
+      </Link>
     </article>
   )
 }
@@ -1243,114 +1245,149 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const { coachId = '' } = useParams()
   const [profileSearch] = useSearchParams()
   const packageId = profileSearch.get('package')
-  const packageServiceId = profileSearch.get('service')
+  const trainingId = profileSearch.get('training')
+  const requestedServiceId = packageId ? profileSearch.get('service') : trainingId
   const location = useLocation()
   const navigate = useNavigate()
   const { user } = useAuth()
   const preview = profileSearch.get('preview') === '1' && user?.id === coachId
   const ownProfile = user?.id === coachId
-  const initial = (location.state as { coach?: Coach } | null)?.coach || coaches.find((item) => item.id === coachId)
+  const origin = location.state as { coach?: Coach; resultsPath?: string } | null
+  const resultsPath = origin?.resultsPath || '/buscar'
+  const initial = origin?.coach || coaches.find((item) => item.id === coachId)
   const [coach, setCoach] = useState<Coach | undefined>(initial)
   const [profileLoading, setProfileLoading] = useState(isRemoteCoach(coachId))
   const [profileError, setProfileError] = useState('')
-  const [service, setService] = useState(0)
+  const [service, setService] = useState(() => requestedServiceId
+    ? initial?.services.findIndex((item) => item.id === requestedServiceId) ?? -1
+    : 0)
+  const selectedService = coach?.services[service]
+  const bookingPanel = useRef<HTMLElement>(null)
   const [slot, setSlot] = useState('')
   const [recurringSlots, setRecurringSlots] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [slots, setSlots] = useState<AvailableSlot[]>([])
   const [slotsLoading, setSlotsLoading] = useState(false)
-  const [publicReviews, setPublicReviews] = useState<any[]>([])
+  const [publicReviews, setPublicReviews] = useState<any[] | null>(null)
   useEffect(() => {
     if (!isRemoteCoach(coachId)) return
+    const controller = new AbortController()
     setProfileLoading(true)
     setProfileError('')
     const endpoint = preview ? '/api/v1/coach/profile' : `/api/v1/coaches/${coachId}`
-    api<CoachProfileRecord>(endpoint)
+    api<CoachProfileRecord>(endpoint, { signal: controller.signal })
       .then((row) => {
+        if (controller.signal.aborted) return
         const mapped = coachFromProfile(row, initial)
         setCoach(mapped)
-        if (packageServiceId) {
-          const selectedIndex = mapped.services.findIndex((item) => item.id === packageServiceId)
-          if (selectedIndex >= 0) setService(selectedIndex)
-        }
+        setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
       })
-      .catch((error) => setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil'))
-      .finally(() => setProfileLoading(false))
-  }, [coachId, initial, packageServiceId, preview])
+      .catch((error) => {
+        if (!controller.signal.aborted) setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProfileLoading(false)
+      })
+    return () => controller.abort()
+  }, [coachId, initial, requestedServiceId, preview])
   useEffect(() => {
-    if (!isRemoteCoach(coachId) || preview) return
-    api<{ items: any[] }>(`/api/v1/coaches/${coachId}/reviews`)
-      .then((data) => setPublicReviews(data.items))
-      .catch(() => setPublicReviews([]))
+    if (!isRemoteCoach(coachId) || preview) {
+      setPublicReviews([])
+      return
+    }
+    const controller = new AbortController()
+    setPublicReviews(null)
+    api<{ items: any[] }>(`/api/v1/coaches/${coachId}/reviews`, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setPublicReviews(data.items)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPublicReviews([])
+      })
+    return () => controller.abort()
   }, [coachId, preview])
   useEffect(() => {
-    const selectedService = coach?.services[service]
-    if (preview) {
-      setSlots([])
-      setSlotsLoading(false)
-      return
-    }
-    if (!isRemoteCoach(coachId)) {
-      setSlots([])
-      setSlotsLoading(false)
-      return
-    }
-    if (!selectedService?.id) {
-      setSlots([])
-      setSlotsLoading(false)
-      return
-    }
     setSlot('')
     setRecurringSlots([])
+    setSlots([])
+    if (preview || !isRemoteCoach(coachId) || !selectedService?.id || (!packageId && selectedService.offerType === 'flex_pack')) {
+      setSlotsLoading(false)
+      return
+    }
+    const controller = new AbortController()
     setSlotsLoading(true)
-    api<{ items: Array<{ starts_at: string; ends_at: string; occurrences?: string[] }> }>(`/api/v1/coaches/${coachId}/slots?service_id=${selectedService.id}`)
-      .then(({ items }) =>
-        setSlots(
-          items.map((item) => ({
-            ...item,
-            label: new Date(item.starts_at).toLocaleString('es-ES', {
-              weekday: 'short',
-              day: '2-digit',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-          })),
-        ),
-      )
-      .catch(() => setSlots([]))
-      .finally(() => setSlotsLoading(false))
-  }, [coachId, coach?.services, preview, service])
+    api<{ items: Array<{ starts_at: string; ends_at: string; occurrences?: string[] }> }>(
+      `/api/v1/coaches/${coachId}/slots?service_id=${encodeURIComponent(selectedService.id)}`, { signal: controller.signal },
+    )
+      .then(({ items }) => {
+        if (controller.signal.aborted) return
+        setSlots(items.map((item) => ({
+          ...item,
+          label: new Date(item.starts_at).toLocaleString('es-ES', {
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        })))
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSlots([])
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSlotsLoading(false)
+      })
+    return () => controller.abort()
+  }, [coachId, selectedService, preview, packageId])
   if (profileLoading && isRemoteCoach(coachId)) return <LoadingPage />
   if (profileError && isRemoteCoach(coachId))
     return (
       <section className="auth-required">
         <h1>No pudimos abrir este perfil.</h1>
         <p>{profileError}</p>
-        <Link className="button button-primary button-md" to={preview ? '/profesional' : '/buscar'}>
+        <Link className="button button-primary button-md" to={preview ? '/profesional' : resultsPath}>
           Volver
         </Link>
       </section>
     )
   if (!coach) return <NotFound />
-  const selectedService = coach.services[service]
   const selectedSlot = slots.find((item) => item.starts_at === slot)
+  const requiresSchedule = Boolean(packageId) || selectedService?.offerType !== 'flex_pack'
   const flexibleRecurring = selectedService?.offerType === 'recurring_plan' && selectedService.recurringScheduleMode === 'flexible'
   const pricePerSession = selectedService?.packageSize && selectedService.packageSize > 1
     ? selectedService.price / selectedService.packageSize
     : selectedService?.price
+  const trainingLead = Boolean(trainingId && !packageId && selectedService)
+  const matchedTraining = initial?.training?.id === selectedService?.id ? initial?.training : undefined
+  const TrainingIcon = getTrainingIcon(
+    selectedService?.discipline || matchedTraining?.discipline || selectedService?.name || '',
+    initial?.category || coach.category,
+    selectedService?.iconKey || matchedTraining?.iconKey,
+  )
+  const serviceOptions = coach.services.map((item, index) => ({ item, index }))
+    .filter(({ index }) => !trainingLead || index !== service)
+  const chooseService = (index: number) => {
+    if (index === service) return
+    setSlot('')
+    setRecurringSlots([])
+    setSlots([])
+    setService(index)
+    if (trainingId) requestAnimationFrame(() => bookingPanel.current?.focus())
+  }
+
   const reserve = async () => {
     if (!user) return onAuth()
     if (ownProfile) return toast.error('No puedes reservar un entrenamiento contigo mismo.')
-    const selected = coach.services[service]
+    const selected = selectedService
     if (!selected) return toast.error('Este entrenador aún no tiene servicios disponibles.')
     if (isRemoteCoach(coach.id) && !selected.id) return toast.error('No pudimos cargar este servicio. Actualiza la página e inténtalo de nuevo.')
     if (flexibleRecurring && recurringSlots.length !== selected.packageSize) {
       return toast.error(`Elige las ${selected.packageSize} fechas del plan antes de continuar.`)
     }
-    if (!flexibleRecurring && (packageId || selected.offerType === 'recurring_plan' || !selected.packageSize || selected.packageSize <= 1)) {
-      if (!slot) return toast.error('Elige primero un horario.')
+    if (!flexibleRecurring && requiresSchedule) {
+      if (!selectedSlot) return toast.error('Elige primero un horario.')
     }
     setBusy(true)
     try {
@@ -1426,35 +1463,149 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           <Link to="/profesional">Volver a editar</Link>
         </div>
       )}
-      <Link className="back-link" to={preview ? '/profesional' : '/buscar'}>
+      <Link className="back-link" to={preview ? '/profesional' : resultsPath}>
         <ArrowLeft /> {preview ? 'Volver al panel' : 'Volver a resultados'}
       </Link>
-      <div className="profile-hero">
-        <CoachAvatar coach={coach} className="profile-avatar" eager />
-        <div className="profile-title">
-          <div className="profile-title-line">
-            <h1>{coach.name}</h1>
-            {coach.onlineNow && <span className="live-badge">Disponible ahora</span>}
+      {trainingLead ? (
+        <div className="training-profile-heading">
+          <h1><TrainingIcon aria-hidden="true" /> {selectedService?.name}</h1>
+          <div className="training-result-coach">
+            <CoachAvatar coach={coach} className="training-avatar" eager />
+            <strong>Con {coach.name}</strong>
+            {coach.reviews > 0 && <a className="training-rating" href="#coach-reviews"><Star aria-hidden="true" /> {coach.reviews >= 3 ? `${coach.rating.toLocaleString('es-ES')} · ` : ''}{coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</a>}
+            {coach.verified && <span className="training-verification"><BadgeCheck aria-hidden="true" /> Identidad y título verificados</span>}
           </div>
-          <p>
-            {coach.specialty} · {coach.city}
-          </p>
-          <div className="profile-rating">
-            <Star fill="currentColor" />
-            <strong>{coach.reviews >= 3 ? coach.rating : 'Nuevo'}</strong>
-            <span>{coach.reviews} reseñas</span>
-            {coach.verified && (
-              <span className="verified-copy">
-                <BadgeCheck /> Identidad y título verificados
-              </span>
-            )}
+          <p className="training-profile-facts">{modeLabels[selectedService?.mode || coach.mode]}{(selectedService?.mode || coach.mode) !== 'online' && coach.city !== 'Online' ? ` · ${coach.city}` : ''}{selectedService?.duration ? ` · ${selectedService.duration} min` : ''}</p>
+          {selectedService?.description && <p className="training-profile-description">{selectedService.description}</p>}
+        </div>
+      ) : (
+        <div className="profile-hero">
+          <CoachAvatar coach={coach} className="profile-avatar" eager />
+          <div className="profile-title">
+            <div className="profile-title-line">
+              <h1>{coach.name}</h1>
+              {coach.onlineNow && <span className="live-badge">Disponible ahora</span>}
+            </div>
+            <p>
+              {coach.specialty} · {coach.city}
+            </p>
+            <div className="profile-rating">
+              <Star fill="currentColor" />
+              <strong>{coach.reviews >= 3 ? coach.rating : 'Nuevo'}</strong>
+              <span>{coach.reviews} reseñas</span>
+              {coach.verified && (
+                <span className="verified-copy">
+                  <BadgeCheck /> Identidad y título verificados
+                </span>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
+      {trainingId && !selectedService && <p className="training-unavailable" role="status">Este entrenamiento ya no está disponible.</p>}
       <div className="profile-grid">
+        {selectedService && (
+          <aside className="booking-card training-booking" ref={bookingPanel} tabIndex={-1} aria-label="Reserva">
+            <div className="booking-card-top">
+              <h2>{packageId ? 'Sesión incluida en tu bono' : selectedService?.offerType === 'flex_pack' ? 'Bono flexible' : selectedService.offerType === 'recurring_plan' ? (flexibleRecurring ? 'Serie con fechas flexibles' : 'Serie con horario fijo') : 'Reserva'}</h2>
+              <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price)}</strong>
+              {!packageId && (
+                <span className="price-explanation">
+                  {(selectedService.packageSize || 1) > 1
+                    ? `Total por ${selectedService.packageSize} sesiones · ${euroPrice.format(pricePerSession ?? selectedService.price)} por sesión`
+                    : 'Por sesión'}
+                </span>
+              )}
+              <small>{trainingLead ? 'Cancelación hasta 24 h antes' : `${selectedService?.name} · cancelación hasta 24 h antes`}</small>
+              <small className="public-booking-policy"><Clock3 aria-hidden="true" /> Reserva con {formatBookingNotice(selectedService.bookingMode === 'request' ? selectedService.requestBookingNoticeMinutes : coach.minBookingNoticeMinutes)} · fechas hasta {selectedService.bookingWindowDays || 31} días</small>
+            </div>
+            {!preview && selectedService?.offerType === 'flex_pack' && !packageId && (
+              <div className="purchase-explainer">
+                <p>Tras comprar el bono, elige las fechas en «Mis reservas».</p>
+              </div>
+            )}
+            {!preview && requiresSchedule && (
+              <>
+                <p className="calendar-heading">
+                  <CalendarDays aria-hidden="true" /> {flexibleRecurring ? 'Elige todas las fechas del plan' : selectedService?.offerType === 'recurring_plan' ? 'Horarios libres para toda la serie' : 'Horarios disponibles'}
+                </p>
+                <AvailabilityCalendar
+                  slots={slots}
+                  value={slot}
+                  values={flexibleRecurring ? recurringSlots : undefined}
+                  selectionLimit={flexibleRecurring ? selectedService?.packageSize : undefined}
+                  onChange={(startsAt) => {
+                    if (!flexibleRecurring) return setSlot(startsAt)
+                    setRecurringSlots((current) => current.includes(startsAt)
+                      ? current.filter((item) => item !== startsAt)
+                      : current.length < (selectedService?.packageSize || 0)
+                        ? [...current, startsAt].sort()
+                        : current)
+                  }}
+                  loading={slotsLoading}
+                />
+              </>
+            )}
+            {!preview && selectedService?.offerType === 'recurring_plan' && !flexibleRecurring && selectedSlot?.occurrences && (
+              <div className="series-preview" aria-live="polite">
+                <strong>Estas son las {selectedSlot.occurrences.length} sesiones incluidas</strong>
+                <p>El primer horario fija toda la serie; todos estos huecos están libres ahora.</p>
+                <ol>
+                  {selectedSlot.occurrences.map((occurrence) => (
+                    <li key={occurrence}>
+                      {new Date(occurrence).toLocaleString('es-ES', {
+                        weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+                      })}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            <Button className="full-button" onClick={reserve} disabled={preview || ownProfile || busy || !coach.verified || (requiresSchedule && (slotsLoading || !slots.length)) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize)}>
+              {busy && <LoaderCircle className="spin" />} {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? `Reservar ${selectedService.packageSize} fechas y pagar` : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar y pagar') : 'Pendiente de verificación'}
+            </Button>
+            <button className="chat-cta" onClick={contact} disabled={preview || ownProfile}>
+              <MessageCircle /> Preguntar antes de reservar
+            </button>
+            <p className="booking-note">
+              <ShieldCheck /> {preview ? 'Completa los pasos de publicación para activar reservas y mensajes.' : selectedService?.bookingMode === 'request' ? `El cargo queda autorizado y solo se captura si el entrenador acepta en ${selectedService?.acceptanceWindowHours ?? 12} horas.` : 'Pago protegido por Stripe. La dirección exacta nunca se muestra antes de confirmar.'}
+            </p>
+          </aside>
+        )}
         <div className="profile-details">
+          <section className="profile-block public-reviews" id="coach-reviews">
+            <h2>Reseñas del entrenador</h2>
+            {!trainingLead && coach.reviews >= 3 && <p>{coach.rating.toLocaleString('es-ES')} de 5 en {coach.reviews} reseñas</p>}
+            {publicReviews === null && <p>Cargando reseñas…</p>}
+            {publicReviews?.length === 0 && <p>{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>}
+            {publicReviews?.map((item) => (
+              <article key={item.id}>
+                <div>
+                  <strong>{item.profiles?.display_name || 'Cliente verificado'}</strong>
+                  <span>
+                    <Star fill="currentColor" /> {item.rating}/5
+                  </span>
+                </div>
+                {item.comment && <p>{item.comment}</p>}
+                {item.review_replies?.[0] && (
+                  <blockquote>
+                    <b>Respuesta del entrenador</b>
+                    {item.review_replies[0].body}
+                  </blockquote>
+                )}
+              </article>
+            ))}
+          </section>
+          {coach.presentationVideoUrl && (
+            <section className="profile-block presentation-video">
+              <h2>Vídeo de presentación</h2>
+              <video controls preload="metadata" src={coach.presentationVideoUrl}>
+                Tu navegador no puede reproducir este vídeo.
+              </video>
+            </section>
+          )}
           <section className="profile-block">
-            <p className="eyebrow">Cómo entrena</p>
+            <h2>Cómo entrena</h2>
             <p className="profile-bio">{coach.bio}</p>
             <div className="tag-row large">
               {coach.tags.map((tag) => (
@@ -1462,156 +1613,38 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
               ))}
             </div>
           </section>
-          <section className="profile-block">
-            <div className="section-title">
-              <p className="eyebrow">Servicios</p>
-              {coach.services.length > 0 && <span>Elige una opción</span>}
-            </div>
-            <div className="service-list">
-              {coach.services.map((item, index) => (
-                <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => setService(index)} key={item.name}>
-                  <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
-                  <span>
-                    <strong>{item.name}</strong>
-                    <small>
-                      {item.detail} · {item.bookingMode === 'request' ? 'requiere aprobación' : 'reserva inmediata'}
-                    </small>
-                    {item.availableWeekdays && <small className="service-availability-summary">{formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días</small>}
-                  </span>
-                  <b className="service-price">
-                    {item.price} €
-                    <small>
-                      {item.offerType === 'single'
-                        ? 'por sesión'
-                        : `${(item.price / Math.max(1, item.packageSize || 1)).toFixed(2)} €/sesión · total`}
-                    </small>
-                  </b>
-                </button>
-              ))}
-              {!coach.services.length && (
-                <div className="profile-empty">
-                  <CalendarDays />
-                  <strong>Aún no hay servicios publicados</strong>
-                  <span>Así se verá el estado vacío hasta que añadas el primero.</span>
-                </div>
-              )}
-            </div>
-          </section>
-          {coach.presentationVideoUrl && (
-            <section className="profile-block presentation-video">
-              <div className="section-title">
-                <div>
-                  <p className="eyebrow">Conoce a tu entrenador</p>
-                  <h2>Vídeo de presentación</h2>
-                </div>
-                <span>Revisado por CoachConnect</span>
-              </div>
-              <video controls preload="metadata" src={coach.presentationVideoUrl}>
-                Tu navegador no puede reproducir este vídeo.
-              </video>
-            </section>
-          )}
-          <section className="profile-block review-highlight">
-            <div>
-              <p className="eyebrow">Reputación</p>
-              <p>{coach.reviews >= 3 ? `${coach.rating} sobre 5 en ${coach.reviews} relaciones verificadas.` : coach.reviews > 0 ? `${coach.reviews} relaciones verificadas; mostraremos la media al llegar a 3.` : 'Este perfil todavía no tiene valoraciones.'}</p>
-              <span>{coach.reviews > 0 ? 'Estrellas, fiabilidad y respuesta se calculan por separado.' : 'Las reseñas aparecerán después de sesiones reales.'}</span>
-            </div>
-            <Star fill="currentColor" />
-          </section>
-          {publicReviews.length > 0 && (
-            <section className="profile-block public-reviews">
-              <div className="section-title">
-                <p className="eyebrow">Comentarios verificados</p>
-                <span>{publicReviews.length} clientes</span>
-              </div>
-              {publicReviews.map((item) => (
-                <article key={item.id}>
-                  <div>
-                    <strong>{item.profiles?.display_name || 'Cliente verificado'}</strong>
+          {(!trainingLead || serviceOptions.length > 0) && (
+            <section className="profile-block">
+              <h2>{trainingLead ? 'Otros entrenamientos' : 'Entrenamientos'}</h2>
+              <div className="service-list">
+                {serviceOptions.map(({ item, index }) => (
+                  <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
+                    <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
                     <span>
-                      <Star fill="currentColor" /> {item.rating}/5
+                      <strong>{item.name}</strong>
+                      <small>
+                        {item.detail} · {item.bookingMode === 'request' ? 'requiere aprobación' : 'reserva inmediata'}
+                      </small>
+                      {item.availableWeekdays && <small className="service-availability-summary">{formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días</small>}
                     </span>
+                    <b className="service-price">
+                      {euroPrice.format(item.price)}
+                      <small>
+                        {(item.packageSize || 1) > 1 ? 'total' : 'por sesión'}
+                      </small>
+                    </b>
+                  </button>
+                ))}
+                {!coach.services.length && (
+                  <div className="profile-empty">
+                    <CalendarDays />
+                    <strong>Aún no hay servicios publicados</strong>
                   </div>
-                  <p>{item.comment || 'Valoración sin comentario.'}</p>
-                  {item.review_replies?.[0] && (
-                    <blockquote>
-                      <b>Respuesta del entrenador</b>
-                      {item.review_replies[0].body}
-                    </blockquote>
-                  )}
-                </article>
-              ))}
+                )}
+              </div>
             </section>
           )}
         </div>
-        <aside className="booking-card">
-          <div className="booking-card-top">
-            <p className="eyebrow">{packageId ? 'Sesión incluida en tu bono' : flexibleRecurring ? 'Serie con fechas flexibles' : selectedService?.offerType === 'recurring_plan' ? 'Serie con patrón fijo' : selectedService?.offerType === 'flex_pack' ? 'Bono flexible' : 'Tu próxima sesión'}</p>
-            <strong>{coach.services.length ? (packageId ? '0 €' : `${selectedService?.price} €`) : 'Sin servicios'}</strong>
-            {selectedService && !packageId && (
-              <span className="price-explanation">
-                {selectedService.offerType === 'single'
-                  ? 'Precio de esta sesión.'
-                  : `Pago único por ${selectedService.packageSize} sesiones · ${pricePerSession?.toFixed(2)} € por sesión. No es una cuota semanal ni mensual.`}
-              </span>
-            )}
-            <small>{selectedService ? `${selectedService.name} · cancelación disponible solo hasta 24 h antes` : 'Añade un servicio para que puedan reservarte'}</small>
-            {selectedService && <small className="public-booking-policy"><Clock3 /> Reserva con {formatBookingNotice(coach.minBookingNoticeMinutes)} · fechas hasta {selectedService.bookingWindowDays || 31} días</small>}
-          </div>
-          {!preview && selectedService?.offerType === 'flex_pack' && !packageId && (
-            <div className="purchase-explainer">
-              <strong>¿Cuándo eliges los días?</strong>
-              <p>Después de comprar. El bono aparecerá en “Mis reservas” y podrás reservar cada sesión, una a una, entre los huecos libres.</p>
-            </div>
-          )}
-          {!preview && coach.services.length > 0 && (packageId || coach.services[service]?.offerType === 'recurring_plan' || !coach.services[service]?.packageSize || coach.services[service]!.packageSize! <= 1) && (
-            <>
-              <p className="calendar-heading">
-                <CalendarDays /> {flexibleRecurring ? 'Elige todas las fechas del plan' : coach.services[service]?.offerType === 'recurring_plan' ? 'Horarios libres para toda la serie' : 'Horarios disponibles'}
-              </p>
-              <AvailabilityCalendar
-                slots={slots}
-                value={slot}
-                values={flexibleRecurring ? recurringSlots : undefined}
-                selectionLimit={flexibleRecurring ? selectedService?.packageSize : undefined}
-                onChange={(startsAt) => {
-                  if (!flexibleRecurring) return setSlot(startsAt)
-                  setRecurringSlots((current) => current.includes(startsAt)
-                    ? current.filter((item) => item !== startsAt)
-                    : current.length < (selectedService?.packageSize || 0)
-                      ? [...current, startsAt].sort()
-                      : current)
-                }}
-                loading={slotsLoading}
-              />
-            </>
-          )}
-          {!preview && selectedService?.offerType === 'recurring_plan' && !flexibleRecurring && selectedSlot?.occurrences && (
-            <div className="series-preview" aria-live="polite">
-              <strong>Estas son las {selectedSlot.occurrences.length} sesiones incluidas</strong>
-              <p>El primer horario fija toda la serie; todos estos huecos están libres ahora.</p>
-              <ol>
-                {selectedSlot.occurrences.map((occurrence) => (
-                  <li key={occurrence}>
-                    {new Date(occurrence).toLocaleString('es-ES', {
-                      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-                    })}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-          <Button className="full-button" onClick={reserve} disabled={preview || ownProfile || busy || !coach.verified || !coach.services.length || ((Boolean(packageId) || coach.services[service]?.offerType === 'recurring_plan' || !coach.services[service]?.packageSize || coach.services[service]!.packageSize! <= 1) && !slots.length) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize)}>
-            {busy && <LoaderCircle className="spin" />} {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? `Reservar ${selectedService.packageSize} fechas y pagar` : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar y pagar') : 'Pendiente de verificación'}
-          </Button>
-          <button className="chat-cta" onClick={contact} disabled={preview || ownProfile}>
-            <MessageCircle /> Preguntar antes de reservar
-          </button>
-          <p className="booking-note">
-            <ShieldCheck /> {preview ? 'Completa los pasos de publicación para activar reservas y mensajes.' : coach.services[service]?.bookingMode === 'request' ? 'El cargo queda autorizado y solo se captura si el entrenador acepta en 12 horas.' : 'Pago protegido por Stripe. La dirección exacta nunca se muestra antes de confirmar.'}
-          </p>
-        </aside>
       </div>
       {chatOpen && <QuickChat coach={coach} onClose={() => setChatOpen(false)} />}
     </section>

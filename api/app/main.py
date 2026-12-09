@@ -52,6 +52,7 @@ from .schemas import (
     CustomVideoLinkRequest,
     MatchRequest,
     MatchResponse,
+    MatchTraining,
     MessageCreateRequest,
     MfaNicknameRequest,
     NotificationPreferenceUpdateRequest,
@@ -256,7 +257,7 @@ def rank_coaches(
         else:
             failed_filters.add("especialidad")
 
-        searchable_specialties = [coach.specialty, *coach.specialties]
+        searchable_specialties = coach.specialties if coach.training else [coach.specialty, *coach.specialties]
         subcategory_match = bool(requested_subcategory and any(
             requested_subcategory in normalize_matching_text(value)
             or normalize_matching_text(value) in requested_subcategory
@@ -303,11 +304,11 @@ def rank_coaches(
                 eligible = candidates
                 relaxed_filter = criterion
                 break
-    if not eligible:
-        eligible = [item for item in ranked if "especialidad" not in item[2]]
-
     eligible.sort(key=lambda item: item[0], reverse=True)
-    return MatchResponse(items=[coach for _, coach, _ in eligible], relaxed_filter=relaxed_filter)
+    best_by_coach: dict[str, CoachSummary] = {}
+    for _, coach, _ in eligible:
+        best_by_coach.setdefault(coach.id, coach)
+    return MatchResponse(items=list(best_by_coach.values()), relaxed_filter=relaxed_filter)
 
 
 PUBLIC_COACH_SELECT = (
@@ -315,8 +316,8 @@ PUBLIC_COACH_SELECT = (
     "languages,preferred_video_provider,profiles(display_name,avatar_url),"
     "coach_services(id,category_id,name,description,mode,duration_minutes,price_cents,package_size,active,"
     "offer_type,booking_mode,expiry_days,cadence_weeks,acceptance_window_hours,request_booking_notice_minutes,"
-    "booking_window_days,available_weekdays,available_start_time,available_end_time,"
-    "categories(id,slug,name_es,parent_id))"
+    "booking_window_days,available_weekdays,available_start_time,available_end_time,recurring_schedule_mode,"
+    "categories(id,slug,name_es,parent_id,icon_key))"
 )
 
 
@@ -326,7 +327,7 @@ def normalize_matching_text(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", without_accents).strip()
 
 
-async def remote_coaches(requested_category: str | None = None) -> list[CoachSummary]:
+async def remote_coaches() -> list[CoachSummary]:
     if not db.ready:
         if settings.demo_mode and settings.environment in {"development", "test", "testing"}:
             return COACHES
@@ -339,51 +340,49 @@ async def remote_coaches(requested_category: str | None = None) -> list[CoachSum
     category_rows = await db.select("categories", select="id,slug,parent_id", active="eq.true")
     categories_by_id = {item["id"]: item for item in category_rows}
 
-    def root_category_slug(service: dict[str, Any]) -> str:
-        category = service.get("categories") or {}
-        parent = categories_by_id.get(category.get("parent_id"))
-        return (parent or category).get("slug", "fitness")
-
     result: list[CoachSummary] = []
     for row in rows:
         services = [item for item in row.get("coach_services", []) if item.get("active")]
-        if not services:
-            continue
-        compatible_services = [item for item in services if root_category_slug(item) == requested_category]
-        primary = min(compatible_services or services, key=lambda item: item["price_cents"])
-        specialty_values = list(dict.fromkeys(
-            value
-            for service in (compatible_services or services)
-            for value in (
-                service.get("name"), service.get("description"),
-                (service.get("categories") or {}).get("name_es"),
-                (service.get("categories") or {}).get("slug"),
+        # Keep the cheapest offer first when several offers from this coach fit equally well.
+        services.sort(key=lambda item: (item["price_cents"] / (item.get("package_size") or 1), item["price_cents"], item["id"]))
+        for service in services:
+            category = service.get("categories") or {}
+            parent = categories_by_id.get(category.get("parent_id"))
+            package_size = service.get("package_size") or 1
+            training = MatchTraining(
+                id=service["id"],
+                name=service["name"],
+                discipline=category.get("name_es"),
+                icon_key=category.get("icon_key"),
+                duration_minutes=service.get("duration_minutes"),
+                price_cents=service["price_cents"],
+                package_size=package_size,
+                offer_type=service.get("offer_type") or ("flex_pack" if package_size > 1 else "single"),
             )
-            if value
-        ))
-        result.append(CoachSummary(
-            id=row["user_id"],
-            name=(row.get("profiles") or {}).get("display_name", "Entrenador CoachConnect"),
-            avatar_url=(row.get("profiles") or {}).get("avatar_url"),
-            specialty=row["headline"] or primary["name"],
-            category=root_category_slug(primary),
-            mode=row["mode"],
-            city=row.get("city") or "Online",
-            rating=float(row["rating"]),
-            reviews=row["review_count"],
-            price_from=primary["price_cents"] / 100,
-            next_slot="Consulta su agenda",
-            responds_now=row["responds_now"],
-            verified=row["verification_status"] == "verified",
-            languages=row.get("languages") or ["es"],
-            specialties=specialty_values,
-        ))
+            result.append(CoachSummary(
+                id=row["user_id"],
+                name=(row.get("profiles") or {}).get("display_name", "Entrenador CoachConnect"),
+                avatar_url=(row.get("profiles") or {}).get("avatar_url"),
+                specialty=row["headline"] or training.name,
+                category=(parent or category).get("slug", "fitness"),
+                mode=service.get("mode") or row["mode"],
+                city=row.get("city") or "Online",
+                rating=float(row["rating"]),
+                reviews=row["review_count"],
+                price_from=training.price_cents / (100 * package_size),
+                next_slot="Consulta su agenda",
+                responds_now=row["responds_now"],
+                verified=row["verification_status"] == "verified",
+                languages=row.get("languages") or ["es"],
+                specialties=[value for value in (training.name, service.get("description"), training.discipline, category.get("slug")) if value],
+                training=training,
+            ))
     return result
 
 
 @app.post("/api/v1/matching/search", response_model=MatchResponse, tags=["matching"])
 async def match_coaches(request: MatchRequest) -> MatchResponse:
-    return rank_coaches(await remote_coaches(request.category), request)
+    return rank_coaches(await remote_coaches(), request)
 
 
 @app.get("/api/v1/coaches/{coach_id}", tags=["catalog"])

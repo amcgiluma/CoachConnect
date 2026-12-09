@@ -273,13 +273,52 @@ def test_remote_coach_uses_parent_category_and_only_verified_profiles(monkeypatc
     database = PublicCoachDatabase()
     monkeypatch.setattr(main_module, "db", database)
 
-    rows = asyncio.run(main_module.remote_coaches("fitness"))
+    rows = asyncio.run(main_module.remote_coaches())
 
     assert rows[0].category == "fitness"
     coach_query = next(item for item in database.selects if item[0] == "coach_profiles")
     assert coach_query[2]["verification_status"] == "eq.verified"
     assert "stripe_account_id" not in coach_query[1]
     assert not coach_query[1].startswith("*")
+
+
+def test_matching_selects_one_offer_that_meets_the_filters(monkeypatch) -> None:
+    class TrainingDatabase(PublicCoachDatabase):
+        async def select(self, table: str, select: str = "*", **filters):
+            rows = await super().select(table, select, **filters)
+            if table == "coach_profiles":
+                service = rows[0]["coach_services"][0]
+                rows[0]["headline"] = "También enseño boxeo"
+                rows[0]["coach_services"] = [
+                    {**service, "id": "strength", "name": "Fuerza inicial", "mode": "presencial", "price_cents": 2000},
+                    {**service, "id": "boxing-studio", "name": "Boxeo presencial", "mode": "presencial", "price_cents": 4000},
+                    {**service, "id": "boxing-online", "name": "Bono de boxeo", "mode": "online",
+                     "price_cents": 10000, "package_size": 4, "offer_type": "flex_pack"},
+                    {**service, "id": "boxing-inactive", "name": "Boxeo antiguo", "mode": "presencial", "price_cents": 1500, "active": False},
+                ]
+            return rows
+
+    monkeypatch.setattr(main_module, "db", TrainingDatabase())
+    query = {"category": "fitness", "subcategory": "Boxeo", "max_price": 30}
+    online = client.post("/api/v1/matching/search", json={**query, "mode": "online"}).json()
+
+    assert online["relaxed_filter"] is None
+    assert len(online["items"]) == 1
+    assert online["items"][0]["training"]["id"] == "boxing-online"
+    assert online["items"][0]["training"]["price_cents"] == 10000
+    assert online["items"][0]["training"]["package_size"] == 4
+    assert online["items"][0]["price_from"] == 25
+
+    studio = client.post("/api/v1/matching/search", json={**query, "mode": "presencial", "max_price": 45}).json()
+    assert studio["relaxed_filter"] is None
+    assert len(studio["items"]) == 1
+    assert studio["items"][0]["training"]["id"] == "boxing-studio"
+    assert studio["items"][0]["price_from"] == 40
+
+    incompatible = client.post(
+        "/api/v1/matching/search", json={**query, "mode": "presencial", "languages": ["en"]},
+    ).json()
+    assert incompatible == {"items": [], "relaxed_filter": None}
 
 
 def test_remote_database_errors_are_not_replaced_with_demo_coaches(monkeypatch) -> None:
@@ -292,7 +331,7 @@ def test_remote_database_errors_are_not_replaced_with_demo_coaches(monkeypatch) 
     monkeypatch.setattr(main_module, "db", BrokenRemoteDatabase())
 
     with pytest.raises(HTTPException, match="remote schema error"):
-        asyncio.run(main_module.remote_coaches("fitness"))
+        asyncio.run(main_module.remote_coaches())
 
 
 def test_public_coach_detail_uses_safe_projection(monkeypatch) -> None:

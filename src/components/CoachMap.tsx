@@ -1,5 +1,5 @@
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet'
-import type { Coach } from '../data'
+import { euroPrice, type Coach } from '../data'
 import 'leaflet/dist/leaflet.css'
 
 const cityCoordinates: Record<string, [number, number]> = {
@@ -18,7 +18,7 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
         const base = cityCoordinates[coach.city] || center
         const position: [number, number] = [base[0] + index * .012, base[1] - index * .01]
         return <CircleMarker key={coach.id} center={position} radius={13} pathOptions={{ color: 'var(--on-acid)', fillColor: 'var(--acid)', fillOpacity: 1, weight: 3 }}>
-          <Popup><button className="map-popup" onClick={() => onCoach(coach)}><strong>{coach.name}</strong><span>{coach.specialty} · {coach.price} €</span></button></Popup>
+          <Popup><button className="map-popup" onClick={() => onCoach(coach)}><strong>{coach.training?.name || coach.specialty}</strong><span>{coach.name}{coach.training ? ` · ${euroPrice.format(coach.training.price)} ${(coach.training.packageSize || 1) > 1 ? 'total' : 'por sesión'}` : ''}</span></button></Popup>
         </CircleMarker>
       })}
     </MapContainer>
