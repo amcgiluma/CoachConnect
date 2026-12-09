@@ -136,7 +136,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-allowed_origins = {settings.frontend_url, "http://localhost:5173", "http://127.0.0.1:5173"}
+DEFAULT_LOCAL_FRONTEND_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
+
+
+def local_frontend_origins(frontend_url: str) -> set[str]:
+    match = re.fullmatch(r"(https?://)(?:localhost|127\.0\.0\.1)(:[0-9]+)?", frontend_url.rstrip("/"))
+    if not match:
+        return DEFAULT_LOCAL_FRONTEND_ORIGINS
+    scheme, port = match.groups(default="")
+    return DEFAULT_LOCAL_FRONTEND_ORIGINS | {f"{scheme}{host}{port}" for host in ("localhost", "127.0.0.1")}
+
+
+allowed_origins = {settings.frontend_url.rstrip("/")} | DEFAULT_LOCAL_FRONTEND_ORIGINS
+if settings.environment in {"development", "test", "testing"}:
+    allowed_origins |= local_frontend_origins(settings.frontend_url)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(allowed_origins),
@@ -149,10 +163,7 @@ app.add_middleware(
 def frontend_url_for_request(request: Request) -> str:
     """Keep local Checkout redirects on the origin that owns the auth session."""
     origin = request.headers.get("origin", "").rstrip("/")
-    if settings.environment in {"development", "test", "testing"} and origin in {
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    }:
+    if settings.environment in {"development", "test", "testing"} and origin in local_frontend_origins(settings.frontend_url):
         return origin
     return settings.frontend_url.rstrip("/")
 
@@ -247,7 +258,7 @@ def rank_coaches(
 ) -> MatchResponse:
     ranked: list[tuple[tuple[int, int, int, float, int, int], CoachSummary, set[str]]] = []
     requested_subcategory = normalize_matching_text(request.subcategory or "")
-    requested_languages = {item.casefold() for item in request.languages}
+    requested_languages = {normalize_matching_language(item) for item in request.languages}
     for coach in items:
         reasons: list[str] = []
         failed_filters: set[str] = set()
@@ -285,7 +296,7 @@ def rank_coaches(
         elif request.max_price:
             failed_filters.add("presupuesto")
 
-        if requested_languages and not requested_languages.intersection(language.casefold() for language in coach.languages):
+        if requested_languages and not requested_languages.intersection(normalize_matching_language(language) for language in coach.languages):
             failed_filters.add("idioma")
         elif requested_languages:
             reasons.append("Habla tu idioma")
@@ -325,6 +336,20 @@ def normalize_matching_text(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value.casefold())
     without_accents = "".join(character for character in decomposed if not unicodedata.combining(character))
     return re.sub(r"[^a-z0-9]+", " ", without_accents).strip()
+
+
+MATCHING_LANGUAGE_CODES = {
+    "espanol": "es",
+    "castellano": "es",
+    "spanish": "es",
+    "ingles": "en",
+    "english": "en",
+}
+
+
+def normalize_matching_language(value: str) -> str:
+    normalized = normalize_matching_text(value)
+    return MATCHING_LANGUAGE_CODES.get(normalized, normalized)
 
 
 async def remote_coaches() -> list[CoachSummary]:

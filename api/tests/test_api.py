@@ -321,6 +321,23 @@ def test_matching_selects_one_offer_that_meets_the_filters(monkeypatch) -> None:
     assert incompatible == {"items": [], "relaxed_filter": None}
 
 
+@pytest.mark.parametrize(("stored_language", "requested_language"), [(" Español ", "es"), ("Inglés", "en"), ("en", "English")])
+def test_matching_accepts_language_names_and_codes(monkeypatch, stored_language: str, requested_language: str) -> None:
+    class LanguageDatabase(PublicCoachDatabase):
+        async def select(self, table: str, select: str = "*", **filters):
+            rows = await super().select(table, select, **filters)
+            if table == "coach_profiles":
+                rows[0]["languages"] = [stored_language]
+            return rows
+
+    monkeypatch.setattr(main_module, "db", LanguageDatabase())
+    response = client.post("/api/v1/matching/search", json={"category": "fitness", "languages": [requested_language]})
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["training"]["id"] == "service-1"
+    assert "Habla tu idioma" in response.json()["items"][0]["match_reasons"]
+
+
 def test_remote_database_errors_are_not_replaced_with_demo_coaches(monkeypatch) -> None:
     class BrokenRemoteDatabase:
         ready = True
@@ -724,6 +741,15 @@ def test_checkout_keeps_local_auth_origin() -> None:
     })
 
     assert main_module.frontend_url_for_request(request) == "http://127.0.0.1:5173"
+
+
+def test_local_frontend_origins_accept_both_loopback_hosts_on_the_configured_port() -> None:
+    origins = main_module.local_frontend_origins("http://localhost:5175")
+    assert {"http://localhost:5175", "http://127.0.0.1:5175"} <= origins
+    assert "http://127.0.0.1:5176" not in origins
+
+    remote_origins = main_module.local_frontend_origins("https://coachconnect.example:5175")
+    assert "http://localhost:5175" not in remote_origins
 
 
 def test_checkout_rejects_untrusted_return_origin() -> None:
