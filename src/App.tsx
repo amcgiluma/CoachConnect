@@ -27,6 +27,20 @@ import { getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
 import { categoryImageSize, getCategoryVisual } from './lib/media'
+import {
+  fetchCoachProfileCached,
+  fetchCoachReviewsCached,
+  fetchCoachSlotsCached,
+  fetchSearchCached,
+  getCachedCoachProfile,
+  getCachedCoachReviews,
+  getCachedCoachSlots,
+  getCachedSearch,
+  invalidateCoachSlots,
+  prefetchCoachProfile,
+  prefetchSearch,
+  type SearchPayload,
+} from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode } from './data'
@@ -1058,41 +1072,83 @@ function Results() {
   const mode = requestedMode === 'Online' || (!requestedMode && search.get('city')?.startsWith('Cualquier'))
     ? 'online'
     : requestedMode === 'Presencial' ? 'presencial' : 'all'
-  const [items, setItems] = useState<Coach[]>([])
-  const [loading, setLoading] = useState(true)
+  const category = search.get('category') || 'fitness'
+  const buildSearchPayload = useCallback(
+    (targetMode: 'all' | 'online' | 'presencial'): SearchPayload => {
+      const rawBudget = search.get('budget')
+      const language = search.get('language')
+      return {
+        category,
+        subcategory: search.get('subcategory'),
+        city: search.get('city')?.startsWith('Cualquier') ? undefined : search.get('city'),
+        mode: targetMode === 'all' ? undefined : targetMode,
+        max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
+        languages: language === 'Español' ? ['es'] : language === 'Inglés' ? ['en'] : [],
+      }
+    },
+    [category, search],
+  )
+  const initialSearch = getCachedSearch<MatchApiResponse>(buildSearchPayload(mode))
+  const [items, setItems] = useState<Coach[]>(() => (initialSearch ? initialSearch.items.map(coachFromMatch) : []))
+  const [loading, setLoading] = useState(!initialSearch)
+  const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [retryKey, setRetryKey] = useState(0)
-  const [relaxedFilter, setRelaxedFilter] = useState<string | null>(null)
+  const [relaxedFilter, setRelaxedFilter] = useState<string | null>(() => initialSearch?.relaxed_filter ?? null)
   const [sort, setSort] = useState('match')
   const [mapOpen, setMapOpen] = useState(false)
-  const category = search.get('category') || 'fitness'
+  const hasItemsRef = useRef(items.length > 0)
+  hasItemsRef.current = items.length > 0
+
   useEffect(() => {
-    setLoading(true)
-    setLoadError('')
-    const controller = new AbortController()
-    const rawBudget = search.get('budget')
-    const language = search.get('language')
-    const payload = {
-      category,
-      subcategory: search.get('subcategory'),
-      city: search.get('city')?.startsWith('Cualquier') ? undefined : search.get('city'),
-      mode: mode === 'all' ? undefined : mode,
-      max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
-      languages: language === 'Español' ? ['es'] : language === 'Inglés' ? ['en'] : [],
+    let cancelled = false
+    const payload = buildSearchPayload(mode)
+    const prewarmNeighbors = (mapped: Coach[]) => {
+      for (const neighbor of (['all', 'online', 'presencial'] as const)) {
+        if (neighbor !== mode) prefetchSearch(buildSearchPayload(neighbor))
+      }
+      for (const coach of mapped.slice(0, 3)) {
+        if (isRemoteCoach(coach.id)) {
+          prefetchCoachProfile(coach.id, coach.training?.id, {
+            skipSlots: coach.training?.offerType === 'flex_pack',
+          })
+        }
+      }
     }
-    api<MatchApiResponse>('/api/v1/matching/search', {
-      method: 'POST',
-      authenticated: false,
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    })
+
+    if (retryKey === 0) {
+      const cached = getCachedSearch<MatchApiResponse>(payload)
+      if (cached) {
+        const mapped = cached.items.map(coachFromMatch)
+        setItems(mapped)
+        setRelaxedFilter(cached.relaxed_filter)
+        setLoadError('')
+        setLoading(false)
+        setRefreshing(false)
+        prewarmNeighbors(mapped)
+        return
+      }
+    }
+
+    setLoadError('')
+    if (hasItemsRef.current && retryKey === 0) {
+      setRefreshing(true)
+      setLoading(false)
+    } else {
+      setLoading(true)
+      setRefreshing(false)
+    }
+
+    fetchSearchCached<MatchApiResponse>(payload, { force: retryKey > 0 })
       .then((data) => {
-        if (controller.signal.aborted) return
-        setItems(data.items.map(coachFromMatch))
+        if (cancelled) return
+        const mapped = data.items.map(coachFromMatch)
+        setItems(mapped)
         setRelaxedFilter(data.relaxed_filter)
+        prewarmNeighbors(mapped)
       })
       .catch((error) => {
-        if (controller.signal.aborted) return
+        if (cancelled) return
         const message = error instanceof Error ? error.message : 'No pudimos consultar los entrenamientos.'
         setItems([])
         setRelaxedFilter(null)
@@ -1100,10 +1156,15 @@ function Results() {
         toast.error(message)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          setRefreshing(false)
+        }
       })
-    return () => controller.abort()
-  }, [category, mode, search, retryKey])
+    return () => {
+      cancelled = true
+    }
+  }, [buildSearchPayload, mode, retryKey])
   const shown = useMemo(() => {
     if (sort === 'match') return items
     return [...items].sort((a, b) => {
@@ -1170,11 +1231,18 @@ function Results() {
               ['presencial', 'Presencial', MapPin],
             ] as const
           ).map(([value, text, TabIcon]) => (
-            <button key={value} className={mode === value ? 'active' : ''} aria-pressed={mode === value} onClick={() => setSearch((current) => {
-              const next = new URLSearchParams(current)
-              next.set('mode', text)
-              return next
-            })}>
+            <button
+              key={value}
+              className={mode === value ? 'active' : ''}
+              aria-pressed={mode === value}
+              onMouseEnter={() => prefetchSearch(buildSearchPayload(value))}
+              onFocus={() => prefetchSearch(buildSearchPayload(value))}
+              onClick={() => setSearch((current) => {
+                const next = new URLSearchParams(current)
+                next.set('mode', text)
+                return next
+              })}
+            >
               {TabIcon && <TabIcon aria-hidden="true" />}
               {text}
             </button>
@@ -1205,7 +1273,7 @@ function Results() {
         </div>
       )}
       <div className={`results-layout ${mapOpen && !loading && shown.length > 0 ? 'with-map' : ''}`}>
-        <div className="coach-list">
+        <div className={`coach-list ${refreshing ? 'is-refreshing' : ''}`} aria-busy={loading || refreshing}>
           {loading && <LoadingBlock label="Buscando el mejor encaje" />}
           {!loading && loadError && (
             <div className="empty-state" role="alert">
@@ -1270,9 +1338,20 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
   const format = training && trainingFormat(training)
   const showRating = coach.reviews >= 3
   const locationText = modeValue !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
+  const warmProfile = () => {
+    if (!isRemoteCoach(coach.id)) return
+    prefetchCoachProfile(coach.id, training?.id, { skipSlots: training?.offerType === 'flex_pack' })
+  }
   return (
     <article className="training-card-item">
-      <Link to={to} state={{ coach, resultsPath }} className="training-result">
+      <Link
+        to={to}
+        state={{ coach, resultsPath }}
+        className="training-result"
+        onMouseEnter={warmProfile}
+        onFocus={warmProfile}
+        onTouchStart={warmProfile}
+      >
         <div className="training-result-body">
           <span className="training-card-icon" aria-hidden="true">
             <Icon />
@@ -1436,11 +1515,15 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const origin = location.state as { coach?: Coach; resultsPath?: string } | null
   const resultsPath = origin?.resultsPath || '/buscar'
   const initial = origin?.coach || coaches.find((item) => item.id === coachId)
-  const [coach, setCoach] = useState<Coach | undefined>(initial)
-  const [profileLoading, setProfileLoading] = useState(isRemoteCoach(coachId))
+  const cachedProfileRow = !preview && isRemoteCoach(coachId)
+    ? getCachedCoachProfile<CoachProfileRecord>(coachId)
+    : undefined
+  const hydratedInitial = cachedProfileRow ? coachFromProfile(cachedProfileRow, initial) : initial
+  const [coach, setCoach] = useState<Coach | undefined>(hydratedInitial)
+  const [profileLoading, setProfileLoading] = useState(isRemoteCoach(coachId) && !cachedProfileRow)
   const [profileError, setProfileError] = useState('')
   const [service, setService] = useState(() => requestedServiceId
-    ? initial?.services.findIndex((item) => item.id === requestedServiceId) ?? -1
+    ? hydratedInitial?.services.findIndex((item) => item.id === requestedServiceId) ?? -1
     : 0)
   const summaryTraining = trainingId && !packageId && !preview && initial?.training?.id === trainingId
     ? initial.training
@@ -1457,31 +1540,70 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const [chatOpen, setChatOpen] = useState(false)
   const [availability, setAvailability] = useState<{ key: string; items: AvailableSlot[]; failed?: boolean } | null>(null)
   const [slotRetry, setSlotRetry] = useState(0)
-  const currentAvailability = availability?.key === slotRequestKey ? availability : null
+  const cachedSlots = slotServiceId && slotRequestKey
+    ? getCachedCoachSlots<{ items: AvailableSlot[] }>(coachId, slotServiceId)
+    : undefined
+  const currentAvailability = availability?.key === slotRequestKey
+    ? availability
+    : cachedSlots && slotRequestKey
+      ? { key: slotRequestKey, items: cachedSlots.items }
+      : null
   const slots = currentAvailability?.items ?? emptySlots
   const slotsLoading = Boolean(slotRequestKey && !currentAvailability)
-  const [publicReviews, setPublicReviews] = useState<PublicReview[] | null>(null)
+  const [publicReviews, setPublicReviews] = useState<PublicReview[] | null>(() => {
+    if (!isRemoteCoach(coachId) || preview) return []
+    return getCachedCoachReviews<{ items: PublicReview[] }>(coachId)?.items ?? null
+  })
   const [showAllReviews, setShowAllReviews] = useState(false)
   useEffect(() => {
     if (!isRemoteCoach(coachId)) return
-    const controller = new AbortController()
-    setProfileLoading(true)
+    let cancelled = false
     setProfileError('')
-    const endpoint = preview ? '/api/v1/coach/profile' : `/api/v1/coaches/${coachId}`
-    api<CoachProfileRecord>(endpoint, { authenticated: preview, signal: controller.signal })
+    if (preview) {
+      const controller = new AbortController()
+      setProfileLoading(true)
+      api<CoachProfileRecord>('/api/v1/coach/profile', { authenticated: true, signal: controller.signal })
+        .then((row) => {
+          if (controller.signal.aborted) return
+          const mapped = coachFromProfile(row, initial)
+          setCoach(mapped)
+          setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
+        })
+        .catch((error) => {
+          if (!controller.signal.aborted) setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil')
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setProfileLoading(false)
+        })
+      return () => controller.abort()
+    }
+
+    const cached = getCachedCoachProfile<CoachProfileRecord>(coachId)
+    if (cached) {
+      const mapped = coachFromProfile(cached, initial)
+      setCoach(mapped)
+      setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
+      setProfileLoading(false)
+      return
+    }
+
+    setProfileLoading(true)
+    fetchCoachProfileCached<CoachProfileRecord>(coachId)
       .then((row) => {
-        if (controller.signal.aborted) return
+        if (cancelled) return
         const mapped = coachFromProfile(row, initial)
         setCoach(mapped)
         setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil')
+        if (!cancelled) setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil')
       })
       .finally(() => {
-        if (!controller.signal.aborted) setProfileLoading(false)
+        if (!cancelled) setProfileLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+    }
   }, [coachId, initial, requestedServiceId, preview])
   useEffect(() => {
     setShowAllReviews(false)
@@ -1489,33 +1611,46 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       setPublicReviews([])
       return
     }
-    const controller = new AbortController()
+    const cached = getCachedCoachReviews<{ items: PublicReview[] }>(coachId)
+    if (cached) {
+      setPublicReviews(cached.items)
+      return
+    }
+    let cancelled = false
     setPublicReviews(null)
-    api<{ items: PublicReview[] }>(`/api/v1/coaches/${coachId}/reviews`, { authenticated: false, signal: controller.signal })
+    fetchCoachReviewsCached<{ items: PublicReview[] }>(coachId)
       .then((data) => {
-        if (!controller.signal.aborted) setPublicReviews(data.items)
+        if (!cancelled) setPublicReviews(data.items)
       })
       .catch(() => {
-        if (!controller.signal.aborted) setPublicReviews([])
+        if (!cancelled) setPublicReviews([])
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+    }
   }, [coachId, preview])
   useEffect(() => {
     if (!slotServiceId || !slotRequestKey) return
-    const controller = new AbortController()
-    api<{ items: AvailableSlot[] }>(
-      `/api/v1/coaches/${coachId}/slots?service_id=${encodeURIComponent(slotServiceId)}`,
-      { authenticated: false, signal: controller.signal },
-    )
+    if (slotRetry === 0) {
+      const cached = getCachedCoachSlots<{ items: AvailableSlot[] }>(coachId, slotServiceId)
+      if (cached) {
+        setAvailability({ key: slotRequestKey, items: cached.items })
+        return
+      }
+    }
+    let cancelled = false
+    fetchCoachSlotsCached<{ items: AvailableSlot[] }>(coachId, slotServiceId, { force: slotRetry > 0 })
       .then(({ items }) => {
-        if (!controller.signal.aborted) setAvailability({ key: slotRequestKey, items })
+        if (!cancelled) setAvailability({ key: slotRequestKey, items })
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAvailability({ key: slotRequestKey, items: [], failed: true })
+        if (!cancelled) setAvailability({ key: slotRequestKey, items: [], failed: true })
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+    }
   }, [coachId, slotServiceId, slotRequestKey, slotRetry])
-  if (profileLoading && !summaryTraining) return <LoadingPage />
+  if (profileLoading && !coach) return <LoadingPage />
   if (profileError && isRemoteCoach(coachId))
     return (
       <section className="auth-required">
@@ -1577,6 +1712,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
               meeting_provider: coach.videoProvider || 'meet',
             }),
           })
+          invalidateCoachSlots(coach.id, selected.id)
           toast.success('Sesión reservada con tu bono.')
           navigate('/reservas')
           return
@@ -1599,6 +1735,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           method: 'POST',
           body: JSON.stringify(payload),
         })
+        invalidateCoachSlots(coach.id, selected.id)
         if (result.checkout_url) window.location.assign(result.checkout_url)
         else toast.success(selected.packageSize && selected.packageSize > 1 ? 'Bono creado. El pago queda pendiente.' : 'Reserva creada. El pago queda pendiente.')
       } else {

@@ -1356,7 +1356,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 0;
+  gap: 8px 20px;
 }
 
 .results-context-item {
@@ -1367,12 +1367,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   font-size: 13px;
   font-weight: 600;
   line-height: 1.3;
-}
-
-.results-context-item + .results-context-item {
-  margin-left: 16px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
 }
 
 .results-context-item svg {
@@ -1557,6 +1551,11 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: grid;
   gap: 12px;
   align-content: start;
+  transition: opacity .15s ease-out;
+}
+
+.results-screen .coach-list.is-refreshing {
+  opacity: .62;
 }
 
 .results-screen .empty-state {
@@ -1687,7 +1686,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 0;
+  gap: 6px 18px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
@@ -1697,12 +1696,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.training-result-facts > * + * {
-  margin-left: 14px;
-  padding-left: 14px;
-  border-left: 1px solid var(--line);
 }
 
 .training-result-facts > span svg {
@@ -1933,7 +1926,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 0;
+  gap: 8px 20px;
   color: var(--muted);
   font-size: 14px;
   font-weight: 500;
@@ -1943,12 +1936,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.training-profile-facts > * + * {
-  margin-left: 16px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
 }
 
 .training-profile-facts > span svg {
@@ -2371,9 +2358,9 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 .public-reviews .review-dimensions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px 20px;
   margin: 0;
   padding-top: 12px;
   border-top: 1px solid var(--line);
@@ -2384,12 +2371,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-}
-
-.public-reviews .review-dimensions > div + div {
-  margin-left: 14px;
-  padding-left: 14px;
-  border-left: 1px solid var(--line);
+  min-width: 0;
 }
 
 .public-reviews .review-dimensions dt {
@@ -2599,7 +2581,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 0;
+  gap: 4px 16px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -2610,12 +2592,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   align-items: center;
   gap: 5px;
   font-size: 12px;
-}
-
-.service-row-meta > * + * {
-  margin-left: 12px;
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
 }
 
 .service-row-meta > span svg {
@@ -3099,13 +3075,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   }
 
   .training-result-facts {
-    gap: 6px 12px;
-  }
-
-  .training-result-facts > * + * {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
+    gap: 6px 14px;
   }
 
   .training-result-aside {
@@ -3132,24 +3102,13 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     gap: 6px 14px;
   }
 
-  .training-profile-facts > * + * {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
-  }
-
   .public-reviews .review-card {
     padding: 16px;
   }
 
   .public-reviews .review-dimensions {
-    gap: 6px 12px;
-  }
-
-  .public-reviews .review-dimensions > div + div {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 8px 14px;
   }
 
   .public-reviews .reviews-toggle-button {
@@ -3181,12 +3140,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     gap: 4px 12px;
   }
 
-  .service-row-meta > * + * {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
-  }
-
   .profile-details .service-row > .service-price {
     grid-column: 1 / -1;
     display: flex;
@@ -3199,9 +3152,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 @media (max-width: 420px) {
-  .results-context-item + .results-context-item {
-    margin-left: 10px;
-    padding-left: 10px;
+  .results-context-bar {
+    gap: 6px 14px;
   }
 
   .results-screen .toolbar-right {

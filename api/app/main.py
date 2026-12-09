@@ -357,12 +357,14 @@ async def remote_coaches() -> list[CoachSummary]:
         if settings.demo_mode and settings.environment in {"development", "test", "testing"}:
             return COACHES
         raise HTTPException(503, "La base de datos no está configurada")
-    rows = await db.select(
-        "coach_profiles",
-        select=PUBLIC_COACH_SELECT,
-        verification_status="eq.verified",
+    rows, category_rows = await asyncio.gather(
+        db.select(
+            "coach_profiles",
+            select=PUBLIC_COACH_SELECT,
+            verification_status="eq.verified",
+        ),
+        db.select("categories", select="id,slug,parent_id", active="eq.true"),
     )
-    category_rows = await db.select("categories", select="id,slug,parent_id", active="eq.true")
     categories_by_id = {item["id"]: item for item in category_rows}
 
     result: list[CoachSummary] = []

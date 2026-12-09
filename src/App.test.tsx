@@ -2,8 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import App, { AccountIdentity, AccountNavigation, BookingDetailsDialog, SessionCalendar, selectVariedReviews, type Profile, type PublicReview } from './App'
+import { clearPublicCache } from './lib/publicCache'
 
 afterEach(() => {
+  clearPublicCache()
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
