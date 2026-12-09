@@ -1181,9 +1181,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   .top-actions .login-button svg { display: none; }
 }
 
-/* ==========================================================================
-   Training-first search results & unified coach/training profile
-   ========================================================================== */
+/* Training-first search results & unified coach/training profile */
 
 .results-screen {
   padding-top: clamp(20px, 3vw, 32px);
@@ -1199,7 +1197,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .results-title {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
   gap: 20px;
 }
 
@@ -1232,27 +1230,19 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .results-discipline-emblem {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
 }
 
 .results-discipline-emblem svg {
-  width: 26px;
-  height: 26px;
-}
-
-.results-category-kicker {
-  margin: 0 0 4px;
-  color: var(--muted);
-  font: 600 11px/1.2 var(--mono);
-  letter-spacing: .09em;
-  text-transform: uppercase;
+  width: 24px;
+  height: 24px;
 }
 
 .results-title h1 {
   margin: 0;
-  font: 700 clamp(30px, 4.4vw, 56px)/1.02 var(--display);
+  font: 700 clamp(30px, 4.4vw, 52px)/1.04 var(--display);
   letter-spacing: -.045em;
   max-width: 780px;
   overflow-wrap: anywhere;
@@ -1263,7 +1253,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  padding: 8px 14px;
+  padding: 6px 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
@@ -1271,7 +1261,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .result-count strong {
-  font: 700 22px/1 var(--display);
+  font: 700 20px/1 var(--display);
   letter-spacing: -.04em;
   font-variant-numeric: tabular-nums;
 }
@@ -1292,7 +1282,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
@@ -1315,8 +1306,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .results-toolbar {
   max-width: 1160px;
-  margin: 28px auto 20px;
-  padding-bottom: 14px;
+  margin: 24px auto 20px;
+  padding-bottom: 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1327,33 +1318,33 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .results-screen .mode-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .results-screen .mode-tabs button {
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 14px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: transparent;
+  background: var(--surface);
   color: var(--muted);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  transition: color .15s ease, background-color .15s ease, border-color .15s ease;
+  transition: color .15s ease-out, background-color .15s ease-out, border-color .15s ease-out;
 }
 
 .results-screen .mode-tabs button svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .results-screen .mode-tabs button:hover {
   color: var(--ink);
-  background: var(--surface-muted);
+  border-color: var(--ink);
 }
 
 .results-screen .mode-tabs button.active {
@@ -1366,20 +1357,20 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .results-screen .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .results-screen .select-wrap {
   position: relative;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -1391,14 +1382,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   outline-offset: 2px;
 }
 
-.results-screen .select-wrap .select-prefix-icon {
-  width: 14px;
-  height: 14px;
-  margin-left: 0;
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
 .results-screen .select-wrap select {
   appearance: none;
   border: 0;
@@ -1407,7 +1390,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   font-size: 13px;
   font-weight: 600;
   padding: 0 22px 0 2px;
-  min-height: 36px;
+  min-height: 34px;
   cursor: pointer;
 }
 
@@ -1418,16 +1401,16 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .results-screen .select-wrap .select-chevron {
   position: absolute;
-  right: 11px;
-  width: 15px;
-  height: 15px;
+  right: 10px;
+  width: 14px;
+  height: 14px;
   margin: 0;
   color: var(--muted);
   pointer-events: none;
 }
 
 .results-screen .map-toggle {
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1435,10 +1418,10 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   color: var(--ink);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+  transition: border-color .15s ease-out, background-color .15s ease-out, color .15s ease-out;
 }
 
 .results-screen .map-toggle:hover {
@@ -1453,12 +1436,11 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .results-screen .match-notice {
   max-width: 1160px;
-  margin: 0 auto 18px;
-  padding: 13px 16px;
+  margin: 0 auto 16px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--acid-deep);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--surface-muted);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1471,7 +1453,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
-  color: var(--success-ink);
+  color: var(--ink);
 }
 
 .results-screen .match-notice strong {
@@ -1493,53 +1475,36 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .results-screen .coach-list {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   align-content: start;
 }
 
 .results-screen .empty-state {
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--surface);
-  padding: clamp(36px, 6vw, 64px) 24px;
+  padding: clamp(32px, 6vw, 48px) 24px;
   display: grid;
   justify-items: center;
-  gap: 12px;
+  gap: 16px;
   text-align: center;
 }
 
-.empty-state-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface-muted);
-  color: var(--ink);
-  display: grid;
-  place-items: center;
-}
-
-.empty-state-icon svg {
-  width: 22px;
-  height: 22px;
-  color: var(--ink);
-}
-
 .results-screen .empty-state h2 {
-  margin: 4px 0 0;
-  font: 700 clamp(20px, 2.4vw, 26px)/1.15 var(--display);
+  margin: 0;
+  font: 700 clamp(20px, 2.4vw, 24px)/1.2 var(--display);
   letter-spacing: -.035em;
 }
 
 .results-screen .empty-state p {
-  max-width: 46ch;
-  margin: 0 0 6px;
+  max-width: 48ch;
+  margin: 0;
   color: var(--muted);
   font-size: 14px;
   line-height: 1.55;
 }
 
-/* Offer format badges */
+/* Offer format labels */
 .offer-format {
   display: inline-flex;
   align-items: center;
@@ -1574,29 +1539,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   color: var(--info-ink);
 }
 
-.offer-format.on-dark {
-  border-color: color-mix(in srgb, var(--on-brand-panel) 20%, transparent);
-  background: var(--brand-panel-control);
-  color: var(--on-brand-panel);
-}
-
-.offer-format.on-dark.tone-pack {
-  border-color: color-mix(in srgb, var(--acid) 45%, transparent);
-  color: var(--acid);
-}
-
-.offer-format.on-dark.tone-plan {
-  border-color: color-mix(in srgb, #9ed8ff 45%, transparent);
-  color: #b7e2ff;
-}
-
-.training-discipline-tag {
-  color: var(--muted);
-  font: 600 11px/1.2 var(--mono);
-  letter-spacing: .07em;
-  text-transform: uppercase;
-}
-
 /* Training result card */
 .training-card-item {
   min-width: 0;
@@ -1605,18 +1547,17 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .training-result {
   display: grid;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
   overflow: hidden;
   overflow-wrap: anywhere;
-  transition: border-color .18s ease, box-shadow .18s ease;
+  transition: border-color .15s ease-out;
 }
 
 .training-result:hover {
   border-color: var(--ink);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--shadow-color) 6%, transparent);
 }
 
 .training-result:focus-visible,
@@ -1630,19 +1571,19 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 18px;
-  padding: clamp(18px, 2.4vw, 24px);
+  gap: 16px;
+  padding: 20px 24px;
 }
 
 .training-card-emblem {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
 }
 
 .training-card-emblem svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 .training-result-main {
@@ -1651,16 +1592,9 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   gap: 8px;
 }
 
-.training-result-kicker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-}
-
 .training-result h2 {
   margin: 0;
-  font: 700 clamp(19px, 2.2vw, 24px)/1.18 var(--display);
+  font: 700 clamp(18px, 2.1vw, 22px)/1.2 var(--display);
   letter-spacing: -.035em;
   overflow-wrap: anywhere;
   text-wrap: balance;
@@ -1676,8 +1610,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .training-result-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: 2px;
+  gap: 8px 16px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
@@ -1705,7 +1638,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   align-self: stretch;
   gap: 12px;
   min-width: 128px;
-  padding-left: 18px;
+  padding-left: 20px;
   border-left: 1px solid var(--line);
 }
 
@@ -1718,7 +1651,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .training-result-price strong {
   color: var(--ink);
-  font: 700 clamp(22px, 2.4vw, 28px)/1 var(--display);
+  font: 700 clamp(22px, 2.4vw, 26px)/1 var(--display);
   letter-spacing: -.04em;
   font-variant-numeric: tabular-nums;
 }
@@ -1736,20 +1669,20 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .training-result-arrow {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface-muted);
   color: var(--ink);
   display: grid;
   place-items: center;
-  transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+  transition: background-color .15s ease-out, border-color .15s ease-out, color .15s ease-out;
 }
 
 .training-result-arrow svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 .training-result:hover .training-result-arrow {
@@ -1763,8 +1696,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 12px clamp(18px, 2.4vw, 24px);
+  gap: 8px 16px;
+  padding: 12px 24px;
   border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-muted) 55%, var(--surface));
 }
@@ -1772,20 +1705,20 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .training-result-coach {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
 .training-avatar {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
 }
 
 .training-coach-meta {
   min-width: 0;
   display: grid;
-  gap: 1px;
+  gap: 2px;
 }
 
 .training-coach-name {
@@ -1805,14 +1738,14 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px 16px;
 }
 
 .training-rating,
 .training-verification {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: 13px;
   line-height: 1.3;
 }
@@ -1865,47 +1798,45 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   text-align: left;
 }
 
-/* ==========================================================================
-   Unified coach & training profile
-   ========================================================================== */
+/* Unified coach & training profile */
 
 .profile-screen {
   max-width: 1180px;
   margin: 0 auto;
-  padding-top: clamp(18px, 3vw, 28px);
+  padding-top: clamp(20px, 3vw, 32px);
 }
 
 .profile-top-nav {
   max-width: 1120px;
-  margin: 0 auto 18px;
+  margin: 0 auto 16px;
 }
 
 .training-profile-heading {
   max-width: 1120px;
   margin: 0 auto 32px;
-  padding: clamp(20px, 3.2vw, 32px);
+  padding: clamp(20px, 3vw, 32px);
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--surface);
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .training-profile-hero-top {
   display: flex;
   align-items: flex-start;
-  gap: 18px;
+  gap: 16px;
 }
 
 .training-hero-emblem {
-  width: 60px;
-  height: 60px;
-  border-radius: 16px;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
 }
 
 .training-hero-emblem svg {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
 }
 
 .training-profile-title-wrap {
@@ -1914,16 +1845,9 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   gap: 8px;
 }
 
-.training-profile-kicker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-
 .training-profile-heading h1 {
   margin: 0;
-  font: 700 clamp(26px, 4vw, 46px)/1.06 var(--display);
+  font: 700 clamp(26px, 4vw, 44px)/1.08 var(--display);
   letter-spacing: -.04em;
   overflow-wrap: anywhere;
   text-wrap: balance;
@@ -1932,7 +1856,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .training-profile-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
+  gap: 8px 16px;
   color: var(--muted);
   font-size: 14px;
   font-weight: 600;
@@ -1966,22 +1890,22 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px 20px;
-  padding-top: 18px;
+  gap: 12px 20px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 
 .training-coach-identity {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 
 .training-coach-avatar {
-  width: 50px;
-  height: 50px;
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+  width: 48px;
+  height: 48px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
 }
 
 .training-coach-copy {
@@ -1991,7 +1915,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .training-coach-copy strong {
-  font: 700 16px/1.2 var(--display);
+  font: 700 16px/1.25 var(--display);
   letter-spacing: -.025em;
   color: var(--ink);
 }
@@ -2006,14 +1930,14 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 8px;
 }
 
 .training-rating-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -2021,7 +1945,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   color: var(--ink);
   font-size: 13px;
   line-height: 1.25;
-  transition: border-color .15s ease;
+  transition: border-color .15s ease-out;
 }
 
 .training-rating-link:hover {
@@ -2029,8 +1953,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .training-rating-link svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   color: var(--rating);
   fill: currentColor;
   flex: 0 0 auto;
@@ -2049,7 +1973,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 32px;
   padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--success-line) 50%, var(--line));
   border-radius: 999px;
@@ -2061,18 +1985,18 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .training-verification-badge svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
 }
 
-/* Direct coach profile hero (when no training query param) */
+/* Direct coach profile hero */
 .profile-hero {
   max-width: 1120px;
   margin: 0 auto 32px;
-  padding: clamp(20px, 3.2vw, 32px);
+  padding: clamp(20px, 3vw, 32px);
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--surface);
   display: flex;
   align-items: center;
@@ -2081,30 +2005,30 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .profile-avatar {
-  width: 92px;
-  height: 92px;
-  font: 700 26px var(--display);
+  width: 88px;
+  height: 88px;
+  font: 700 24px var(--display);
   letter-spacing: -.06em;
-  box-shadow: 0 10px 26px color-mix(in srgb, var(--shadow-color) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
 }
 
 .profile-title {
   min-width: 0;
   flex: 1;
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .profile-title-line {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px 14px;
+  gap: 8px 12px;
 }
 
 .profile-title h1 {
   margin: 0;
-  font: 700 clamp(28px, 4.2vw, 48px)/1.05 var(--display);
+  font: 700 clamp(28px, 4.2vw, 46px)/1.06 var(--display);
   letter-spacing: -.045em;
 }
 
@@ -2112,7 +2036,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   background: var(--acid);
   color: var(--on-acid);
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 4px 12px;
   font-size: 12px;
   font-weight: 600;
 }
@@ -2139,15 +2063,15 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
-  margin-top: 2px;
+  gap: 8px;
+  margin-top: 4px;
   font-size: 13px;
 }
 
 .training-unavailable {
   max-width: 1120px;
   margin: 0 auto 20px;
-  padding: 13px 16px;
+  padding: 12px 16px;
   border: 1px solid var(--warning-line);
   border-radius: 12px;
   background: var(--warning-surface);
@@ -2163,7 +2087,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 396px);
   align-items: start;
-  gap: clamp(28px, 4vw, 48px);
+  gap: clamp(24px, 4vw, 48px);
 }
 
 .profile-grid > .training-booking {
@@ -2176,7 +2100,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   grid-row: 1;
   min-width: 0;
   display: grid;
-  gap: 36px;
+  gap: 32px;
 }
 
 .training-booking,
@@ -2189,7 +2113,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   border-top: 0;
   padding-top: 0;
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .profile-section-head {
@@ -2206,18 +2130,12 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   letter-spacing: -.03em;
 }
 
-.section-count-note {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-
 .reviews-summary-pill {
   margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
@@ -2232,32 +2150,14 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   color: var(--rating);
 }
 
-.reviews-status-card,
-.reviews-empty-card {
+.reviews-status-card {
   margin: 0;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--muted);
   font-size: 14px;
-}
-
-.reviews-empty-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.reviews-empty-card svg {
-  width: 18px;
-  height: 18px;
-  color: var(--muted);
-  flex: 0 0 auto;
-}
-
-.reviews-empty-card p {
-  margin: 0;
 }
 
 .public-reviews {
@@ -2267,7 +2167,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .public-reviews article {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface);
   padding: 20px;
 }
@@ -2288,7 +2188,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .public-reviews article .review-score-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--surface-muted);
@@ -2314,10 +2214,10 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .public-reviews blockquote {
   display: grid;
   gap: 4px;
-  margin: 14px 0 0;
-  padding: 12px 14px;
-  border-left: 3px solid var(--acid-deep);
-  border-radius: 0 10px 10px 0;
+  margin: 12px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   background: var(--surface-muted);
   color: var(--muted);
   font-size: 13px;
@@ -2332,7 +2232,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 /* Presentation video */
 .presentation-video-frame {
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   overflow: hidden;
   background: var(--brand-panel);
 }
@@ -2348,9 +2248,9 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 /* Coach methodology / bio */
 .profile-bio-panel {
-  padding: clamp(18px, 2.5vw, 24px);
+  padding: 20px 24px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--surface);
   display: grid;
   gap: 16px;
@@ -2381,20 +2281,20 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 /* Service / other trainings list */
 .service-list {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .profile-details .service-row {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface);
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 12px;
+  padding: 16px 20px;
   text-align: left;
-  transition: border-color .16s ease, background-color .16s ease;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
 }
 
 .profile-details .service-row:hover {
@@ -2407,9 +2307,9 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .profile-details .service-radio {
-  width: 22px;
-  height: 22px;
-  margin-top: 9px;
+  width: 20px;
+  height: 20px;
+  margin-top: 10px;
   display: grid;
   place-items: center;
   border: 1.5px solid var(--control-border);
@@ -2418,8 +2318,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .profile-details .service-radio svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
 .profile-details .service-row.selected .service-radio {
@@ -2431,15 +2331,15 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .profile-details .service-row > .service-row-icon {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: 8px;
   flex: 0 0 auto;
   gap: 0;
   place-items: center;
 }
 
 .profile-details .service-row > .service-row-icon svg {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
 }
 
 .service-row-copy {
@@ -2483,7 +2383,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .service-row-meta > span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .service-row-meta svg {
@@ -2520,19 +2420,16 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   letter-spacing: 0;
 }
 
-/* ==========================================================================
-   Booking sidebar & AvailabilityCalendar polish
-   ========================================================================== */
+/* Booking sidebar & AvailabilityCalendar */
 
 .booking-card.training-booking {
   background: var(--brand-panel);
   color: var(--on-brand-panel);
-  border: 1px solid color-mix(in srgb, var(--on-brand-panel) 12%, transparent);
-  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--on-brand-panel) 14%, transparent);
+  border-radius: 12px;
   padding: 24px;
   position: sticky;
   top: 24px;
-  box-shadow: 0 18px 42px color-mix(in srgb, var(--shadow-color) 16%, transparent);
 }
 
 .booking-card.training-booking .booking-card-top {
@@ -2540,14 +2437,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   gap: 12px;
   padding-bottom: 20px;
   border-bottom: 1px solid #ffffff1c;
-}
-
-.booking-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .training-booking h2 {
@@ -2565,7 +2454,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .booking-price-block > strong {
-  font: 700 clamp(34px, 3vw, 42px)/1 var(--display);
+  font: 700 clamp(34px, 3vw, 40px)/1 var(--display);
   letter-spacing: -.04em;
   font-variant-numeric: tabular-nums;
   color: var(--on-brand-panel);
@@ -2587,7 +2476,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .booking-policies {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   padding-top: 4px;
 }
 
@@ -2595,7 +2484,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   margin: 0;
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 6px;
   color: var(--brand-panel-muted);
   font-size: 12px;
   line-height: 1.4;
@@ -2604,7 +2493,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 .booking-policy-item svg {
   width: 14px;
   height: 14px;
-  margin-top: 1px;
+  margin-top: 2px;
   flex: 0 0 auto;
 }
 
@@ -2614,29 +2503,21 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .booking-calendar-section {
-  padding-top: 18px;
+  padding-top: 20px;
 }
 
 .booking-card.training-booking .calendar-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 14px;
+  display: block;
+  margin: 0 0 12px;
   font-size: 14px;
   font-weight: 600;
   color: var(--on-brand-panel);
 }
 
-.booking-card.training-booking .calendar-heading svg {
-  width: 16px;
-  height: 16px;
-  color: var(--acid);
-}
-
 .booking-card.training-booking .availability-state {
-  min-height: 108px;
+  min-height: 104px;
   border: 1px solid #ffffff1a;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--brand-panel-control);
   padding: 16px;
   font-size: 13px;
@@ -2688,7 +2569,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   margin: 0;
   padding: 10px 12px;
   border: 1px solid #ffffff1a;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 12px;
   line-height: 1.45;
   color: var(--on-brand-panel);
@@ -2708,7 +2589,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border: 1px solid #ffffff1f;
   border-radius: 8px;
   background: var(--brand-panel-control);
@@ -2735,11 +2616,11 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .booking-card.training-booking .availability-days button {
-  flex: 1 0 50px;
-  min-height: 68px;
-  border-radius: 10px;
+  flex: 1 0 48px;
+  min-height: 64px;
+  border-radius: 8px;
   border-color: color-mix(in srgb, var(--on-brand-panel) 20%, transparent);
-  gap: 3px;
+  gap: 2px;
 }
 
 .booking-card.training-booking .availability-days button span {
@@ -2753,7 +2634,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .booking-card.training-booking .availability-days button small {
-  padding: 1px 6px;
+  padding: 2px 6px;
   font-size: 11px;
   font-weight: 600;
 }
@@ -2768,7 +2649,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .booking-card.training-booking .availability-month button {
-  min-height: 42px;
+  min-height: 40px;
   border-radius: 8px;
   border-color: color-mix(in srgb, var(--on-brand-panel) 18%, transparent);
 }
@@ -2804,6 +2685,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
 }
 
 .booking-card.training-booking .slot-grid button:hover:not(:disabled):not(.selected) {
@@ -2818,8 +2700,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .booking-card.training-booking .series-preview {
   margin-top: 16px;
-  padding: 14px;
-  border-radius: 12px;
+  padding: 12px 16px;
+  border-radius: 8px;
 }
 
 .booking-card.training-booking .series-preview strong {
@@ -2835,7 +2717,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 
 .booking-actions-stack {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   margin-top: 20px;
 }
 
@@ -2844,6 +2726,10 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   min-height: 48px;
   font-size: 14px;
   font-weight: 700;
+}
+
+.booking-card.training-booking .full-button:hover {
+  transform: none;
 }
 
 .booking-card.training-booking .full-button svg {
@@ -2860,7 +2746,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   color: var(--on-brand-panel);
   font-size: 13px;
   font-weight: 600;
-  transition: border-color .16s ease, background-color .16s ease;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
 }
 
 .booking-card.training-booking .chat-cta:hover:not(:disabled) {
@@ -2876,24 +2762,22 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 }
 
 .booking-card.training-booking .booking-note svg {
-  margin-top: 1px;
+  margin-top: 2px;
   flex: 0 0 auto;
 }
 
-/* ==========================================================================
-   Responsive adaptations (850px, 680px, 420px)
-   ========================================================================== */
+/* Responsive adaptations */
 
 @media (max-width: 960px) {
   .profile-grid {
     grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
-    gap: 28px;
+    gap: 24px;
   }
 }
 
 @media (max-width: 850px) {
   .results-toolbar {
-    margin-top: 22px;
+    margin-top: 20px;
     align-items: stretch;
     flex-direction: column;
     gap: 12px;
@@ -2909,7 +2793,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   }
 
   .results-title {
-    align-items: flex-start;
+    align-items: center;
     flex-wrap: wrap;
     gap: 12px;
   }
@@ -2921,14 +2805,14 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   }
 
   .profile-avatar {
-    width: 70px;
-    height: 70px;
+    width: 68px;
+    height: 68px;
     font-size: 20px;
   }
 
   .profile-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+    gap: 24px;
   }
 
   .profile-grid > .training-booking,
@@ -2945,19 +2829,19 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 @media (max-width: 680px) {
   .training-result-body {
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 14px;
+    gap: 12px;
     padding: 16px;
   }
 
   .training-card-emblem {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
+    border-radius: 10px;
   }
 
   .training-card-emblem svg {
-    width: 21px;
-    height: 21px;
+    width: 20px;
+    height: 20px;
   }
 
   .training-result-aside {
@@ -2981,14 +2865,15 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   }
 
   .training-profile-heading,
-  .profile-hero {
-    padding: 18px;
+  .profile-hero,
+  .profile-bio-panel {
+    padding: 16px;
   }
 
   .training-hero-emblem {
     width: 48px;
     height: 48px;
-    border-radius: 12px;
+    border-radius: 10px;
   }
 
   .training-hero-emblem svg {
@@ -2999,22 +2884,22 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   .profile-details .service-row {
     grid-template-columns: auto auto minmax(0, 1fr);
     gap: 10px 12px;
-    padding: 14px;
+    padding: 16px;
   }
 
   .profile-details .service-row > .service-row-icon {
     width: 36px;
     height: 36px;
-    border-radius: 10px;
+    border-radius: 8px;
   }
 
   .profile-details .service-row > .service-row-icon svg {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
 
   .profile-details .service-row > .service-radio {
-    margin-top: 7px;
+    margin-top: 8px;
   }
 
   .profile-details .service-row > .service-price {
@@ -3032,12 +2917,12 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   .results-discipline-emblem {
     width: 44px;
     height: 44px;
-    border-radius: 12px;
+    border-radius: 10px;
   }
 
   .results-discipline-emblem svg {
-    width: 21px;
-    height: 21px;
+    width: 20px;
+    height: 20px;
   }
 
   .results-screen .toolbar-right {
@@ -3060,7 +2945,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
   }
 
   .booking-card.training-booking {
-    padding: 18px;
+    padding: 16px;
   }
 
   .booking-card.training-booking .slot-grid {

@@ -1142,10 +1142,7 @@ function Results() {
             <span className="results-discipline-emblem" aria-hidden="true">
               <HeaderIcon />
             </span>
-            <div>
-              {discipline && <p className="results-category-kicker">{label}</p>}
-              <h1>{discipline || label}</h1>
-            </div>
+            <h1>{discipline || label}</h1>
           </div>
           {!loading && !loadError && (
             <div className="result-count">
@@ -1195,7 +1192,6 @@ function Results() {
         </div>
         <div className="toolbar-right">
           <label className="select-wrap">
-            <SlidersHorizontal aria-hidden="true" className="select-prefix-icon" />
             <span>Ordenar</span>
             <select value={sort} onChange={(event) => setSort(event.target.value)}>
               <option value="match">Mejor coincidencia</option>
@@ -1223,7 +1219,6 @@ function Results() {
           {loading && <LoadingBlock label="Buscando el mejor encaje" />}
           {!loading && loadError && (
             <div className="empty-state" role="alert">
-              <span className="empty-state-icon" aria-hidden="true"><Search /></span>
               <h2>No pudimos cargar los entrenamientos.</h2>
               <p>{loadError} No mostramos perfiles de muestra para evitar confundirlos con datos reales.</p>
               <Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button>
@@ -1232,9 +1227,7 @@ function Results() {
           {!loading && !loadError && shown.map((coach) => <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} />)}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
-              <span className="empty-state-icon" aria-hidden="true"><Search /></span>
               <h2>No encontramos entrenamientos para esta búsqueda.</h2>
-              <p>Prueba a cambiar la modalidad o ampliar la búsqueda desde el cuestionario.</p>
               <Link className="button button-secondary button-md" to="/">
                 <ArrowLeft aria-hidden="true" /> Cambiar búsqueda
               </Link>
@@ -1278,9 +1271,9 @@ function trainingFormat(training: CoachService) {
   return { Icon: UserRound, label: 'Clase individual', schedule: 'Elige un horario al reservar.', tone: 'single' as const }
 }
 
-function OfferLabel({ format, dark = false }: { format: ReturnType<typeof trainingFormat>; dark?: boolean }) {
+function OfferLabel({ format }: { format: ReturnType<typeof trainingFormat> }) {
   const { Icon, label, tone } = format
-  return <span className={`offer-format tone-${tone} ${dark ? 'on-dark' : ''}`}><Icon aria-hidden="true" /> {label}</span>
+  return <span className={`offer-format tone-${tone}`}><Icon aria-hidden="true" /> {label}</span>
 }
 
 function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; resultsPath: string }) {
@@ -1301,12 +1294,7 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
             <Icon />
           </span>
           <div className="training-result-main">
-            <div className="training-result-kicker">
-              {format && <OfferLabel format={format} />}
-              {training?.discipline && (
-                <span className="training-discipline-tag">{training.discipline}</span>
-              )}
-            </div>
+            {format && <OfferLabel format={format} />}
             <h2>{training?.name || coach.specialty}</h2>
             {format && <p className="training-result-schedule">{format.schedule}</p>}
             <div className="training-result-facts">
@@ -1574,7 +1562,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const CoachModeIcon = modeIcon(coach.mode)
   const profileAccent = categoryAccentClass(initial?.category || coach.category)
   const activeCity = activeMode !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
-  const activeDiscipline = selectedService?.discipline || matchedTraining?.discipline || ''
 
   return (
     <section className={`profile-screen ${preview ? 'is-preview' : ''}`}>
@@ -1599,10 +1586,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
               <TrainingIcon />
             </span>
             <div className="training-profile-title-wrap">
-              <div className="training-profile-kicker">
-                {format && <OfferLabel format={format} />}
-                {activeDiscipline && <span className="training-discipline-tag">{activeDiscipline}</span>}
-              </div>
+              {format && <OfferLabel format={format} />}
               <h1>{selectedService?.name}</h1>
             </div>
           </div>
@@ -1693,10 +1677,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         {selectedService && format && (
           <aside className="booking-card training-booking" ref={bookingPanel} tabIndex={-1} aria-label="Reserva">
             <div className="booking-card-top">
-              <div className="booking-card-head">
-                <h2>{packageId ? 'Sesión incluida en tu bono' : trainingLead ? 'Reserva' : format.label}</h2>
-                {trainingLead && !packageId && <OfferLabel format={format} dark />}
-              </div>
+              <h2>{packageId ? 'Sesión incluida en tu bono' : trainingLead ? 'Reserva' : format.label}</h2>
               <div className="booking-price-block">
                 <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price)}</strong>
                 {!packageId && (
@@ -1712,13 +1693,13 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 <div className="booking-policies">
                   {!packageId && selectedService.offerType === 'flex_pack' && selectedService.expiryDays && (
                     <span className="booking-policy-item">
-                      <Ticket aria-hidden="true" /> Caduca a los {selectedService.expiryDays} días.
+                      Caduca a los {selectedService.expiryDays} días.
                     </span>
                   )}
                   {!profileLoading && (
                     <>
                       <span className="booking-policy-item">
-                        <CalendarDays aria-hidden="true" /> {trainingLead ? 'Cancelación hasta 24 h antes' : `${selectedService.name} · cancelación hasta 24 h antes`}
+                        {trainingLead ? 'Cancelación hasta 24 h antes' : `${selectedService.name} · cancelación hasta 24 h antes`}
                       </span>
                       {requiresSchedule && (
                         <span className="booking-policy-item public-booking-policy">
@@ -1733,7 +1714,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             {!preview && requiresSchedule && (
               <div className="booking-calendar-section">
                 <p className="calendar-heading">
-                  <CalendarDays aria-hidden="true" /> {flexibleRecurring ? 'Elige todas las fechas del plan' : selectedService?.offerType === 'recurring_plan' ? 'Horarios libres para toda la serie' : 'Horarios disponibles'}
+                  {flexibleRecurring ? 'Elige todas las fechas del plan' : selectedService?.offerType === 'recurring_plan' ? 'Horarios libres para toda la serie' : 'Horarios disponibles'}
                 </p>
                 {currentAvailability?.failed ? (
                   <div className="availability-state">
@@ -1764,7 +1745,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             {!preview && selectedService?.offerType === 'recurring_plan' && !flexibleRecurring && selectedSlot?.occurrences && (
               <div className="series-preview" aria-live="polite">
                 <strong>Estas son las {selectedSlot.occurrences.length} sesiones incluidas</strong>
-                <p>El primer horario fija toda la serie; todos estos huecos están libres ahora.</p>
+                <p>El primer horario fija toda la serie.</p>
                 <ol>
                   {selectedSlot.occurrences.map((occurrence) => (
                     <li key={occurrence}>
@@ -1804,10 +1785,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             </div>
             {publicReviews === null && <p className="reviews-status-card">Cargando reseñas…</p>}
             {publicReviews?.length === 0 && (
-              <div className="reviews-empty-card">
-                <Star aria-hidden="true" />
-                <p>{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>
-              </div>
+              <p className="reviews-status-card">{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>
             )}
             {publicReviews?.map((item) => (
               <article key={item.id}>
@@ -1860,9 +1838,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             <section className="profile-block">
               <div className="profile-section-head">
                 <h2>{trainingLead ? 'Otros entrenamientos' : 'Entrenamientos'}</h2>
-                <span className="section-count-note">
-                  {serviceOptions.length} {serviceOptions.length === 1 ? 'opción' : 'opciones'}
-                </span>
               </div>
               <div className="service-list">
                 {serviceOptions.map(({ item, index }) => {

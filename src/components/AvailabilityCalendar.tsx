@@ -90,7 +90,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
   })
   const periodLabel = view === 'month'
     ? periodAnchor.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
-    : `${weekStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${addDays(weekStart, 6).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
+    : `${weekStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} – ${addDays(weekStart, 6).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
   const movePeriod = (direction: number) => {
     const next = new Date(periodAnchor)
     if (view === 'month') next.setMonth(next.getMonth() + direction, 1)
