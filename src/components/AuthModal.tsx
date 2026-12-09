@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Apple, Chrome, LoaderCircle, MailCheck, ShieldAlert, X } from 'lucide-react'
+import { Apple, Chrome, LoaderCircle, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { hasSupabase, supabase } from '../lib/supabase'
@@ -184,14 +184,12 @@ export function AuthModal({
     <section className="login-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <button type="button" className="modal-close" onClick={onClose} aria-label={t('auth.close')}><X /></button>
       {mode === 'suspended' ? <div key={panelKey} className="auth-panel auth-suspension">
-        <ShieldAlert className="auth-suspension-icon" aria-hidden="true" />
         <div className="auth-panel-header">
           <h2 id="auth-title" ref={focusHeading} tabIndex={-1}>{t('auth.suspendedTitle')}</h2>
           <p className="auth-helper">{t('auth.suspendedHelp')}</p>
         </div>
         <Button type="button" className="full-button" onClick={onHelp}>{t('auth.contactSupport')}</Button>
       </div> : mode === 'forgot' && resetSent ? <div key={panelKey} className="auth-panel auth-recovery-sent">
-        <MailCheck className="auth-recovery-icon" aria-hidden="true" />
         <div className="auth-panel-header">
           <h2 id="auth-title" ref={focusHeading} tabIndex={-1}>{t('auth.recoverySentTitle')}</h2>
           <p className="auth-helper">{t('auth.recoverySentHelp', { email })}</p>
@@ -202,9 +200,7 @@ export function AuthModal({
         </div>
       </div> : mode === 'forgot' ? <div key={panelKey} className="auth-panel">
         <div className="auth-panel-header">
-          <p className="eyebrow">{t('auth.space')}</p>
           <h2 id="auth-title" ref={focusHeading} tabIndex={-1}>{t('auth.forgotTitle')}</h2>
-          <p className="auth-helper">{t('auth.forgotHelp')}</p>
         </div>
         {formError && <div className={`auth-feedback auth-feedback-${feedbackTone}`} role="alert">
           <p>{formError}</p>
@@ -212,14 +208,13 @@ export function AuthModal({
         </div>}
         <form className="auth-form" onSubmit={submitForgot}>
           <label className="email-field">Email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-          <Button className="full-button" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" />} {t('auth.sendRecovery')}</Button>
+          <Button className="full-button" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" aria-hidden="true" />} {t('auth.sendRecovery')}</Button>
         </form>
         <button type="button" className="auth-switch" onClick={() => switchMode('sign-in')}>{t('auth.backToLogin')}</button>
       </div> : mode === 'reset' ? <div key={panelKey} className="auth-panel">
         <div className="auth-panel-header">
-          <p className="eyebrow">{t('auth.space')}</p>
           <h2 id="auth-title" ref={focusHeading} tabIndex={-1}>{t('auth.resetTitle')}</h2>
-          <p className="auth-helper">{recoveryEmail ? t('auth.resetHelpForEmail', { email: recoveryEmail }) : t('auth.resetHelp')}</p>
+          {recoveryEmail && <p className="auth-helper">{t('auth.resetHelpForEmail', { email: recoveryEmail })}</p>}
         </div>
         {formError && <div className={`auth-feedback auth-feedback-${feedbackTone}`} role="alert">
           <p>{formError}</p>
@@ -231,11 +226,10 @@ export function AuthModal({
             <p className="auth-field-hint">{t('auth.passwordHint')}</p>
           </div>
           <label className="email-field">{t('auth.confirmPassword')}<input required minLength={8} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
-          <Button className="full-button" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" />} {t('auth.updatePassword')}</Button>
+          <Button className="full-button" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" aria-hidden="true" />} {t('auth.updatePassword')}</Button>
         </form>
       </div> : <div key={panelKey} className="auth-panel">
         <div className="auth-panel-header">
-          <p className="eyebrow">{t('auth.space')}</p>
           <h2 id="auth-title">{mode === 'sign-up' ? t('auth.createTitle') : t('auth.loginTitle')}</h2>
         </div>
         <div className="auth-oauth-group">
@@ -254,7 +248,7 @@ export function AuthModal({
             <label className="email-field">{t('auth.password')}<input required minLength={8} type="password" autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             {mode === 'sign-in' && <button type="button" className="auth-forgot-link" onClick={() => switchMode('forgot')}>{t('auth.forgotPassword')}</button>}
           </div>
-          <Button className="full-button" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" />} {mode === 'sign-up' ? t('auth.create') : t('auth.login')}</Button>
+          <Button className="full-button" type="submit" disabled={busy}>{busy && <LoaderCircle className="spin" aria-hidden="true" />} {mode === 'sign-up' ? t('auth.create') : t('auth.login')}</Button>
         </form>
         <button type="button" className="auth-switch" onClick={() => switchMode(mode === 'sign-up' ? 'sign-in' : 'sign-up')}>{mode === 'sign-up' ? t('auth.haveAccount') : t('auth.createAccountSwitch')}</button>
         <p className="modal-legal">{t('auth.legal')}</p>

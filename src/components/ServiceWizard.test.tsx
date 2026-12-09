@@ -95,7 +95,7 @@ describe('ServiceWizard', () => {
     fireEvent.change(combobox, { target: { value: 'boxeo' } })
     fireEvent.click(screen.getByRole('option', { name: /boxeo/i }))
     fireEvent.change(screen.getByLabelText(/nombre de la oferta/i), { target: { value: 'Boxeo técnico 1:1' } })
-    fireEvent.click(screen.getByRole('button', { name: /presencial entrenamiento cara a cara/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^presencial$/i }))
     fireEvent.change(screen.getByLabelText(/zona pública aproximada/i), { target: { value: 'Chamberí, Madrid' } })
 
     fireEvent.click(screen.getByRole('button', { name: /continuar/i }))
@@ -113,8 +113,8 @@ describe('ServiceWizard', () => {
 
     // Step 3 is now unlocked with live summary
     expect(step3Btn).not.toBeDisabled()
-    expect(screen.getByText('Resumen antes de guardar')).toBeInTheDocument()
-    expect(screen.getByText('Artes marciales · Boxeo')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Resumen de la oferta' })).toBeInTheDocument()
+    expect(screen.getByText('Artes marciales / Boxeo')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /crear oferta/i }))
 
@@ -164,6 +164,6 @@ describe('ServiceWizard', () => {
     const step3Btn = screen.getByRole('button', { name: /horario y reglas/i })
     expect(step3Btn).not.toBeDisabled()
     fireEvent.click(step3Btn)
-    expect(screen.getByText('Resumen antes de guardar')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Resumen de la oferta' })).toBeInTheDocument()
   })
 })

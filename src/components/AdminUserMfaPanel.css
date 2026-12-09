@@ -19,7 +19,7 @@
 }
 
 .admin-mfa-header {
-  padding: 22px 24px;
+  padding: 24px;
   background: var(--brand-panel);
   color: var(--on-brand-panel);
   display: flex;
@@ -31,7 +31,7 @@
 .admin-mfa-identity {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 
@@ -42,24 +42,15 @@
   place-items: center;
   background: var(--acid);
   color: var(--on-acid);
-  font: 800 15px var(--display);
+  font: 600 15px var(--display);
   letter-spacing: -.03em;
   flex-shrink: 0;
 }
 
 .admin-mfa-identity > div {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-}
-
-.admin-mfa-kicker {
-  margin: 0;
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--acid);
 }
 
 .admin-mfa-header h2 {
@@ -93,9 +84,9 @@
 }
 
 .admin-mfa-body {
-  padding: 22px 24px 24px;
+  padding: 24px;
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .admin-mfa-metrics {
@@ -105,28 +96,22 @@
 }
 
 .admin-mfa-metric {
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--line);
   background: var(--surface);
   display: grid;
-  gap: 5px;
+  gap: 4px;
 }
 
 .admin-mfa-metric-label {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: .05em;
-}
-
-.admin-mfa-metric-label svg {
-  width: 14px;
-  height: 14px;
-  color: var(--acid-deep);
 }
 
 .admin-mfa-metric strong {
@@ -141,11 +126,11 @@
 }
 
 .admin-mfa-section {
-  padding: 18px;
+  padding: 20px;
   border: 1px solid var(--line);
   background: var(--surface);
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
 .admin-mfa-section-head {
@@ -174,15 +159,15 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .admin-mfa-item {
-  padding: 13px 14px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
   background: var(--bg);
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .admin-mfa-item-row {
@@ -201,7 +186,7 @@
 
 .admin-mfa-item-meta > div {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .admin-mfa-item-title {
@@ -223,7 +208,7 @@
 
 .admin-mfa-empty {
   margin: 0;
-  padding: 14px;
+  padding: 16px;
   border: 1px dashed var(--line);
   background: var(--surface-muted);
   color: var(--muted);
@@ -235,18 +220,14 @@
   border-radius: 999px;
   background: var(--danger-surface);
   color: var(--danger-ink);
+  min-height: 38px;
   padding: 8px 14px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
-}
-
-.admin-mfa-danger-btn svg {
-  width: 14px;
-  height: 14px;
 }
 
 .admin-mfa-danger-btn:disabled {
@@ -256,7 +237,7 @@
 
 .admin-mfa-readonly {
   margin: 0;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border: 1px solid var(--info-line);
   background: var(--info-surface);
   color: var(--info-ink);
@@ -264,7 +245,7 @@
   line-height: 1.45;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
 }
 
 .admin-mfa-readonly svg {
@@ -275,10 +256,10 @@
 }
 
 .admin-mfa-confirm {
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .admin-mfa-confirm p {
@@ -291,7 +272,7 @@
 @media (max-width: 640px) {
   .admin-mfa-header,
   .admin-mfa-body {
-    padding: 18px;
+    padding: 16px;
   }
 
   .admin-mfa-metrics {

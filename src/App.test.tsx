@@ -143,7 +143,8 @@ describe('CoachConnect', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('No mostramos perfiles de muestra')
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar los entrenadores.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Supabase no disponible')
     expect(screen.queryByText('Inés Martín')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
@@ -171,7 +172,7 @@ describe('CoachConnect', () => {
     expect(document.querySelector('.home-category-photo.is-selected img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
     fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
-    expect(screen.getByRole('button', { name: /jiu-jitsu/i }).querySelector('.lucide-bike')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /jiu-jitsu/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /muay thai/i })).not.toBeInTheDocument()
   })
 
@@ -234,7 +235,7 @@ describe('CoachConnect', () => {
     expect(screen.getByRole('heading', { name: /qué presupuesto tienes/i })).toBeInTheDocument()
   })
 
-  it('shows contextual symbols in the questionnaire options', () => {
+  it('renders clean questionnaire options without decorative icons', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
@@ -242,8 +243,8 @@ describe('CoachConnect', () => {
 
     const online = screen.getByRole('button', { name: /online/i })
     const inPerson = screen.getByRole('button', { name: /presencial/i })
-    expect(online.querySelector('svg')).toBeInTheDocument()
-    expect(inPerson.querySelector('svg')).toBeInTheDocument()
+    expect(online.querySelector('svg')).toBeNull()
+    expect(inPerson.querySelector('svg')).toBeNull()
   })
 
   it('changes the selected category and photo with the keyboard', () => {
@@ -276,28 +277,28 @@ describe('CoachConnect', () => {
     expect(screen.queryByRole('button', { name: /avance automático/i })).not.toBeInTheDocument()
   })
 
-  it('uses distinct, meaningful martial arts symbols', () => {
+  it('lists martial arts options cleanly without decorative icons', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
 
-    const iconClasses = ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu'].map((label) =>
-      screen.getByRole('button', { name: new RegExp(label, 'i') }).querySelector('svg')?.getAttribute('class'),
-    )
-    expect(new Set(iconClasses).size).toBe(4)
-    expect(iconClasses.join(' ')).not.toMatch(/shield-check|activity/)
+    for (const label of ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu']) {
+      const btn = screen.getByRole('button', { name: new RegExp(label, 'i') })
+      expect(btn).toBeInTheDocument()
+      expect(btn.querySelector('svg')).toBeNull()
+    }
   })
 
   it('opens the professional portal', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('link', { name: /eres entrenador/i }))
-    expect(await screen.findByRole('heading', { name: /tu trabajo/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /gestiona tu perfil profesional/i })).toBeInTheDocument()
   })
 
   it('opens the real authentication dialog', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /entrar/i }))
-    expect(screen.getByRole('dialog', { name: /vuelve a entrenar/i })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /inicia sesión/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/contraseña/i)).toBeInTheDocument()
   })

@@ -1,15 +1,6 @@
-import {
-  CircleDollarSign,
-  Globe2,
-  Languages,
-  MapPin,
-  SlidersHorizontal,
-  type LucideIcon,
-} from 'lucide-react'
 import type { Category } from './data'
-import { getTrainingIcon } from './components/icons/trainingIcons'
 
-export type QuestionnaireOption = { label: string; icon: LucideIcon }
+export type QuestionnaireOption = { label: string }
 export type QuestionnaireStep = {
   title: string
   key: 'subcategory' | 'mode' | 'city' | 'budget' | 'language'
@@ -29,10 +20,10 @@ const disciplineTitles: Record<string, string> = {
 }
 
 const commonSteps: QuestionnaireStep[] = [
-  { title: '¿Cómo quieres entrenar?', key: 'mode', options: [{ label: 'Online', icon: Globe2 }, { label: 'Presencial', icon: MapPin }, { label: 'Me da igual', icon: SlidersHorizontal }] },
+  { title: '¿Cómo quieres entrenar?', key: 'mode', options: [{ label: 'Online' }, { label: 'Presencial' }, { label: 'Me da igual' }] },
   { title: '¿Dónde quieres entrenar?', key: 'city', kind: 'location', options: [] },
-  { title: '¿Qué presupuesto tienes por sesión?', key: 'budget', options: ['Hasta 25 €', 'Hasta 35 €', 'Hasta 50 €', 'Flexible'].map((label) => ({ label, icon: CircleDollarSign })) },
-  { title: '¿En qué idioma prefieres entrenar?', key: 'language', options: ['Español', 'Inglés', 'Me da igual'].map((label) => ({ label, icon: Languages })) },
+  { title: '¿Qué presupuesto tienes por sesión?', key: 'budget', options: ['Hasta 25 €', 'Hasta 35 €', 'Hasta 50 €', 'Flexible'].map((label) => ({ label })) },
+  { title: '¿En qué idioma prefieres entrenar?', key: 'language', options: ['Español', 'Inglés', 'Me da igual'].map((label) => ({ label })) },
 ]
 
 export function getQuestionnaireSteps(category: Category, answers: Record<string, string> = {}): QuestionnaireStep[] {
@@ -41,7 +32,7 @@ export function getQuestionnaireSteps(category: Category, answers: Record<string
     steps.unshift({
       title: disciplineTitles[category.id] || disciplineTitles.fitness,
       key: 'subcategory',
-      options: category.examples.map((label, index) => ({ label, icon: getTrainingIcon(label, category.id, category.subcategoryIcons?.[index]) })),
+      options: category.examples.map((label) => ({ label })),
     })
   }
 

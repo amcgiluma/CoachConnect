@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Check, ChevronRight, Search, X } from 'lucide-react'
-import { getCategoryIcon, getTrainingIcon } from './icons/trainingIcons'
+import { Check, Search, X } from 'lucide-react'
 
 export type RawCatalogCategory = {
   id: string
@@ -195,26 +194,14 @@ export function ServiceSpecialtyPicker({
     }
   }
 
-  const SelectedIcon = selectedItem
-    ? getTrainingIcon(selectedItem.name, selectedItem.parentSlug, selectedItem.iconKey)
-    : null
-
   return (
     <div className={`specialty-picker ${error ? 'has-error' : ''}`}>
-      <div className="specialty-picker-head">
-        <label htmlFor={inputId} className="specialty-picker-label">
-          Categoría y especialidad
-        </label>
-        <span className="specialty-picker-hint">
-          Escribe para buscar o elige primero una categoría.
-        </span>
-      </div>
+      <label htmlFor={inputId} className="specialty-picker-label">
+        Categoría y especialidad
+      </label>
 
       {selectedItem ? (
         <div className="specialty-selected-pill" aria-live="polite">
-          <span className="specialty-selected-icon" aria-hidden="true">
-            {SelectedIcon && <SelectedIcon />}
-          </span>
           <span className="specialty-selected-copy">
             <small>{selectedItem.parentName}</small>
             <strong>{selectedItem.name}</strong>
@@ -228,7 +215,7 @@ export function ServiceSpecialtyPicker({
             }}
             aria-label={`Quitar especialidad ${selectedItem.name}`}
           >
-            <X aria-hidden="true" /> Cambiar
+            Cambiar
           </button>
         </div>
       ) : value && fallbackLabel ? (
@@ -245,7 +232,7 @@ export function ServiceSpecialtyPicker({
               inputRef.current?.focus()
             }}
           >
-            <X aria-hidden="true" /> Cambiar
+            Cambiar
           </button>
         </div>
       ) : null}
@@ -268,7 +255,7 @@ export function ServiceSpecialtyPicker({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Buscar especialidad (ej. Boxeo, Yoga, Running…)"
+          placeholder="Ej. Boxeo, Yoga, Running"
           autoComplete="off"
         />
         {query && (
@@ -295,7 +282,6 @@ export function ServiceSpecialtyPicker({
         >
           {searchMatches.length > 0 ? (
             searchMatches.map((item, index) => {
-              const Icon = getTrainingIcon(item.name, item.parentSlug, item.iconKey)
               const isSelected = item.id === value
               const isHighlighted = index === highlightedIndex
               return (
@@ -309,18 +295,11 @@ export function ServiceSpecialtyPicker({
                   onMouseEnter={() => setHighlightedIndex(index)}
                   onClick={() => selectSpecialty(item)}
                 >
-                  <span className="specialty-result-icon" aria-hidden="true">
-                    <Icon />
-                  </span>
                   <span className="specialty-result-copy">
                     <strong>{item.name}</strong>
                     <small>{item.parentName}</small>
                   </span>
-                  {isSelected ? (
-                    <Check className="specialty-result-check" aria-hidden="true" />
-                  ) : (
-                    <ChevronRight className="specialty-result-arrow" aria-hidden="true" />
-                  )}
+                  {isSelected && <Check className="specialty-result-check" aria-hidden="true" />}
                 </button>
               )
             })
@@ -341,7 +320,6 @@ export function ServiceSpecialtyPicker({
         <div className="specialty-browser">
           <div className="specialty-categories" role="tablist" aria-label="Categorías de entrenamiento">
             {groups.map((group) => {
-              const CategoryIcon = getCategoryIcon(group.slug)
               const isActive = activeParentId === group.id
               const hasSelected = selectedItem?.parentId === group.id
               return (
@@ -353,7 +331,6 @@ export function ServiceSpecialtyPicker({
                   className={`specialty-category-chip ${isActive ? 'is-active' : ''} ${hasSelected ? 'has-selected' : ''}`}
                   onClick={() => setActiveParentId(isActive ? '' : group.id)}
                 >
-                  <CategoryIcon aria-hidden="true" />
                   <span>{group.name}</span>
                   <small>{group.subcategories.length}</small>
                 </button>
@@ -361,19 +338,15 @@ export function ServiceSpecialtyPicker({
             })}
           </div>
 
-          {activeGroup ? (
+          {activeGroup && (
             <div
               className="specialty-subcategories"
               role="tabpanel"
               aria-label={`Especialidades de ${activeGroup.name}`}
             >
-              <div className="specialty-subcategories-head">
-                <strong>{activeGroup.name}</strong>
-                <small>Elige una especialidad</small>
-              </div>
+              <strong className="specialty-subcategories-title">{activeGroup.name}</strong>
               <div className="specialty-subcategory-grid">
                 {activeGroup.subcategories.map((item) => {
-                  const SubIcon = getTrainingIcon(item.name, item.parentSlug, item.iconKey)
                   const isSelected = item.id === value
                   return (
                     <button
@@ -383,7 +356,6 @@ export function ServiceSpecialtyPicker({
                       aria-pressed={isSelected}
                       onClick={() => selectSpecialty(item)}
                     >
-                      <SubIcon aria-hidden="true" />
                       <span>{item.name}</span>
                       {isSelected && <Check className="specialty-sub-check" aria-hidden="true" />}
                     </button>
@@ -391,14 +363,10 @@ export function ServiceSpecialtyPicker({
                 })}
               </div>
             </div>
-          ) : (
-            <p className="specialty-browser-prompt">
-              Selecciona una categoría para desplegar sus especialidades, o usa el buscador de arriba.
-            </p>
           )}
         </div>
       ) : (
-        <p className="specialty-browser-prompt">No hay especialidades activas disponibles en este momento.</p>
+        <p className="specialty-browser-prompt">No hay especialidades disponibles.</p>
       )}
 
       {error && (
