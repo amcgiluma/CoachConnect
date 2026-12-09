@@ -124,6 +124,9 @@ describe('profile loading transitions', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    const language = screen.getByRole('combobox', { name: 'Idioma' })
+    const mainNavigation = screen.getByRole('navigation', { name: 'Navegación principal' })
+    expect(within(mainNavigation).getByRole('link', { name: 'Mi cuenta' })).toHaveAttribute('aria-current', 'page')
     const navBar = screen.getByRole('navigation', { name: /secciones de tu cuenta/i })
     expect(within(navBar).getByRole('link', { name: 'Mi perfil' })).toHaveAttribute('aria-current', 'page')
 
@@ -155,6 +158,7 @@ describe('profile loading transitions', () => {
     fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
     expect(await screen.findByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
+    expect(screen.getByRole('combobox', { name: 'Idioma' })).toBe(language)
 
     // Re-entering "Mi cuenta" from home opens immediately from cache without full-page loading
     fireEvent.click(screen.getByRole('link', { name: /mi cuenta/i }))

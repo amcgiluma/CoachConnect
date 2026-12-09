@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('coachconnect-language', 'es'))
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('coachconnect-language')) localStorage.setItem('coachconnect-language', 'es')
+  })
   await page.goto('/')
 })
 
@@ -56,13 +58,38 @@ test('completa el cuestionario y llega a resultados', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /fitness.*encajan contigo/i })).toBeVisible()
 })
 
-test('cambia el idioma principal y abre autenticación', async ({ page }) => {
-  await page.getByRole('button', { name: 'EN', exact: true }).click()
+test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', async ({ page }) => {
+  const header = page.getByRole('banner')
+  const language = header.getByRole('combobox', { name: /^(Idioma|Language)$/ })
+  await expect(language).toBeInViewport({ ratio: 1 })
+  await expect(language).toHaveValue('es')
+  await expect(language.locator('option')).toHaveText(['Español', 'English'])
+  await language.press('ArrowDown')
+  await expect(language).toHaveValue('en')
   await expect(page.getByRole('heading', { name: 'What do you want to train?' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Fitness & strength', checked: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Find coaches' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
-  await page.getByRole('button', { name: /log in/i }).click()
+  await page.evaluate(() => window.scrollTo({ top: 240, behavior: 'instant' }))
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await expect(language).toBeInViewport({ ratio: 1 })
+
+  const coachLink = header.getByRole('link', { name: /^(Are you a coach\?|Coaches)$/ })
+  await expect(coachLink).toBeInViewport({ ratio: 1 })
+  await coachLink.click()
+  await expect(page).toHaveURL(/\/profesional$/)
+  await expect(coachLink).toHaveAttribute('aria-current', 'page')
+  await expect(language).toHaveValue('en')
+  const appearance = header.getByRole('combobox', { name: 'Appearance' })
+  await appearance.selectOption('dark')
+  await expect(header).toHaveCSS('color-scheme', 'dark')
+  await expect(coachLink).toBeInViewport({ ratio: 1 })
+  await appearance.selectOption('light')
+  await expect(header).toHaveCSS('color-scheme', 'light')
+  await page.reload()
+  await expect(language).toHaveValue('en')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await header.getByRole('button', { name: 'Log in', exact: true }).click()
   await expect(page.getByRole('button', { name: /continue with apple/i })).toBeVisible()
 })
 
@@ -118,10 +145,10 @@ test('muestra las ocho categorías y una foto activa', async ({ page }) => {
 test('muestra un perfil público veraz y responsive', async ({ page }) => {
   await page.goto('/entrenadores/ines-martin')
 
+  await expect(page.getByRole('banner').getByRole('link', { name: /eres entrenador|^entrenadores$/i })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Inés Martín' })).toBeVisible()
   await expect(page.getByText(/4\.9 sobre 5 en 42 valoraciones/i)).toBeVisible()
   await expect(page.getByText(/explica con claridad, escucha/i)).toHaveCount(0)
-  await expect(page.getByRole('link', { name: /eres entrenador/i })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
 
@@ -175,7 +202,9 @@ test('respeta movimiento reducido y ampliación de texto', async ({ page }) => {
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%'
   })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
+  await expect(page.getByRole('combobox', { name: 'Idioma' })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
 })
 
