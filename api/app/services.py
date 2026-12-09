@@ -610,10 +610,12 @@ async def create_checkout(
     if normalized_start <= datetime.now(timezone.utc):
         raise HTTPException(422, "La reserva debe ser futura")
     validate_booking_schedule(service, coaches[0], [normalized_start])
-    reward = await client_reward_terms(user_id)
-    fee_rate_bps = int(reward["platform_fee_rate_bps"])
+    from .recognition import effective_platform_fee_terms
+
     amount = service["price_cents"]
-    fee_cents = platform_fee(amount, fee_rate_bps)
+    fee_terms = await effective_platform_fee_terms(user_id, service["coach_id"], amount)
+    fee_rate_bps = int(fee_terms["platform_fee_rate_bps"])
+    fee_cents = int(fee_terms["platform_fee_cents"])
     booking = await db.rpc(
         "create_pending_booking",
         {
@@ -685,7 +687,11 @@ async def create_checkout(
             "amount_cents": amount,
             "platform_fee_cents": fee_cents,
             "platform_fee_rate_bps": fee_rate_bps,
-            "client_reward_tier": reward["tier"],
+            "base_platform_fee_rate_bps": fee_terms["base_platform_fee_rate_bps"],
+            "coach_recognition_tier": fee_terms["coach_recognition_tier"],
+            "coach_fee_savings_cents": fee_terms["coach_fee_savings_cents"],
+            "fee_funding_source": fee_terms["fee_funding_source"],
+            "client_reward_tier": fee_terms["client_reward_tier"],
             "capture_method": "manual" if request_row else "automatic",
             "authorization_expires_at": request_row.get("expires_at") if request_row else None,
             "idempotency_key": f"checkout:{booking['id']}",
@@ -722,9 +728,11 @@ async def create_package_checkout(
         raise HTTPException(409, "El entrenador no ha completado Stripe Connect")
     if settings.stripe_secret_key:
         require_ready_stripe_account(stripe_account)
-    reward = await client_reward_terms(user_id)
-    fee_rate_bps = int(reward["platform_fee_rate_bps"])
-    fee_cents = platform_fee(service["price_cents"], fee_rate_bps)
+    from .recognition import effective_platform_fee_terms
+
+    fee_terms = await effective_platform_fee_terms(user_id, service["coach_id"], service["price_cents"])
+    fee_rate_bps = int(fee_terms["platform_fee_rate_bps"])
+    fee_cents = int(fee_terms["platform_fee_cents"])
 
     series: dict[str, Any] | None = None
     if service.get("offer_type") == "recurring_plan":
@@ -787,8 +795,11 @@ async def create_package_checkout(
                     "session_count": service["package_size"],
                     "expiry_days": service.get("expiry_days") or 90,
                     "booking_mode": service.get("booking_mode") or "instant",
-                    "client_reward_tier": reward["tier"],
+                    "client_reward_tier": fee_terms["client_reward_tier"],
+                    "coach_recognition_tier": fee_terms["coach_recognition_tier"],
                     "platform_fee_rate_bps": fee_rate_bps,
+                    "base_platform_fee_rate_bps": fee_terms["base_platform_fee_rate_bps"],
+                    "coach_fee_savings_cents": fee_terms["coach_fee_savings_cents"],
                 },
             },
         )
@@ -851,7 +862,11 @@ async def create_package_checkout(
             "amount_cents": service["price_cents"],
             "platform_fee_cents": fee_cents,
             "platform_fee_rate_bps": fee_rate_bps,
-            "client_reward_tier": reward["tier"],
+            "base_platform_fee_rate_bps": fee_terms["base_platform_fee_rate_bps"],
+            "coach_recognition_tier": fee_terms["coach_recognition_tier"],
+            "coach_fee_savings_cents": fee_terms["coach_fee_savings_cents"],
+            "fee_funding_source": fee_terms["fee_funding_source"],
+            "client_reward_tier": fee_terms["client_reward_tier"],
             "capture_method": "manual" if request_row else "automatic",
             "authorization_expires_at": request_row.get("expires_at") if request_row else None,
             "idempotency_key": f"checkout:{package['id']}",

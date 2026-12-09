@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { categories as fallbackCategories } from '../data'
 import { api } from '../lib/api'
 import { hasSupabase, supabase } from '../lib/supabase'
+import type { CoachRecognitionDashboard } from './CoachRecognitionPanel'
 import {
   buildServiceCategoryGroups,
   type RawCatalogCategory,
@@ -43,6 +44,7 @@ export type ProTabKey =
   | 'overview'
   | 'requests'
   | 'reviews'
+  | 'recognition'
   | 'profile'
   | 'services'
   | 'availability'
@@ -59,6 +61,10 @@ export type ProTabsStore = {
   pendingCoachFeedback: any[]
   reviewsReady: boolean
   loadReviews: (options?: { force?: boolean }) => Promise<void>
+  recognitionData: CoachRecognitionDashboard | null
+  recognitionReady: boolean
+  recognitionError: string
+  loadRecognition: (options?: { force?: boolean }) => Promise<void>
   catalogGroups: ServiceCategoryGroup[]
   catalogReady: boolean
   catalogError: string
@@ -131,6 +137,10 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
   const [pendingCoachFeedback, setPendingCoachFeedback] = useState<any[]>([])
   const [reviewsLoadedFor, setReviewsLoadedFor] = useState<string | null>(null)
 
+  const [recognitionData, setRecognitionData] = useState<CoachRecognitionDashboard | null>(null)
+  const [recognitionLoadedFor, setRecognitionLoadedFor] = useState<string | null>(null)
+  const [recognitionError, setRecognitionError] = useState('')
+
   const [catalogGroups, setCatalogGroups] = useState<ServiceCategoryGroup[]>(() =>
     hasSupabase ? [] : buildFallbackCatalogGroups(),
   )
@@ -192,6 +202,9 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
     setReviewsData({ summary: null, items: [] })
     setPendingCoachFeedback([])
     setReviewsLoadedFor(null)
+    setRecognitionData(null)
+    setRecognitionLoadedFor(null)
+    setRecognitionError('')
     setCatalogGroups(hasSupabase ? [] : buildFallbackCatalogGroups())
     setCatalogLoadedFor(null)
     setCatalogError('')
@@ -432,11 +445,38 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
     [userId, runDeduplicated],
   )
 
+  const loadRecognition = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!userId) return
+      await runDeduplicated(
+        `recognition:${userId}`,
+        async () => {
+          try {
+            const data = await api<CoachRecognitionDashboard>('/api/v1/coach/recognition')
+            if (activeUserRef.current === userId) {
+              setRecognitionData(data && typeof data === 'object' && 'tier' in data ? data : null)
+              setRecognitionError('')
+            }
+          } catch (error) {
+            if (activeUserRef.current === userId) {
+              setRecognitionError(error instanceof Error ? error.message : 'No se pudo cargar tu reconocimiento')
+            }
+          } finally {
+            if (activeUserRef.current === userId) setRecognitionLoadedFor(userId)
+          }
+        },
+        options,
+      )
+    },
+    [userId, runDeduplicated],
+  )
+
   const prefetchTab = useCallback(
     (tab: ProTabKey) => {
       if (!userId) return
       if (tab === 'requests') void loadRequests()
       else if (tab === 'reviews') void loadReviews()
+      else if (tab === 'recognition') void loadRecognition()
       else if (tab === 'services') void loadCatalog()
       else if (tab === 'availability') {
         void loadAvailability()
@@ -449,6 +489,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
       userId,
       loadRequests,
       loadReviews,
+      loadRecognition,
       loadCatalog,
       loadAvailability,
       loadCalendarRange,
@@ -461,6 +502,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
     if (!userId) return
     void loadRequests()
     void loadReviews()
+    void loadRecognition()
     void loadCatalog()
     void loadAvailability()
     void loadCredentials()
@@ -471,6 +513,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
     userId,
     loadRequests,
     loadReviews,
+    loadRecognition,
     loadCatalog,
     loadAvailability,
     loadCredentials,
@@ -489,6 +532,10 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
       pendingCoachFeedback,
       reviewsReady: Boolean(userId && reviewsLoadedFor === userId),
       loadReviews,
+      recognitionData,
+      recognitionReady: Boolean(userId && recognitionLoadedFor === userId),
+      recognitionError,
+      loadRecognition,
       catalogGroups,
       catalogReady: Boolean(userId && (!hasSupabase || catalogLoadedFor === userId)),
       catalogError,
@@ -521,6 +568,10 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
       pendingCoachFeedback,
       reviewsLoadedFor,
       loadReviews,
+      recognitionData,
+      recognitionLoadedFor,
+      recognitionError,
+      loadRecognition,
       catalogGroups,
       catalogLoadedFor,
       catalogError,

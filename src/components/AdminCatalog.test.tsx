@@ -59,3 +59,31 @@ it('edits, archives and restores a category from the same directory', async () =
   expect(api).toHaveBeenNthCalledWith(2, '/api/v1/admin/categories/martial', { method: 'DELETE' })
   expect(api).toHaveBeenNthCalledWith(3, '/api/v1/admin/categories/martial/restore', { method: 'PATCH' })
 })
+
+it('allows searching and choosing an icon for a root category from the expanded catalog', async () => {
+  const existing: AdminCategory = { id: 'fitness', parent_id: null, slug: 'fitness', name_es: 'Fitness', name_en: 'Fitness', sort_order: 10, active: true, image_hidden: false }
+  const created = vi.fn()
+  vi.mocked(api).mockResolvedValue({ ...existing, id: 'climbing', slug: 'escalada', name_es: 'Escalada', name_en: 'Climbing', icon_key: 'climbing' })
+
+  render(<AdminCatalog categories={[existing]} onSaved={created} />)
+  fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: 'Escalada' } })
+  fireEvent.change(screen.getByLabelText('Nombre en inglés'), { target: { value: 'Climbing' } })
+  fireEvent.click(screen.getByText('Icono de la categoría'))
+  fireEvent.change(screen.getByRole('searchbox', { name: /buscar icono de la categoría/i }), { target: { value: 'escalada' } })
+  fireEvent.click(screen.getByRole('radio', { name: 'Escalada' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Crear categoría principal' }))
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Escalada')
+  expect(api).toHaveBeenCalledWith('/api/v1/admin/categories', {
+    method: 'POST',
+    body: JSON.stringify({
+      slug: 'escalada',
+      name_es: 'Escalada',
+      name_en: 'Climbing',
+      parent_id: null,
+      sort_order: 20,
+      active: true,
+      icon_key: 'climbing',
+    }),
+  })
+})

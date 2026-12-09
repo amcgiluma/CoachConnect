@@ -315,6 +315,7 @@ def _event_copy(event: dict[str, Any], context: dict[str, Any], user_id: str | N
             "booking.dispute_resolved": ("Incidencia resuelta", "Operaciones ha revisado y cerrado el resultado de la sesión."),
             "payment.refunded": ("Reembolso actualizado", "Stripe ha actualizado el estado económico de la reserva."),
             "coach.verification": ("Estado de validación actualizado", payload.get("body") or "Revisa el estado de tu perfil profesional."),
+            "coach.recognition": ("Actualización de tu reconocimiento profesional", payload.get("body") or "Revisa tu progreso y comisión en tu panel profesional."),
         },
         "en": {
             "booking.confirmed": ("Booking confirmed", "Your training session is confirmed."),
@@ -340,6 +341,7 @@ def _event_copy(event: dict[str, Any], context: dict[str, Any], user_id: str | N
             "booking.dispute_resolved": ("Issue resolved", "Operations reviewed and closed the session outcome."),
             "payment.refunded": ("Refund updated", "Stripe updated the financial status of the booking."),
             "coach.verification": ("Verification status updated", payload.get("body") or "Review your professional profile status."),
+            "coach.recognition": ("Professional recognition update", payload.get("body") or "Review your rank progress and fee rate in your coach dashboard."),
         },
     }
     title, intro = text[locale].get(kind, (payload.get("title") or "CoachConnect", payload.get("body") or ""))
