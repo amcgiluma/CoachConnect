@@ -1,6 +1,6 @@
 import { createContext, Fragment, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
-import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
@@ -592,16 +592,15 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
   const { t, i18n } = useTranslation()
-  const currentLanguage = i18n.resolvedLanguage || i18n.language || 'es'
-  const toggleLanguage = () => void i18n.changeLanguage(currentLanguage.startsWith('es') ? 'en' : 'es')
+  const currentLanguage = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'es'
   const confirmLogout = async () => {
     setLogoutBusy(true)
     try {
       await signOut()
       setLogoutOpen(false)
-      toast.success('Sesión cerrada')
+      toast.success(t('nav.logoutSuccess'))
     } catch {
-      toast.error('No se pudo cerrar la sesión')
+      toast.error(t('nav.logoutError'))
     } finally {
       setLogoutBusy(false)
     }
@@ -609,7 +608,7 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
   return (
     <>
       <header className="topbar">
-        <Link className="brand" to="/" aria-label="Volver a CoachConnect" onClick={() => { setLogoutOpen(false); onHome() }}>
+        <Link className="brand" to="/" aria-label={t('nav.home')} onClick={() => { setLogoutOpen(false); onHome() }}>
           <span className="brand-mark">
             <span />
           </span>
@@ -617,8 +616,8 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
             Coach<span className="brand-link">Connect</span>
           </span>
         </Link>
-        <nav className="top-actions" aria-label="Navegación principal">
-          <label className="theme-select">
+        <div className="top-preferences">
+          <label className="header-select theme-select">
             <SunMoon aria-hidden="true" />
             <select
               aria-label={t('nav.appearance')}
@@ -633,70 +632,81 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
               <option value="dark">{t('nav.themeDark')}</option>
             </select>
           </label>
-          <button className="language-toggle" onClick={toggleLanguage}>
-            {currentLanguage.startsWith('es') ? 'EN' : 'ES'}
-          </button>
+          <label className="header-select language-select">
+            <Globe2 aria-hidden="true" />
+            <select
+              aria-label={t('nav.language')}
+              value={currentLanguage}
+              onChange={(event) => void i18n.changeLanguage(event.currentTarget.value)}
+            >
+              <option value="es" lang="es">Español</option>
+              <option value="en" lang="en">English</option>
+            </select>
+          </label>
+        </div>
+        <nav className="top-actions" aria-label={t('nav.main')}>
           <button type="button" className="header-help" aria-haspopup="dialog" onClick={onHelp}>
             {t('help.label')}
           </button>
-          <Link
+          <NavLink
             className="text-button subtle coach-nav-link"
             to="/profesional"
-            aria-label={t('nav.coach')}
             onMouseEnter={() => workspace?.prefetchSection('professional')}
             onFocus={() => workspace?.prefetchSection('professional')}
           >
             <Zap aria-hidden="true" />
-            <span>{t('nav.coach')}</span>
-          </Link>
+            <span className="coach-nav-full">{t('nav.coach')}</span>
+            <span className="coach-nav-short">{t('nav.coachShort')}</span>
+          </NavLink>
           {user && (
-            <Link
+            <NavLink
               className="text-button subtle desktop-account"
               to="/mensajes"
               onMouseEnter={() => workspace?.prefetchSection('messages')}
               onFocus={() => workspace?.prefetchSection('messages')}
             >
               {t('nav.messages')}
-            </Link>
+            </NavLink>
           )}
           {user && (
-            <Link
+            <NavLink
               className="icon-button"
               to="/notificaciones"
               aria-label={t('nav.notifications')}
               onMouseEnter={() => workspace?.prefetchSection('notifications')}
               onFocus={() => workspace?.prefetchSection('notifications')}
             >
-              <Bell />
-            </Link>
+              <Bell aria-hidden="true" />
+            </NavLink>
           )}
           {user ? (
             <div className="user-actions">
-              <Link
+              <NavLink
                 className="login-button"
                 to="/cuenta"
                 onMouseEnter={() => workspace?.prefetchSection('profile')}
                 onFocus={() => workspace?.prefetchSection('profile')}
               >
                 <UserRound aria-hidden="true" /> {t('nav.account')}
-              </Link>
-              <button className="icon-button logout-button" onClick={() => setLogoutOpen(true)} aria-label="Cerrar sesión">
-                <LogOut />
+              </NavLink>
+              <button type="button" className="icon-button logout-button" onClick={() => setLogoutOpen(true)} aria-label={t('nav.logout')}>
+                <LogOut aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <button className="login-button" onClick={onAuth}>
+            <button type="button" className="login-button" onClick={onAuth}>
               <UserRound aria-hidden="true" /> {t('nav.login')}
             </button>
           )}
         </nav>
       </header>
-      {logoutOpen && <ConfirmDialog title="¿Cerrar sesión?" copy="Tendrás que volver a identificarte para acceder a tus reservas, mensajes y perfil." confirmLabel="Sí, cerrar sesión" busy={logoutBusy} onCancel={() => setLogoutOpen(false)} onConfirm={confirmLogout} />}
+      {logoutOpen && <ConfirmDialog title={t('nav.logoutTitle')} copy={t('nav.logoutCopy')} confirmLabel={t('nav.logoutConfirm')} busy={logoutBusy} onCancel={() => setLogoutOpen(false)} onConfirm={confirmLogout} />}
     </>
   )
 }
 
 function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, onCancel, onConfirm }: { title: string; copy: string; confirmLabel: string; confirmClassName?: string; busy?: boolean; kind?: 'logout' | 'decision'; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation()
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy) onCancel()
@@ -716,7 +726,7 @@ function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, onCa
         <p>{copy}</p>
         <div className="confirm-actions">
           <button type="button" onClick={onCancel} disabled={busy}>
-            Cancelar
+            {t('confirmation.cancel')}
           </button>
           <Button className={confirmClassName} onClick={onConfirm} disabled={busy} autoFocus>
             {busy && <LoaderCircle className="spin" aria-hidden="true" />} {confirmLabel}

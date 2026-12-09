@@ -5,7 +5,10 @@ const resources = {
   es: {
     translation: {
       nav: {
+        home: 'Volver a CoachConnect',
+        main: 'Navegación principal',
         coach: '¿Eres entrenador?',
+        coachShort: 'Entrenadores',
         messages: 'Mensajes',
         account: 'Mi cuenta',
         login: 'Entrar',
@@ -14,7 +17,15 @@ const resources = {
         themeSystem: 'Sistema',
         themeLight: 'Claro',
         themeDark: 'Oscuro',
+        language: 'Idioma',
+        logout: 'Cerrar sesión',
+        logoutTitle: '¿Cerrar sesión?',
+        logoutCopy: 'Tendrás que volver a iniciar sesión para acceder a tus reservas, mensajes y perfil.',
+        logoutConfirm: 'Sí, cerrar sesión',
+        logoutSuccess: 'Sesión cerrada',
+        logoutError: 'No se pudo cerrar la sesión',
       },
+      confirmation: { cancel: 'Cancelar' },
       help: {
         label: 'Ayuda',
         title: 'Ayuda con CoachConnect',
@@ -178,7 +189,10 @@ const resources = {
   en: {
     translation: {
       nav: {
+        home: 'Back to CoachConnect',
+        main: 'Main navigation',
         coach: 'Are you a coach?',
+        coachShort: 'Coaches',
         messages: 'Messages',
         account: 'My account',
         login: 'Log in',
@@ -187,7 +201,15 @@ const resources = {
         themeSystem: 'System',
         themeLight: 'Light',
         themeDark: 'Dark',
+        language: 'Language',
+        logout: 'Log out',
+        logoutTitle: 'Log out?',
+        logoutCopy: 'You’ll need to log in again to access your bookings, messages and profile.',
+        logoutConfirm: 'Yes, log out',
+        logoutSuccess: 'Logged out',
+        logoutError: 'Couldn’t log out',
       },
+      confirmation: { cancel: 'Cancel' },
       help: {
         label: 'Help',
         title: 'CoachConnect help',
