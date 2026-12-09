@@ -777,7 +777,6 @@ export function AdminRecognition() {
                   label="Icono"
                   value={draft.icon_key}
                   allowAuto={false}
-                  allowedGroups={['badges', 'ranks', 'sports', 'disciplines', 'wellness']}
                   onChange={(iconKey) => setDraft({ ...draft, icon_key: iconKey })}
                 />
               </fieldset>

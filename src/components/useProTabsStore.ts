@@ -104,6 +104,7 @@ function buildFallbackCatalogGroups(): ServiceCategoryGroup[] {
     id: category.id,
     slug: category.id,
     name: category.label,
+    iconKey: category.iconKey ?? null,
     subcategories: category.examples.map((example, idx) => ({
       id: `${category.id}-${idx}`,
       slug: example.toLowerCase().replace(/\s+/g, '-'),
@@ -112,6 +113,7 @@ function buildFallbackCatalogGroups(): ServiceCategoryGroup[] {
       parentId: category.id,
       parentSlug: category.id,
       parentName: category.label,
+      parentIconKey: category.iconKey,
     })),
   }))
 }

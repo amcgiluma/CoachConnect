@@ -1,9 +1,11 @@
-import { useId, useMemo, useState } from 'react'
-import { Search, Sparkles, X } from 'lucide-react'
+import { useId, useMemo, useRef, useState } from 'react'
+import { ChevronDown, Search, Sparkles, X } from 'lucide-react'
 import {
   iconCatalogById,
   iconCatalogGroupLabels,
+  iconCatalogGroups,
   searchIconCatalog,
+  type CatalogIcon,
   type IconCatalogGroup,
 } from './iconCatalog'
 import './IconPicker.css'
@@ -14,6 +16,7 @@ type IconPickerProps = {
   label?: string
   allowAuto?: boolean
   autoLabel?: string
+  autoIcon?: CatalogIcon
   allowedGroups?: IconCatalogGroup[]
   defaultOpen?: boolean
   radioName?: string
@@ -26,6 +29,7 @@ export function IconPicker({
   label = 'Icono',
   allowAuto = true,
   autoLabel = 'Automático',
+  autoIcon: AutoIcon = Sparkles,
   allowedGroups,
   defaultOpen = false,
   radioName,
@@ -33,17 +37,11 @@ export function IconPicker({
 }: IconPickerProps) {
   const generatedName = useId()
   const inputName = radioName || `icon-picker-${generatedName}`
-  const searchId = `${inputName}-search`
+  const search = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [activeGroup, setActiveGroup] = useState<IconCatalogGroup | 'all'>('all')
 
-  const availableGroups = useMemo<IconCatalogGroup[]>(
-    () =>
-      allowedGroups?.length
-        ? allowedGroups
-        : ['disciplines', 'sports', 'wellness', 'badges', 'ranks'],
-    [allowedGroups],
-  )
+  const availableGroups = allowedGroups?.length ? allowedGroups : iconCatalogGroups
 
   const filteredIcons = useMemo(() => {
     const groupsToSearch = activeGroup === 'all' ? availableGroups : [activeGroup]
@@ -51,16 +49,18 @@ export function IconPicker({
   }, [activeGroup, availableGroups, query])
 
   const selectedItem = value ? iconCatalogById.get(value) : null
-  const SelectedIcon = selectedItem?.icon ?? Sparkles
+  const SelectedIcon = selectedItem?.icon ?? AutoIcon
+  const showAutoOption = allowAuto && !query.trim() && activeGroup === 'all'
 
   return (
     <details className="icon-picker" open={defaultOpen || undefined}>
       <summary className="icon-picker-summary">
+        <SelectedIcon className="icon-picker-preview-svg" aria-hidden="true" />
         <span className="icon-picker-summary-label">{label}</span>
         <span className="icon-picker-summary-value">
-          <SelectedIcon className="icon-picker-preview-svg" aria-hidden="true" />
-          <span>{selectedItem ? selectedItem.name : autoLabel}</span>
+          {selectedItem?.name ?? (value ? 'Icono no disponible' : allowAuto ? autoLabel : 'Sin seleccionar')}
         </span>
+        <ChevronDown className="icon-picker-chevron" aria-hidden="true" />
       </summary>
 
       <div className="icon-picker-body">
@@ -68,12 +68,15 @@ export function IconPicker({
           <div className="icon-picker-search">
             <Search aria-hidden="true" />
             <input
-              id={searchId}
+              ref={search}
               type="search"
               value={query}
               disabled={disabled}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar icono (ej. boxeo, yoga, corona, estrella…)"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.preventDefault()
+              }}
+              placeholder="Buscar icono"
               aria-label={`Buscar ${label.toLowerCase()}`}
             />
             {query && (
@@ -81,7 +84,11 @@ export function IconPicker({
                 type="button"
                 className="icon-picker-clear"
                 aria-label="Limpiar búsqueda de iconos"
-                onClick={() => setQuery('')}
+                disabled={disabled}
+                onClick={() => {
+                  setQuery('')
+                  search.current?.focus()
+                }}
               >
                 <X aria-hidden="true" />
               </button>
@@ -89,34 +96,22 @@ export function IconPicker({
           </div>
 
           {availableGroups.length > 1 && (
-            <div className="icon-picker-groups" role="group" aria-label="Filtrar iconos por categoría">
-              <button
-                type="button"
-                className={activeGroup === 'all' ? 'is-active' : ''}
-                aria-pressed={activeGroup === 'all'}
-                disabled={disabled}
-                onClick={() => setActiveGroup('all')}
-              >
-                Todos
-              </button>
+            <select
+              aria-label="Temática de los iconos"
+              disabled={disabled}
+              value={activeGroup}
+              onChange={(event) => setActiveGroup(event.target.value as typeof activeGroup)}
+            >
+              <option value="all">Todas las temáticas</option>
               {availableGroups.map((group) => (
-                <button
-                  type="button"
-                  key={group}
-                  className={activeGroup === group ? 'is-active' : ''}
-                  aria-pressed={activeGroup === group}
-                  disabled={disabled}
-                  onClick={() => setActiveGroup(group)}
-                >
-                  {iconCatalogGroupLabels[group]}
-                </button>
+                <option key={group} value={group}>{iconCatalogGroupLabels[group]}</option>
               ))}
-            </div>
+            </select>
           )}
         </div>
 
         <div className="icon-picker-grid" role="radiogroup" aria-label="Iconos disponibles">
-          {allowAuto && !query.trim() && activeGroup === 'all' && (
+          {showAutoOption && (
             <label className={`icon-picker-option${!value ? ' is-selected' : ''}`}>
               <input
                 type="radio"
@@ -126,7 +121,7 @@ export function IconPicker({
                 disabled={disabled}
                 onChange={() => onChange('')}
               />
-              <Sparkles aria-hidden="true" />
+              <AutoIcon aria-hidden="true" />
               <span>{autoLabel}</span>
             </label>
           )}
@@ -146,10 +141,22 @@ export function IconPicker({
           ))}
         </div>
 
-        {!filteredIcons.length && (
-          <p className="icon-picker-empty" role="status">
-            No hay iconos que coincidan con «{query.trim()}».
-          </p>
+        {!showAutoOption && !filteredIcons.length && (
+          <div className="icon-picker-empty">
+            <p role="status">No se han encontrado iconos.</p>
+            <button
+              type="button"
+              className="text-button visible-text-button"
+              disabled={disabled}
+              onClick={() => {
+                setQuery('')
+                setActiveGroup('all')
+                search.current?.focus()
+              }}
+            >
+              Ver todos los iconos
+            </button>
+          </div>
         )}
       </div>
     </details>

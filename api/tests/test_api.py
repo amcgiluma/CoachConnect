@@ -590,6 +590,35 @@ def test_admin_creates_a_subcategory_under_an_active_root(monkeypatch) -> None:
     assert row["parent_id"] == parent_id
 
 
+def test_root_category_accepts_icon_key_and_public_catalog_returns_it(monkeypatch) -> None:
+    class CatalogDatabase:
+        ready = True
+
+        async def select(self, table: str, select: str = "*", **filters):
+            if table == "admin_permissions":
+                return [{"user_id": "admin-1"}]
+            return [
+                {"id": "cat-1", "slug": "escalada", "name_es": "Escalada", "name_en": "Climbing", "parent_id": None, "icon_key": "climbing", "image_path": None, "image_hidden": False},
+                {"id": "cat-2", "slug": "bulder", "name_es": "Búlder", "name_en": "Bouldering", "parent_id": "cat-1", "icon_key": "climbing", "image_path": None, "image_hidden": False},
+            ]
+
+        async def insert(self, table: str, payload: dict):
+            if table == "categories":
+                assert payload["parent_id"] is None
+                assert payload["icon_key"] == "climbing"
+            return {"id": "cat-1", **payload}
+
+    monkeypatch.setattr(main_module, "db", CatalogDatabase())
+    created = asyncio.run(main_module.admin_create_category(
+        main_module.CategoryWriteRequest(slug="escalada", name_es="Escalada", name_en="Climbing", parent_id=None, sort_order=90, icon_key="climbing"),
+        AuthUser(id="admin-1"),
+    ))
+    assert created["icon_key"] == "climbing"
+    catalog = asyncio.run(main_module.list_categories())
+    assert catalog[0].icon_key == "climbing"
+    assert catalog[0].subcategory_icons == ["climbing"]
+
+
 def test_admin_restores_a_category_without_overwriting_its_fields(monkeypatch) -> None:
     class CatalogDatabase:
         async def select(self, table: str, select: str = "*", **filters):

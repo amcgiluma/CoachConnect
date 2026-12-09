@@ -22,12 +22,14 @@ export type ServiceSpecialtyItem = {
   parentId: string
   parentSlug: string
   parentName: string
+  parentIconKey?: string | null
 }
 
 export type ServiceCategoryGroup = {
   id: string
   slug: string
   name: string
+  iconKey?: string | null
   subcategories: ServiceSpecialtyItem[]
 }
 
@@ -69,6 +71,7 @@ export function buildServiceCategoryGroups(rows: RawCatalogCategory[]): ServiceC
       id: parent.id,
       slug: parentSlug,
       name: parent.name_es,
+      iconKey: parent.icon_key ?? null,
       subcategories: children.map((child) => ({
         id: child.id,
         slug: child.slug || child.id,
@@ -78,6 +81,7 @@ export function buildServiceCategoryGroups(rows: RawCatalogCategory[]): ServiceC
         parentId: parent.id,
         parentSlug,
         parentName: parent.name_es,
+        parentIconKey: parent.icon_key,
       })),
     })
   }
@@ -196,7 +200,7 @@ export function ServiceSpecialtyPicker({
   }
 
   const SelectedIcon = selectedItem
-    ? getTrainingIcon(selectedItem.name, selectedItem.parentSlug, selectedItem.iconKey)
+    ? getTrainingIcon(selectedItem.name, selectedItem.parentSlug, selectedItem.iconKey, selectedItem.parentIconKey)
     : null
 
   return (
@@ -294,7 +298,7 @@ export function ServiceSpecialtyPicker({
         >
           {searchMatches.length > 0 ? (
             searchMatches.map((item, index) => {
-              const Icon = getTrainingIcon(item.name, item.parentSlug, item.iconKey)
+              const Icon = getTrainingIcon(item.name, item.parentSlug, item.iconKey, item.parentIconKey)
               const isSelected = item.id === value
               const isHighlighted = index === highlightedIndex
               return (
@@ -340,7 +344,7 @@ export function ServiceSpecialtyPicker({
         <div className="specialty-browser">
           <div className="specialty-categories" role="tablist" aria-label="Categorías de entrenamiento">
             {groups.map((group) => {
-              const CategoryIcon = getCategoryIcon(group.slug)
+              const CategoryIcon = getCategoryIcon(group.slug, group.iconKey)
               const isActive = activeParentId === group.id
               const hasSelected = selectedItem?.parentId === group.id
               return (
@@ -369,7 +373,7 @@ export function ServiceSpecialtyPicker({
               <strong className="specialty-subcategories-title">{activeGroup.name}</strong>
               <div className="specialty-subcategory-grid">
                 {activeGroup.subcategories.map((item) => {
-                  const SubIcon = getTrainingIcon(item.name, item.parentSlug, item.iconKey)
+                  const SubIcon = getTrainingIcon(item.name, item.parentSlug, item.iconKey, item.parentIconKey)
                   const isSelected = item.id === value
                   return (
                     <button

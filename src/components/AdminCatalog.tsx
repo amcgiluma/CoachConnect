@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { getCategoryVisual } from '../lib/media'
-import { getTrainingIcon } from './icons/trainingIcons'
 import { IconPicker } from './icons/IconPicker'
+import { getCategoryIcon, getTrainingIcon } from './icons/trainingIcons'
 import { Button } from './ui/button'
 
 export type AdminCategory = {
@@ -27,16 +27,36 @@ function categoryIdentifier(name: string) {
     .slice(0, 80).replace(/-$/, '')
 }
 
-function CategoryDetails({ item }: { item: AdminCategory }) {
-  const Icon = item.icon_key ? getTrainingIcon(item.name_es, undefined, item.icon_key) : null
-  return <div className="admin-category-details">
-    <div><strong>{Icon && <Icon aria-hidden="true" />} {item.name_es}</strong>{item.name_en !== item.name_es && <span>{item.name_en}</span>}</div>
-    <dl>
-      <div><dt>Identificador</dt><dd><code>{item.slug}</code></dd></div>
-      <div><dt>Orden</dt><dd>{item.sort_order}</dd></div>
-      <div><dt>Estado</dt><dd className={`access-badge ${item.active ? 'active' : 'revoked'}`}>{item.active ? 'Activa' : 'Archivada'}</dd></div>
-    </dl>
-  </div>
+
+function CategoryRowDetails({
+  item,
+  parent,
+}: {
+  item: AdminCategory
+  parent?: AdminCategory
+}) {
+  const Icon = item.parent_id
+    ? getTrainingIcon(item.name_es, parent?.slug, item.icon_key, parent?.icon_key)
+    : getCategoryIcon(item.slug, item.icon_key)
+
+  return (
+    <div className="admin-category-details">
+      <span className="admin-category-icon-slot" aria-hidden="true">
+        <Icon />
+      </span>
+      <div className="admin-category-copy">
+        <div className="admin-category-title-line">
+          <strong>{item.name_es}</strong>
+          {item.name_en !== item.name_es && <span className="admin-category-en">{item.name_en}</span>}
+          {!item.active && <span className="access-badge revoked">Archivada</span>}
+        </div>
+        <div className="admin-category-meta">
+          <code>{item.slug}</code>
+          <span>Orden {item.sort_order}</span>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function AdminCatalog({ categories, onSaved }: {
@@ -66,17 +86,25 @@ export function AdminCatalog({ categories, onSaved }: {
     setImagePreview(url)
     return () => URL.revokeObjectURL(url)
   }, [imageFile])
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [statusScope, setStatusScope] = useState<'editor' | 'catalog'>('editor')
   const [notice, setNotice] = useState('')
-  const mediaAvailable = categories.some((item) => item.image_hidden !== undefined)
+
+  const mediaAvailable = categories.length === 0 || categories.some((item) => item.image_hidden !== undefined)
   const currentImage = editing ? getCategoryVisual(editing.slug, editing.image_url, editing.image_hidden) : null
   const shownImage = imagePreview ?? (removeImage ? null : currentImage?.src)
   const roots = categories.filter((item) => item.parent_id === null)
   const parents = roots.filter((item) => item.active)
+  const selectedParent = roots.find((item) => item.id === parentId)
   const identifier = customIdentifier ?? categoryIdentifier(name)
+
+  const AutoIcon = subcategory
+    ? getTrainingIcon(name || identifier, selectedParent?.slug, null, selectedParent?.icon_key)
+    : getCategoryIcon(identifier || name)
+
   const childrenByParent = new Map<string, AdminCategory[]>()
   for (const item of categories) {
     if (!item.parent_id) continue
@@ -129,8 +157,12 @@ export function AdminCatalog({ categories, onSaved }: {
       let row = await api<AdminCategory>(editing ? `/api/v1/admin/categories/${editing.id}` : '/api/v1/admin/categories', {
         method: editing ? 'PUT' : 'POST',
         body: JSON.stringify({
-          slug: identifier, name_es: nameEs, name_en: english, parent_id: subcategory ? parentId : null,
-          sort_order: sortOrder === '' ? proposedOrder : Number(sortOrder), active: editing?.active ?? true,
+          slug: identifier,
+          name_es: nameEs,
+          name_en: english,
+          parent_id: subcategory ? parentId : null,
+          sort_order: sortOrder === '' ? proposedOrder : Number(sortOrder),
+          active: editing?.active ?? true,
           ...(mediaAvailable ? { icon_key: iconKey || null } : {}),
         }),
       })
@@ -146,7 +178,7 @@ export function AdminCatalog({ categories, onSaved }: {
           setCustomIdentifier(row.slug)
           setSortOrder(String(row.sort_order))
           setError(cause instanceof Error
-            ? `La categoría se guardó. No se pudo actualizar su imagen. ${cause.message}`
+            ? `La categoría se guardó, pero no se pudo actualizar su imagen. ${cause.message}`
             : 'La categoría se guardó. Vuelve a intentar el cambio de imagen.')
           return
         }
@@ -183,155 +215,307 @@ export function AdminCatalog({ categories, onSaved }: {
     }
   }
 
-  const renderCategory = (item: AdminCategory) => {
+  const renderCategory = (item: AdminCategory, parent?: AdminCategory) => {
     const parentRequired = Boolean(item.parent_id && !parents.some((parent) => parent.id === item.parent_id))
-    return <>
-      <CategoryDetails item={item} />
-      <div className="admin-category-actions">
-        <Button type="button" size="sm" variant="outline" aria-label={`Editar ${item.name_es}`} disabled={busy} onClick={() => {
-          setEditor(item)
-          setArchiveTarget(null)
-          heading.current?.focus()
-        }}>Editar</Button>
-        {item.active
-          ? <Button type="button" size="sm" variant="outline" aria-label={`Eliminar ${item.name_es} del catálogo`} disabled={busy}
-              aria-expanded={archiveTarget === item.id} onClick={() => setArchiveTarget(item.id)}>Eliminar</Button>
-          : <Button type="button" size="sm" variant="outline" aria-label={`Restaurar ${item.name_es}`} disabled={busy || parentRequired}
-              title={parentRequired ? 'Restaura primero su categoría principal' : undefined}
-              onClick={() => void changeVisibility(item)}>Restaurar</Button>}
-      </div>
-      {archiveTarget === item.id && <div className="admin-category-confirm" role="group" aria-label={`Retirar ${item.name_es}`}>
-        <p>«{item.name_es}» dejará de aparecer en el catálogo público{childrenByParent.has(item.id) ? ', junto con sus subcategorías' : ''}. Podrás restaurarla.</p>
+    const isEditingRow = editing?.id === item.id
+
+    return (
+      <div className={`admin-category-row${isEditingRow ? ' is-editing' : ''}`}>
+        <CategoryRowDetails item={item} parent={parent} />
         <div className="admin-category-actions">
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setArchiveTarget(null)}>Cancelar</Button>
-          <Button type="button" size="sm" disabled={busy} onClick={() => void changeVisibility(item)}>Confirmar retirada</Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label={`Editar ${item.name_es}`}
+            disabled={busy}
+            onClick={() => {
+              setEditor(item)
+              setArchiveTarget(null)
+              heading.current?.focus()
+            }}
+          >
+            Editar
+          </Button>
+          {item.active ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label={`Retirar ${item.name_es} del catálogo`}
+              disabled={busy}
+              aria-expanded={archiveTarget === item.id}
+              onClick={() => setArchiveTarget(archiveTarget === item.id ? null : item.id)}
+            >
+              Retirar
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label={`Restaurar ${item.name_es}`}
+              disabled={busy || parentRequired}
+              title={parentRequired ? 'Restaura primero su categoría principal' : undefined}
+              onClick={() => void changeVisibility(item)}
+            >
+              Restaurar
+            </Button>
+          )}
         </div>
-      </div>}
-    </>
+        {archiveTarget === item.id && (
+          <div className="admin-category-confirm" role="group" aria-label={`Retirar ${item.name_es}`}>
+            <p>
+              «{item.name_es}» dejará de aparecer en el catálogo público
+              {childrenByParent.has(item.id) ? ', junto con sus subcategorías' : ''}. Podrás restaurarla.
+            </p>
+            <div className="admin-category-actions">
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setArchiveTarget(null)}>
+                Cancelar
+              </Button>
+              <Button type="button" size="sm" disabled={busy} onClick={() => void changeVisibility(item)}>
+                Confirmar retirada
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    )
   }
 
-  return <div className="admin-catalog">
-    <section aria-labelledby="create-category-title">
-      <h2 id="create-category-title" ref={heading} tabIndex={-1}>{editing ? `Editar ${editing.name_es}` : 'Crear categoría'}</h2>
-      <form className="admin-catalog-form" onSubmit={save} aria-busy={busy}>
-        <fieldset disabled={busy}>
-          <div className="admin-catalog-form-grid">
-            <label>
-              <span id="category-type-label">Tipo</span>
-              <select aria-labelledby="category-type-label" value={subcategory ? 'subcategory' : 'category'} onChange={(event) => {
-                setSubcategory(event.target.value === 'subcategory')
-                setSortOrder('')
-              }} aria-describedby="category-type-hint">
-                <option value="category">Categoría principal</option>
-                <option value="subcategory" disabled={!parents.length || Boolean(editing && childrenByParent.has(editing.id))}>Subcategoría</option>
-              </select>
-              <small id="category-type-hint">{subcategory ? 'Aparece como respuesta al elegir su categoría principal.' : 'Aparece en el selector de actividades de inicio.'}</small>
-            </label>
-            {subcategory && <label>
-              <span>Categoría principal</span>
-              <select required value={parentId} onChange={(event) => { setParentId(event.target.value); setSortOrder('') }}>
-                <option value="">Elige una categoría principal</option>
-                {ordered(roots.filter((item) => item.id !== editing?.id && (item.active || item.id === editing?.parent_id))).map((item) =>
-                  <option value={item.id} key={item.id}>{item.name_es}{!item.active && ' (archivada)'}</option>
-                )}
-              </select>
-            </label>}
-            <label>
-              <span>Nombre en español</span>
-              <input name="name_es" value={name} onChange={(event) => setName(event.target.value)} required minLength={2} maxLength={100} />
-            </label>
-            <label>
-              <span>Nombre en inglés</span>
-              <input name="name_en" value={nameEn} onChange={(event) => setNameEn(event.target.value)} required minLength={2} maxLength={100} />
-            </label>
-            <label>
-              <span id="category-id-label">Identificador interno</span>
-              <input aria-labelledby="category-id-label" name="slug" value={identifier} onChange={(event) => setCustomIdentifier(event.target.value)} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={80}
-                aria-describedby="category-id-hint" placeholder="Ej. artes-marciales" />
-              <small id="category-id-hint">Se genera a partir del nombre. CoachConnect lo usa para identificar la categoría en las búsquedas.</small>
-            </label>
-            <label>
-              <span id="category-order-label">Orden de aparición</span>
-              <input aria-labelledby="category-order-label" name="sort_order" type="number" min={0} max={10000} step={1} placeholder={String(proposedOrder)} value={sortOrder}
-                onChange={(event) => setSortOrder(event.target.value)} aria-describedby="category-order-hint" />
-              <small id="category-order-hint">Los números más bajos salen primero. Si lo dejas vacío, se usará {proposedOrder}.</small>
-            </label>
-          </div>
-          {mediaAvailable && !subcategory && <div className="admin-category-media">
-            <label>
-              <span>{shownImage ? 'Cambiar imagen principal' : 'Añadir imagen principal'}</span>
-              <input key={editing?.id ?? 'new-image'} type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="category-image-hint" onChange={(event) => {
-                const file = event.target.files?.[0]
-                event.currentTarget.value = ''
-                if (!file) return
-                setStatusScope('editor')
-                setError('')
-                if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
-                  setError('Elige una imagen JPG, PNG o WebP de hasta 3 MB.')
-                  return
-                }
-                setImageFile(file)
-                setRemoveImage(false)
-              }} />
-              <small id="category-image-hint">JPG, PNG o WebP de hasta 3 MB. Se verá en el selector de inicio y en el cuestionario.</small>
-            </label>
-            {shownImage && <img src={shownImage} alt="Vista previa de la imagen principal" width="160" height="90" />}
-            {(shownImage || removeImage) && <div className="admin-category-actions">
-              {removeImage
-                ? <Button type="button" size="sm" variant="outline" onClick={() => setRemoveImage(false)}>Conservar imagen</Button>
-                : <Button type="button" size="sm" variant="outline" onClick={() => {
-                  setImageFile(null)
-                  setRemoveImage(Boolean(currentImage))
-                }}>Quitar imagen</Button>}
-            </div>}
-          </div>}
-          {mediaAvailable && (
-            <IconPicker
-              key={`${editing?.id ?? 'new'}-${subcategory ? 'sub' : 'root'}`}
-              label={subcategory ? 'Icono de la subcategoría' : 'Icono de la categoría'}
-              value={iconKey}
-              onChange={setIconKey}
-              allowAuto
-              autoLabel="Automático"
-              radioName="category-icon"
-              disabled={busy}
-            />
-          )}
-        </fieldset>
-        {statusScope === 'editor' && error && <p className="form-error" role="alert">{error}</p>}
-        {statusScope === 'editor' && notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}
-        <div className="admin-category-actions">
-          <Button type="submit" disabled={busy}>{editing ? 'Guardar cambios' : subcategory ? 'Crear subcategoría' : 'Crear categoría principal'}</Button>
-          {editing && <Button type="button" variant="outline" disabled={busy} onClick={() => setEditor(null)}>Cancelar edición</Button>}
+  return (
+    <div className="admin-catalog">
+      <section className="admin-catalog-editor" aria-labelledby="create-category-title">
+        <div className="admin-catalog-section-head">
+          <h2 id="create-category-title" ref={heading} tabIndex={-1}>
+            {editing ? `Editar ${editing.name_es}` : subcategory ? 'Nueva subcategoría' : 'Nueva categoría'}
+          </h2>
         </div>
-      </form>
-    </section>
 
-    <section aria-labelledby="catalog-title">
-      <h2 id="catalog-title">Categorías de inicio</h2>
-      <label className="admin-category-archive-filter">
-        <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
-        Mostrar archivadas
-      </label>
-      {statusScope === 'catalog' && error && <p className="form-error" role="alert">{error}</p>}
-      {statusScope === 'catalog' && notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}
-      {!visibleRoots.length && <p>No hay categorías principales en esta vista.</p>}
-      <ul className="admin-category-groups">
-        {ordered(visibleRoots).map((item) => {
-          const children = ordered((childrenByParent.get(item.id) ?? []).filter(visible))
-          return <li key={item.id}>
-            {renderCategory(item)}
-            <p className="admin-category-subheading">{children.length ? 'Subcategorías' : 'Sin subcategorías'}</p>
-            {children.length > 0 && <ul aria-label={`Subcategorías de ${item.name_es}`}>
-              {children.map((child) => <li key={child.id}>{renderCategory(child)}</li>)}
-            </ul>}
-          </li>
-        })}
-      </ul>
-      {ungrouped.length > 0 && <>
-        <h3>Categorías fuera de la jerarquía</h3>
-        <ul className="admin-category-groups">{ordered(ungrouped).map((item) => <li key={item.id}>{renderCategory(item)}</li>)}</ul>
-      </>}
-    </section>
-  </div>
+        <form className="admin-catalog-form" onSubmit={save} aria-busy={busy}>
+          <fieldset disabled={busy}>
+            <div className="admin-catalog-form-grid">
+              <label className={subcategory ? undefined : 'admin-category-kind'}>
+                <span id="category-type-label">Tipo</span>
+                <select
+                  aria-labelledby="category-type-label"
+                  value={subcategory ? 'subcategory' : 'category'}
+                  onChange={(event) => {
+                    setSubcategory(event.target.value === 'subcategory')
+                    setSortOrder('')
+                  }}
+                >
+                  <option value="category">Categoría principal</option>
+                  <option value="subcategory" disabled={!parents.length || Boolean(editing && childrenByParent.has(editing.id))}>
+                    Subcategoría
+                  </option>
+                </select>
+              </label>
+
+              {subcategory && (
+                <label>
+                  <span>Categoría principal</span>
+                  <select
+                    required
+                    value={parentId}
+                    onChange={(event) => {
+                      setParentId(event.target.value)
+                      setSortOrder('')
+                    }}
+                  >
+                    <option value="">Elige una categoría</option>
+                    {ordered(roots.filter((item) => item.id !== editing?.id && (item.active || item.id === editing?.parent_id))).map((item) => (
+                      <option value={item.id} key={item.id}>
+                        {item.name_es}{!item.active && ' (archivada)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label>
+                <span>Nombre en español</span>
+                <input
+                  name="name_es"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={100}
+                />
+              </label>
+
+              <label>
+                <span>Nombre en inglés</span>
+                <input
+                  name="name_en"
+                  value={nameEn}
+                  onChange={(event) => setNameEn(event.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={100}
+                />
+              </label>
+
+              <label>
+                <span id="category-id-label">Identificador interno</span>
+                <input
+                  aria-labelledby="category-id-label"
+                  name="slug"
+                  value={identifier}
+                  onChange={(event) => setCustomIdentifier(event.target.value)}
+                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                  maxLength={80}
+                  placeholder="artes-marciales"
+                />
+              </label>
+
+              <label>
+                <span id="category-order-label">Orden de aparición</span>
+                <input
+                  aria-labelledby="category-order-label"
+                  name="sort_order"
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step={1}
+                  placeholder={String(proposedOrder)}
+                  value={sortOrder}
+                  onChange={(event) => setSortOrder(event.target.value)}
+                />
+              </label>
+            </div>
+
+            {mediaAvailable && (
+              <div className="admin-category-icons">
+                <IconPicker
+                  key={`${editing?.id ?? 'new'}-${subcategory ? 'sub' : 'root'}`}
+                  value={iconKey}
+                  onChange={setIconKey}
+                  autoIcon={AutoIcon}
+                  disabled={busy}
+                />
+              </div>
+            )}
+
+            {mediaAvailable && !subcategory && (
+              <div className="admin-category-media">
+                <label>
+                  <span>{shownImage ? 'Cambiar imagen principal' : 'Imagen principal'}</span>
+                  <input
+                    key={editing?.id ?? 'new-image'}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-describedby="category-image-hint"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.currentTarget.value = ''
+                      if (!file) return
+                      setStatusScope('editor')
+                      setError('')
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+                        setError('Elige una imagen JPG, PNG o WebP de hasta 3 MB.')
+                        return
+                      }
+                      setImageFile(file)
+                      setRemoveImage(false)
+                    }}
+                  />
+                  <small id="category-image-hint">JPG, PNG o WebP, máx. 3 MB.</small>
+                </label>
+                {shownImage && <img src={shownImage} alt="Vista previa de la imagen principal" width="160" height="90" />}
+                {(shownImage || removeImage) && (
+                  <div className="admin-category-actions">
+                    {removeImage ? (
+                      <Button type="button" size="sm" variant="outline" onClick={() => setRemoveImage(false)}>
+                        Conservar imagen
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setImageFile(null)
+                          setRemoveImage(Boolean(currentImage))
+                        }}
+                      >
+                        Quitar imagen
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </fieldset>
+
+          {statusScope === 'editor' && error && <p className="form-error" role="alert">{error}</p>}
+          {statusScope === 'editor' && notice && (
+            <p className="admin-category-created" role="status">
+              <CheckCircle2 aria-hidden="true" /> {notice}
+            </p>
+          )}
+
+          <div className="admin-category-form-actions">
+            <Button type="submit" disabled={busy}>
+              {busy && statusScope === 'editor' ? 'Guardando…' : editing ? 'Guardar cambios' : subcategory ? 'Crear subcategoría' : 'Crear categoría principal'}
+            </Button>
+            {editing && (
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setEditor(null)}>
+                Cancelar
+              </Button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section className="admin-catalog-list" aria-labelledby="catalog-title">
+        <div className="admin-catalog-section-head">
+          <h2 id="catalog-title">Categorías de inicio</h2>
+          <label className="admin-category-archive-filter">
+            <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+            <span>Mostrar archivadas</span>
+          </label>
+        </div>
+
+        {statusScope === 'catalog' && error && <p className="form-error" role="alert">{error}</p>}
+        {statusScope === 'catalog' && notice && (
+          <p className="admin-category-created" role="status">
+            <CheckCircle2 aria-hidden="true" /> {notice}
+          </p>
+        )}
+
+        {!visibleRoots.length && <p className="admin-category-empty">No hay categorías principales en esta vista.</p>}
+
+        <ul className="admin-category-groups">
+          {ordered(visibleRoots).map((item) => {
+            const children = ordered((childrenByParent.get(item.id) ?? []).filter(visible))
+            return (
+              <li key={item.id}>
+                {renderCategory(item)}
+                {children.length > 0 && (
+                  <ul className="admin-category-children" aria-label={`Subcategorías de ${item.name_es}`}>
+                    {children.map((child) => (
+                      <li key={child.id}>{renderCategory(child, item)}</li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+
+        {ungrouped.length > 0 && (
+          <>
+            <h3 className="admin-category-ungrouped-title">Categorías fuera de la jerarquía</h3>
+            <ul className="admin-category-groups">
+              {ordered(ungrouped).map((item) => (
+                <li key={item.id}>{renderCategory(item)}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+    </div>
+  )
 }
