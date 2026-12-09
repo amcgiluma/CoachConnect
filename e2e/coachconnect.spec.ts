@@ -45,7 +45,7 @@ test('envía feedback desde la cabecera sin sesión y conserva el mensaje si fal
 
 test('completa el cuestionario y llega a resultados', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeVisible()
-  await page.getByRole('radio', { name: /fitness & fuerza/i }).click()
+  await page.getByRole('radio', { name: /fitness (?:&|y) fuerza/i }).click()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await page.getByRole('button', { name: /musculación/i }).click()
   await expect(page.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeVisible()
@@ -55,7 +55,92 @@ test('completa el cuestionario y llega a resultados', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/buscar\?/)
   await expect(page).not.toHaveURL(/(?:goal|availability|priority)=/)
-  await expect(page.getByRole('heading', { name: /fitness.*encajan contigo/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Musculación', exact: true })).toBeVisible()
+})
+
+test('abre el entrenamiento del resultado con su precio y agenda', async ({ page }) => {
+  const coachId = 'c829a70b-80f8-44c8-be4a-9b82f89dba83'
+  const first = { id: 'fuerza', name: 'Fuerza inicial', price_cents: 2000, mode: 'online', duration_minutes: 45, package_size: 1, active: true }
+  const boxing = { ...first, id: 'boxeo', name: 'Boxeo para principiantes', price_cents: 3500, mode: 'presencial', duration_minutes: 60, categories: { name_es: 'Boxeo', slug: 'boxeo' } }
+  const pack = { ...boxing, id: 'bono', name: 'Boxeo por tu cuenta', package_size: 4, price_cents: 12000, offer_type: 'flex_pack' }
+  const plan = { ...boxing, id: 'plan', name: 'Boxeo con seguimiento', package_size: 2, price_cents: 6000, offer_type: 'recurring_plan', recurring_schedule_mode: 'flexible' }
+  let releaseProfile!: () => void
+  const pendingProfile = new Promise<void>((resolve) => { releaseProfile = resolve })
+  await page.route('**/api/v1/matching/search', (route) => route.fulfill({ json: {
+    items: [{
+      id: coachId, name: 'Marta Ruiz', specialty: 'Entrenadora', category: 'martial', mode: 'presencial', city: 'Madrid',
+      rating: 4.9, reviews: 18, verified: true, price_from: 35, languages: ['es'], specialties: ['Boxeo'], match_reasons: [],
+      training: { ...boxing, discipline: 'Boxeo', icon_key: 'boxing', offer_type: 'single' },
+    }],
+    relaxed_filter: null,
+  } }))
+  await page.route(`**/api/v1/coaches/${coachId}`, async (route) => {
+    await pendingProfile
+    await route.fulfill({ json: {
+      user_id: coachId, headline: 'Entrenadora', city: 'Madrid', mode: 'hibrido',
+      verification_status: 'verified', rating: 4.9, review_count: 18, profiles: { display_name: 'Marta Ruiz' },
+      coach_services: [first, boxing, pack, plan], presentation_video_url: '/video-de-prueba.mp4',
+    } })
+  })
+  await page.route(`**/api/v1/coaches/${coachId}/reviews`, (route) => route.fulfill({ json: { items: [] } }))
+  const requestedSlots: string[] = []
+  await page.route(`**/api/v1/coaches/${coachId}/slots?*`, (route) => {
+    const serviceId = new URL(route.request().url()).searchParams.get('service_id') || ''
+    requestedSlots.push(serviceId)
+    const items = serviceId === 'plan' ? [
+      { starts_at: '2026-12-14T10:00:00Z', ends_at: '2026-12-14T11:00:00Z' },
+      { starts_at: '2026-12-14T12:00:00Z', ends_at: '2026-12-14T13:00:00Z' },
+    ] : []
+    return route.fulfill({ json: { items } })
+  })
+
+  await page.goto('/buscar?category=martial&subcategory=Boxeo&mode=Presencial')
+  const result = page.getByRole('link', { name: /boxeo para principiantes/i })
+  await expect(result).toContainText('Marta Ruiz')
+  await expect(result).toContainText('Clase individual')
+  await expect(result).toContainText(/35\s*€/i)
+  await expect(result.locator('.lucide-boxing-glove')).toHaveCount(1)
+  await result.press('Enter')
+
+  try {
+    await expect(page.getByRole('heading', { level: 1, name: boxing.name })).toBeVisible()
+    await expect(page.getByRole('complementary', { name: 'Reserva' })).toContainText(/35\s*€/i)
+    await expect(page.getByRole('button', { name: 'Reservar clase y pagar' })).toBeDisabled()
+    await expect.poll(() => requestedSlots).toEqual(['boxeo'])
+  } finally {
+    releaseProfile()
+  }
+  await expect(page.getByRole('heading', { name: 'Reseñas del entrenador' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Vídeo de presentación' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /fuerza inicial/i })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Volver a resultados' })).toHaveAttribute('href', '/buscar?category=martial&subcategory=Boxeo&mode=Presencial')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+
+  await page.getByRole('button', { name: /fuerza inicial/i }).click()
+  await expect(page.getByRole('heading', { level: 1, name: first.name })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Reserva' })).toContainText(/20\s*€/i)
+  await expect.poll(() => requestedSlots).toEqual(['boxeo', 'fuerza'])
+
+  const packOption = page.getByRole('button', { name: /boxeo por tu cuenta/i })
+  await expect(packOption).toContainText('Bono de 4 sesiones')
+  await packOption.click()
+  const booking = page.getByRole('complementary', { name: 'Reserva' })
+  await expect(booking).toContainText(/reserva cada clase después de comprar el bono/i)
+  await expect(booking.getByRole('button', { name: 'Comprar bono de 4' })).toBeEnabled()
+  await expect(booking.getByText('Horarios disponibles')).toHaveCount(0)
+
+  const planOption = page.getByRole('button', { name: /boxeo con seguimiento/i })
+  await expect(planOption).toContainText('Plan de 2 sesiones')
+  await planOption.click()
+  await expect(booking).toContainText(/elige todas las fechas al reservar/i)
+  await expect.poll(() => requestedSlots).toEqual(['boxeo', 'fuerza', 'plan'])
+  const reservePlan = booking.getByRole('button', { name: 'Reservar plan y pagar' })
+  const times = booking.getByRole('group', { name: 'Horas disponibles' }).getByRole('button')
+  await expect(reservePlan).toBeDisabled()
+  await times.nth(0).click()
+  await expect(booking.getByRole('status')).toContainText('1 de 2 sesiones')
+  await times.nth(1).click()
+  await expect(reservePlan).toBeEnabled()
 })
 
 test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', async ({ page }) => {
@@ -150,7 +235,7 @@ test('muestra un perfil público veraz y responsive', async ({ page }) => {
 
   await expect(page.getByRole('banner').getByRole('link', { name: /eres entrenador|^entrenadores$/i })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Inés Martín' })).toBeVisible()
-  await expect(page.getByText(/4\.9 sobre 5 en 42 valoraciones/i)).toBeVisible()
+  await expect(page.getByText(/4,9 de 5 en 42 reseñas/i)).toBeVisible()
   await expect(page.getByText(/explica con claridad, escucha/i)).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })

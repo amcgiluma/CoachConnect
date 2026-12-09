@@ -1287,3 +1287,1907 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   .topbar :is(.top-preferences, .top-actions, .user-actions) { gap: 3px; }
   .topbar :is(.coach-nav-link, .login-button) svg { display: none; }
 }
+
+/* Training-first search results & unified coach/training profile */
+
+.results-screen {
+  padding-top: clamp(20px, 3vw, 32px);
+}
+
+.results-head {
+  max-width: 1160px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+
+.results-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+}
+
+.results-title-main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.results-discipline-icon {
+  width: clamp(28px, 3.2vw, 40px);
+  height: clamp(28px, 3.2vw, 40px);
+  flex: 0 0 auto;
+  color: var(--ink);
+  stroke-width: 1.65;
+}
+
+.results-title h1 {
+  margin: 0;
+  font: 700 clamp(32px, 4.6vw, 56px)/1 var(--display);
+  letter-spacing: -.045em;
+  max-width: 780px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.result-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 4px;
+  white-space: nowrap;
+}
+
+.result-count strong {
+  font: 700 28px/1 var(--display);
+  letter-spacing: -.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-count small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.results-context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.results-context-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.results-context-item svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--ink);
+  opacity: .72;
+}
+
+.training-search-location {
+  margin: 0;
+}
+
+.results-toolbar {
+  max-width: 1160px;
+  margin: 28px auto 20px;
+  padding-bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.results-screen .mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.results-screen .mode-tabs button {
+  min-height: 40px;
+  padding: 0 0 12px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: color .15s ease-out, border-color .15s ease-out;
+}
+
+.results-screen .mode-tabs button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.results-screen .mode-tabs button:hover {
+  color: var(--ink);
+}
+
+.results-screen .mode-tabs button.active {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.results-screen .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.results-screen .select-wrap {
+  position: relative;
+  min-height: 36px;
+  padding: 0 8px 0 0;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.results-screen .select-wrap:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.results-screen .select-wrap select {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 22px 0 2px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.results-screen .select-wrap select:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.results-screen .select-wrap .select-chevron {
+  position: absolute;
+  right: 4px;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.results-screen .map-toggle {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color .15s ease-out, background-color .15s ease-out, color .15s ease-out;
+}
+
+.results-screen .map-toggle:hover {
+  border-color: var(--ink);
+}
+
+.results-screen .map-toggle.active {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+}
+
+.results-screen .match-notice {
+  max-width: 1160px;
+  margin: 0 auto 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.results-screen .match-notice svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: var(--ink);
+}
+
+.results-screen .match-notice strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.results-layout {
+  max-width: 1160px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.results-layout.with-map {
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr);
+}
+
+.results-screen .coach-list {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  transition: opacity .15s ease-out;
+}
+
+.results-screen .coach-list.is-refreshing {
+  opacity: .62;
+}
+
+.results-screen .empty-state {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: clamp(32px, 6vw, 48px) 24px;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.results-screen .empty-state h2 {
+  margin: 0;
+  font: 700 clamp(20px, 2.4vw, 24px)/1.2 var(--display);
+  letter-spacing: -.035em;
+}
+
+.results-screen .empty-state p {
+  max-width: 48ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* Bare inline offer format label (editorial, no pill box) */
+.offer-format {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.offer-format svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.offer-format.tone-pack {
+  color: var(--success-ink);
+}
+
+.offer-format.tone-pack svg {
+  color: var(--success-ink);
+}
+
+.offer-format.tone-plan {
+  color: var(--info-ink);
+}
+
+.offer-format.tone-plan svg {
+  color: var(--info-ink);
+}
+
+/* Training result card */
+.training-card-item {
+  min-width: 0;
+}
+
+.training-result {
+  display: grid;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: border-color .15s ease-out;
+}
+
+.training-result:hover {
+  border-color: var(--ink);
+}
+
+.training-result:focus-visible,
+.training-booking:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+
+.training-result-body {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 16px 20px;
+  padding: 24px;
+}
+
+.training-card-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  color: var(--ink);
+}
+
+.training-card-icon svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.65;
+}
+
+.training-result-main {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.training-result h2 {
+  margin: 0;
+  font: 700 clamp(19px, 2.2vw, 24px)/1.18 var(--display);
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.training-result-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.training-result-facts > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.training-result-facts > span svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.training-result-schedule {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.training-result-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 12px;
+  min-width: 132px;
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.training-result-price {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  text-align: right;
+}
+
+.training-result-price strong {
+  color: var(--ink);
+  font: 700 clamp(22px, 2.4vw, 26px)/1 var(--display);
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.training-result-price small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.training-result-price .training-unit-price {
+  margin-top: 2px;
+  color: var(--success-ink);
+  font-weight: 600;
+}
+
+.training-result-arrow {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  transition: color .15s ease-out, transform .15s ease-out;
+}
+
+.training-result-arrow svg {
+  width: 18px;
+  height: 18px;
+}
+
+.training-result:hover .training-result-arrow {
+  color: var(--ink);
+  transform: translateX(3px);
+}
+
+.training-result-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.training-result-coach {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.training-avatar {
+  width: 32px;
+  height: 32px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
+}
+
+.training-coach-meta {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.training-coach-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.training-coach-meta small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.training-result-signals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.training-rating,
+.training-verification {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.training-rating strong {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.training-rating span {
+  color: var(--muted);
+}
+
+.training-rating svg,
+.training-verification svg {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+}
+
+.training-rating svg {
+  color: var(--rating);
+  fill: currentColor;
+}
+
+.training-verification {
+  color: var(--success-ink);
+  font-weight: 600;
+}
+
+/* Compact result card when map split-view is open */
+.results-layout.with-map .training-result-body {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.results-layout.with-map .training-result-aside {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 12px 0 0;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+
+.results-layout.with-map .training-result-price {
+  justify-items: start;
+  text-align: left;
+}
+
+/* Unified coach & training profile (open editorial header) */
+
+.profile-screen {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding-top: clamp(20px, 3vw, 32px);
+}
+
+.profile-top-nav {
+  max-width: 1120px;
+  margin: 0 auto 20px;
+}
+
+.training-profile-heading {
+  max-width: 1120px;
+  margin: 0 auto 32px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.training-profile-hero-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.training-hero-icon {
+  width: clamp(28px, 3vw, 36px);
+  height: clamp(28px, 3vw, 36px);
+  margin-top: 4px;
+  flex: 0 0 auto;
+  color: var(--ink);
+  stroke-width: 1.6;
+}
+
+.training-profile-heading h1 {
+  margin: 0;
+  font: 700 clamp(28px, 3.6vw, 44px)/1.06 var(--display);
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.training-profile-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.training-profile-facts > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.training-profile-facts > span svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.training-profile-description {
+  margin: 0;
+  max-width: 66ch;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.training-coach-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.training-coach-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.training-coach-avatar {
+  width: 44px;
+  height: 44px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
+}
+
+.training-coach-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.training-coach-copy strong {
+  font: 700 15px/1.25 var(--display);
+  letter-spacing: -.025em;
+  color: var(--ink);
+}
+
+.training-coach-copy span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.training-coach-signals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.training-rating-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.3;
+  transition: opacity .15s ease-out;
+}
+
+.training-rating-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.training-rating-link svg {
+  width: 15px;
+  height: 15px;
+  color: var(--rating);
+  fill: currentColor;
+  flex: 0 0 auto;
+}
+
+.training-rating-link strong {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.training-rating-link span {
+  color: var(--muted);
+}
+
+.training-verification-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--success-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.training-verification-badge svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+/* Direct coach profile hero (open editorial layout on canvas) */
+.profile-hero {
+  max-width: 1120px;
+  margin: 0 auto 32px;
+  padding: 0 0 28px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  position: relative;
+}
+
+.profile-avatar {
+  width: 88px;
+  height: 88px;
+  font: 700 24px var(--display);
+  letter-spacing: -.06em;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
+}
+
+.profile-title {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 8px;
+}
+
+.profile-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.profile-title h1 {
+  margin: 0;
+  font: 700 clamp(30px, 4.4vw, 52px)/1.02 var(--display);
+  letter-spacing: -.045em;
+}
+
+.live-badge {
+  background: var(--acid);
+  color: var(--on-acid);
+  border-radius: 0;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.profile-subtitle {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.profile-subtitle svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.profile-rating {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.training-unavailable {
+  max-width: 1120px;
+  margin: 0 auto 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--warning-line);
+  background: var(--warning-surface);
+  color: var(--warning-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Profile 2-column layout */
+.profile-grid {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 396px);
+  align-items: start;
+  gap: clamp(24px, 4vw, 48px);
+}
+
+.profile-grid > .training-booking {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.profile-grid > .profile-details {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  display: grid;
+  gap: 40px;
+}
+
+/* Training-lead layout: booking panel starts flush alongside the training title */
+.profile-grid.is-training-lead {
+  grid-template-areas:
+    'lead booking'
+    'details booking';
+  grid-template-rows: auto 1fr;
+  row-gap: 32px;
+  column-gap: clamp(24px, 4vw, 48px);
+}
+
+.profile-grid.is-training-lead > .training-profile-heading {
+  grid-area: lead;
+  max-width: none;
+  margin: 0;
+}
+
+.profile-grid.is-training-lead > .training-booking {
+  grid-area: booking;
+}
+
+.profile-grid.is-training-lead > .profile-details {
+  grid-area: details;
+}
+
+.training-booking,
+#coach-reviews {
+  scroll-margin-top: 88px;
+}
+
+/* Left column blocks */
+.profile-details .profile-block {
+  border-top: 0;
+  padding-top: 0;
+  display: grid;
+  gap: 16px;
+}
+
+.profile-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.profile-details .profile-block h2 {
+  margin: 0;
+  font: 700 22px/1.2 var(--display);
+  letter-spacing: -.03em;
+}
+
+.reviews-summary-pill {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.reviews-summary-pill svg {
+  width: 14px;
+  height: 14px;
+  color: var(--rating);
+}
+
+.reviews-status-card {
+  margin: 0;
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.public-reviews {
+  display: grid;
+  gap: 12px;
+}
+
+.review-cards-list {
+  display: grid;
+  gap: 12px;
+}
+
+.public-reviews .review-card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.public-reviews .review-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.public-reviews .review-author {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.public-reviews .review-card .review-author-avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  font: 700 12px/1 var(--display);
+  letter-spacing: -.02em;
+  object-fit: cover;
+  gap: 0;
+}
+
+.public-reviews .review-author-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.public-reviews .review-card strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.public-reviews .review-author-meta time {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.public-reviews .review-score-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.public-reviews .review-card .review-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--rating);
+}
+
+.public-reviews .review-card .review-stars svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.public-reviews .review-card .review-stars svg.is-filled {
+  color: var(--rating);
+  fill: currentColor;
+}
+
+.public-reviews .review-card .review-stars svg.is-empty {
+  color: color-mix(in srgb, var(--muted) 42%, transparent);
+  fill: none;
+}
+
+.public-reviews .review-card .review-score-value {
+  color: var(--ink);
+  font: 700 13px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.public-reviews .review-card > p.review-comment {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.public-reviews .review-card > p.review-no-comment {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.public-reviews .review-dimensions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 8px 20px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.public-reviews .review-dimensions > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.public-reviews .review-dimensions dt {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.public-reviews .review-dimensions dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.public-reviews .review-card blockquote {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.public-reviews .review-card blockquote b {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.public-reviews .review-card blockquote span {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.public-reviews .reviews-toggle-button {
+  justify-self: start;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.public-reviews .reviews-toggle-button:hover {
+  border-color: var(--ink);
+  background: var(--surface-muted);
+}
+
+.public-reviews .reviews-toggle-button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  transition: transform .15s ease-out;
+}
+
+.public-reviews .reviews-toggle-button svg.is-open {
+  transform: rotate(180deg);
+}
+
+/* Presentation video */
+.presentation-video-frame {
+  border: 1px solid var(--line);
+  overflow: hidden;
+  background: var(--brand-panel);
+}
+
+.presentation-video-frame video {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  margin: 0;
+  background: var(--brand-panel);
+  object-fit: contain;
+}
+
+/* Coach methodology / bio */
+.profile-bio-panel {
+  padding: 24px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 16px;
+}
+
+.profile-bio {
+  margin: 0;
+  font: 400 clamp(15px, 1.35vw, 17px)/1.7 var(--body);
+  letter-spacing: 0;
+  color: var(--ink);
+  max-width: 66ch;
+}
+
+.profile-bio-panel .tag-row.large {
+  gap: 8px;
+}
+
+.profile-bio-panel .tag-row.large span {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Service / other trainings list */
+.service-list {
+  display: grid;
+  gap: 12px;
+}
+
+.profile-details .service-row {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  grid-template-columns: auto 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 20px;
+  text-align: left;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.profile-details .service-row:hover {
+  border-color: var(--ink);
+}
+
+.profile-details .service-row.selected {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--surface-muted) 45%, var(--surface));
+}
+
+.profile-details .service-radio {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--control-border);
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.profile-details .service-radio svg {
+  width: 12px;
+  height: 12px;
+}
+
+.profile-details .service-row.selected .service-radio {
+  background: var(--acid);
+  color: var(--on-acid);
+  border-color: var(--ink);
+}
+
+.profile-details .service-row > .service-row-icon {
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  color: var(--ink);
+}
+
+.profile-details .service-row > .service-row-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.65;
+}
+
+.service-row-copy {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.service-row-copy > strong {
+  font: 700 16px/1.25 var(--display);
+  letter-spacing: -.025em;
+  color: var(--ink);
+}
+
+.service-row-detail {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.service-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.service-row-meta > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.service-row-meta > span svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.profile-details .service-availability-summary {
+  color: var(--success-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.profile-details .service-price {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  white-space: nowrap;
+  font-family: var(--display);
+  font-weight: 700;
+}
+
+.profile-details .service-price > span {
+  font-size: 20px;
+  line-height: 1.1;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-details .service-price small {
+  color: var(--muted);
+  font: 500 12px/1.2 var(--body);
+  letter-spacing: 0;
+}
+
+/* Booking sidebar & AvailabilityCalendar (sharp architectural monolith) */
+
+.booking-card.training-booking {
+  background: var(--brand-panel);
+  color: var(--on-brand-panel);
+  border: 1px solid color-mix(in srgb, var(--on-brand-panel) 14%, transparent);
+  padding: 28px 24px;
+  position: sticky;
+  top: 24px;
+}
+
+.booking-card.training-booking .booking-card-top {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #ffffff1c;
+}
+
+.training-booking h2 {
+  margin: 0;
+  font: 600 13px/1.25 var(--mono);
+  letter-spacing: .04em;
+  color: var(--brand-panel-muted);
+}
+
+.booking-price-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.booking-price-block > strong {
+  font: 700 clamp(34px, 3vw, 42px)/1 var(--display);
+  letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-brand-panel);
+}
+
+.booking-card.training-booking .price-explanation {
+  color: var(--acid);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.offer-booking-step {
+  margin: 0;
+  color: var(--on-brand-panel);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.booking-policies {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.booking-policy-item {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--brand-panel-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.booking-policy-item svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.booking-card.training-booking .public-booking-policy {
+  margin-top: 0;
+  color: var(--acid) !important;
+}
+
+.booking-calendar-section {
+  padding-top: 20px;
+}
+
+.booking-card.training-booking .calendar-heading {
+  display: block;
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--on-brand-panel);
+}
+
+.booking-card.training-booking .availability-state {
+  min-height: 104px;
+  border: 1px solid #ffffff1a;
+  background: var(--brand-panel-control);
+  padding: 16px;
+  font-size: 13px;
+  gap: 10px;
+}
+
+.booking-card.training-booking .availability-calendar {
+  gap: 12px;
+}
+
+.booking-card.training-booking .availability-calendar-head {
+  gap: 8px;
+  flex-wrap: wrap;
+  text-transform: none;
+}
+
+.booking-card.training-booking .availability-calendar-head span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.booking-card.training-booking .calendar-view-controls {
+  gap: 4px;
+}
+
+.booking-card.training-booking .calendar-view-controls button {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--on-brand-panel) 20%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.booking-card.training-booking .calendar-view-controls button.active {
+  border-color: var(--acid);
+  background: color-mix(in srgb, var(--acid) 14%, transparent);
+  color: var(--acid);
+  text-decoration: none;
+}
+
+.booking-card.training-booking .selection-progress,
+.booking-card.training-booking .period-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #ffffff1a;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--on-brand-panel);
+}
+
+.booking-card.training-booking .calendar-selected-times {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+}
+
+.booking-card.training-booking .calendar-selected-times li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #ffffff1f;
+  background: var(--brand-panel-control);
+}
+
+.booking-card.training-booking .calendar-selected-times button {
+  padding: 4px 8px;
+  border: 0;
+  background: #ffffff14;
+  color: var(--on-brand-panel);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.booking-card.training-booking .calendar-selected-times button:hover {
+  background: #ffffff26;
+}
+
+.booking-card.training-booking .availability-days {
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+.booking-card.training-booking .availability-days button {
+  flex: 1 0 48px;
+  min-height: 64px;
+  border-color: color-mix(in srgb, var(--on-brand-panel) 20%, transparent);
+  gap: 2px;
+}
+
+.booking-card.training-booking .availability-days button span {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.booking-card.training-booking .availability-days button strong {
+  font-size: 18px;
+  text-decoration: none;
+}
+
+.booking-card.training-booking .availability-days button small {
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.booking-card.training-booking .availability-month {
+  gap: 4px;
+}
+
+.booking-card.training-booking .availability-month .month-weekday {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.booking-card.training-booking .availability-month button {
+  min-height: 40px;
+  border-color: color-mix(in srgb, var(--on-brand-panel) 18%, transparent);
+}
+
+.booking-card.training-booking .availability-month button strong {
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.booking-card.training-booking .availability-month button small {
+  font-size: 10px;
+}
+
+.booking-card.training-booking .availability-times > p {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-panel-muted);
+  text-transform: none;
+}
+
+.booking-card.training-booking .slot-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 176px;
+}
+
+.booking-card.training-booking .slot-grid button {
+  min-height: 40px;
+  border-color: color-mix(in srgb, var(--on-brand-panel) 20%, transparent);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.booking-card.training-booking .slot-grid button:hover:not(:disabled):not(.selected) {
+  border-color: var(--on-brand-panel);
+  background: #ffffff18;
+}
+
+.booking-card.training-booking .slot-grid button.selected {
+  border-color: var(--acid);
+  background: var(--acid);
+  color: var(--on-acid);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.booking-card.training-booking .series-preview {
+  margin-top: 16px;
+  padding: 12px 16px;
+}
+
+.booking-card.training-booking .series-preview strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.booking-card.training-booking .series-preview p,
+.booking-card.training-booking .series-preview li {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.booking-actions-stack {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.booking-card.training-booking .full-button {
+  margin-top: 0;
+  min-height: 48px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.booking-card.training-booking .full-button:hover {
+  transform: none;
+}
+
+.booking-card.training-booking .full-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.booking-card.training-booking .chat-cta {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--on-brand-panel) 24%, transparent);
+  border-radius: 999px;
+  background: var(--brand-panel-control);
+  color: var(--on-brand-panel);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.booking-card.training-booking .chat-cta:hover:not(:disabled) {
+  border-color: var(--on-brand-panel);
+  background: #ffffff18;
+}
+
+.booking-card.training-booking .booking-note {
+  margin: 16px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  gap: 8px;
+}
+
+.booking-card.training-booking .booking-note svg {
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+/* Responsive adaptations */
+
+@media (max-width: 960px) {
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
+    gap: 24px;
+  }
+}
+
+@media (max-width: 850px) {
+  .results-toolbar {
+    margin-top: 20px;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+    border-bottom: 0;
+  }
+
+  .results-screen .mode-tabs {
+    border-bottom: 1px solid var(--line);
+    gap: 20px;
+  }
+
+  .results-screen .toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-bottom: 0;
+  }
+
+  .results-screen .result-count {
+    display: inline-flex;
+  }
+
+  .results-title {
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .profile-hero {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .profile-avatar {
+    width: 68px;
+    height: 68px;
+    font-size: 20px;
+  }
+
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .profile-grid > .training-booking,
+  .profile-grid > .profile-details {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .profile-grid.is-training-lead {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'lead'
+      'booking'
+      'details';
+    grid-template-rows: auto;
+    row-gap: 24px;
+  }
+
+  .profile-grid.is-training-lead > .training-profile-heading {
+    grid-area: lead;
+  }
+
+  .profile-grid.is-training-lead > .training-booking {
+    grid-area: booking;
+    order: 0;
+  }
+
+  .profile-grid.is-training-lead > .profile-details {
+    grid-area: details;
+  }
+
+  .booking-card.training-booking {
+    position: static;
+  }
+}
+
+@media (max-width: 680px) {
+  .training-result-body {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .training-card-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .training-card-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .training-result-facts {
+    gap: 6px 14px;
+  }
+
+  .training-result-aside {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 12px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .training-result-price {
+    justify-items: start;
+    text-align: left;
+  }
+
+  .training-result-footer {
+    padding: 12px 16px;
+  }
+
+  .training-profile-facts {
+    gap: 6px 14px;
+  }
+
+  .public-reviews .review-card {
+    padding: 16px;
+  }
+
+  .public-reviews .review-dimensions {
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 8px 14px;
+  }
+
+  .public-reviews .reviews-toggle-button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .profile-bio-panel {
+    padding: 16px;
+  }
+
+  .profile-details .service-row {
+    grid-template-columns: auto 20px minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 16px;
+  }
+
+  .profile-details .service-row > .service-row-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .profile-details .service-row > .service-row-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .service-row-meta {
+    gap: 4px 12px;
+  }
+
+  .profile-details .service-row > .service-price {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 420px) {
+  .results-context-bar {
+    gap: 6px 14px;
+  }
+
+  .results-screen .toolbar-right {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .results-screen .select-wrap {
+    width: 100%;
+    min-width: 0;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .results-screen .select-wrap select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .results-screen .map-toggle {
+    justify-content: center;
+  }
+
+  .booking-card.training-booking {
+    padding: 20px 16px;
+  }
+
+  .booking-card.training-booking .slot-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .profile-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react'
 
 type CalendarSlot = {
@@ -34,6 +34,13 @@ const addDays = (date: Date, amount: number) => {
   return result
 }
 
+const timeFormat = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' })
+const dayFormat = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+const selectedTimeLabel = (iso: string) => {
+  const date = new Date(iso)
+  return `${dayFormat.format(date)} a las ${timeFormat.format(date)}`
+}
+
 export function AvailabilityCalendar({ slots, value, values, selectionLimit, onChange, loading = false }: AvailabilityCalendarProps) {
   const days = useMemo(() => {
     const grouped = new Map<string, { key: string; date: Date; slots: CalendarSlot[] }>()
@@ -56,14 +63,8 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
   const selectedValueDay = selectedValues[0] && !Number.isNaN(new Date(selectedValues[0]).getTime()) ? dateKey(new Date(selectedValues[0])) : ''
   const [selectedDay, setSelectedDay] = useState('')
   const [view, setView] = useState<'week' | 'month'>('week')
-  const [periodAnchor, setPeriodAnchor] = useState<Date>(() => new Date())
-  useEffect(() => {
-    if (days.length && !days.some((day) => day.key === selectedDay)) {
-      setSelectedDay(days[0].key)
-      setPeriodAnchor(days[0].date)
-    }
-    if (!days.length && selectedDay) setSelectedDay('')
-  }, [days, selectedDay])
+  const [anchor, setPeriodAnchor] = useState<Date | null>(null)
+  const periodAnchor = anchor ?? days[0]?.date ?? new Date()
 
   if (loading) return <div className="availability-state" role="status">Cargando agenda…</div>
   if (!slots.length) return <p className="booking-note">No hay huecos publicados para los próximos días.</p>
@@ -89,7 +90,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
   })
   const periodLabel = view === 'month'
     ? periodAnchor.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
-    : `${weekStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}–${addDays(weekStart, 6).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
+    : `${weekStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} – ${addDays(weekStart, 6).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
   const movePeriod = (direction: number) => {
     const next = new Date(periodAnchor)
     if (view === 'month') next.setMonth(next.getMonth() + direction, 1)
@@ -114,7 +115,6 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
     if (!available) return
     setSelectedDay(key)
     setPeriodAnchor(date)
-    if (!values && selectedValueDay !== key) onChange('')
   }
 
   return <div className="availability-calendar">
@@ -127,7 +127,21 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
         <button type="button" aria-label="Periodo siguiente" onClick={() => movePeriod(1)}><ChevronRight /></button>
       </div>
     </div>
-    {values && <p className="selection-progress" role="status">Has elegido <strong>{selectedValues.length}</strong> de <strong>{selectionLimit}</strong> sesiones.</p>}
+    {values ? (
+      <>
+        <p className="selection-progress" role="status">{selectedValues.length} de {selectionLimit} sesiones elegidas</p>
+        {selectedValues.length > 0 && (
+          <ul className="calendar-selected-times">
+            {selectedValues.map((iso) => (
+              <li key={iso}>
+                <span>{selectedTimeLabel(iso)}</span>
+                <button type="button" onClick={() => onChange(iso)} aria-label={`Quitar ${selectedTimeLabel(iso)}`}>Quitar</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    ) : value && selectedValueDay && <p className="selection-progress" role="status">Horario elegido. {selectedTimeLabel(value)}</p>}
     {view === 'week' ? <div className="availability-days" role="list" aria-label="Fechas con disponibilidad">
       {visibleDays.length ? visibleDays.map((day) => <button
         type="button"
@@ -147,11 +161,17 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
       </button> : <span key={`empty-${index}`} />)}
     </div>}
     {activeDay && <div className="availability-times">
-      <p><Clock3 aria-hidden="true" /> {activeDay.date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <p><Clock3 aria-hidden="true" /> {dayFormat.format(activeDay.date)}</p>
       <div className="slot-grid" role="group" aria-label="Horas disponibles">
-        {activeDay.slots.map((slot) => <button key={slot.starts_at} type="button" className={selectedValues.includes(slot.starts_at) ? 'selected' : ''} aria-pressed={selectedValues.includes(slot.starts_at)} onClick={() => onChange(slot.starts_at)}>
-          {new Date(slot.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
-        </button>)}
+        {activeDay.slots.map((slot) => {
+          const selected = selectedValues.includes(slot.starts_at)
+          const limitReached = Boolean(values && selectionLimit && selectedValues.length >= selectionLimit)
+          return (
+            <button key={slot.starts_at} type="button" className={selected ? 'selected' : ''} aria-pressed={selected} disabled={!selected && limitReached} onClick={() => onChange(slot.starts_at)}>
+              {timeFormat.format(new Date(slot.starts_at))}
+            </button>
+          )
+        })}
       </div>
     </div>}
   </div>
