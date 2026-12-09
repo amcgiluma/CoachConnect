@@ -1120,7 +1120,6 @@ function Results() {
     })
   }, [items, sort])
   const label = categories.find((item) => item.id === category)?.label || 'Entrenamientos'
-  const categoryAccent = categoryAccentClass(category)
   const discipline = search.get('subcategory')
   const city = search.get('city')
   const rawBudget = search.get('budget')
@@ -1138,10 +1137,8 @@ function Results() {
           <ArrowLeft aria-hidden="true" /> Cambiar búsqueda
         </Link>
         <div className="results-title">
-          <div className={`results-title-main ${categoryAccent}`}>
-            <span className="results-discipline-emblem" aria-hidden="true">
-              <HeaderIcon />
-            </span>
+          <div className="results-title-main">
+            <HeaderIcon className="results-discipline-icon" aria-hidden="true" />
             <h1>{discipline || label}</h1>
           </div>
           {!loading && !loadError && (
@@ -1154,17 +1151,17 @@ function Results() {
         {(activeCity || activeBudget || activeLanguage) && (
           <div className="results-context-bar" aria-label="Criterios de búsqueda">
             {activeCity && (
-              <span className="results-context-chip training-search-location">
+              <span className="results-context-item training-search-location">
                 <MapPin aria-hidden="true" /> {activeCity}
               </span>
             )}
             {activeBudget && (
-              <span className="results-context-chip">
+              <span className="results-context-item">
                 <CreditCard aria-hidden="true" /> {activeBudget}
               </span>
             )}
             {activeLanguage && (
-              <span className="results-context-chip">
+              <span className="results-context-item">
                 <Languages aria-hidden="true" /> {activeLanguage}
               </span>
             )}
@@ -1250,11 +1247,6 @@ function modeIcon(mode: Mode) {
   return Globe2
 }
 
-function categoryAccentClass(categoryId?: string) {
-  const accent = categories.find((item) => item.id === categoryId)?.accent || 'lime'
-  return `accent-${accent}`
-}
-
 function trainingFormat(training: CoachService) {
   const count = training.packageSize || 1
   if (training.offerType === 'recurring_plan') {
@@ -1284,20 +1276,18 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
   const sessions = training?.packageSize || 1
   const format = training && trainingFormat(training)
   const showRating = coach.reviews >= 3
-  const accent = categoryAccentClass(coach.category)
   const locationText = modeValue !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
   return (
-    <article className={`training-card-item ${accent}`}>
+    <article className="training-card-item">
       <Link to={to} state={{ coach, resultsPath }} className="training-result">
         <div className="training-result-body">
-          <span className="training-card-emblem" aria-hidden="true">
+          <span className="training-card-icon" aria-hidden="true">
             <Icon />
           </span>
           <div className="training-result-main">
-            {format && <OfferLabel format={format} />}
             <h2>{training?.name || coach.specialty}</h2>
-            {format && <p className="training-result-schedule">{format.schedule}</p>}
             <div className="training-result-facts">
+              {format && <OfferLabel format={format} />}
               <span>
                 <ModeIcon aria-hidden="true" />
                 {modeLabels[modeValue]}{locationText ? ` · ${locationText}` : ''}
@@ -1309,6 +1299,7 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
                 </span>
               )}
             </div>
+            {format && <p className="training-result-schedule">{format.schedule}</p>}
           </div>
           <div className="training-result-aside">
             {training && (
@@ -1560,7 +1551,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const activeMode = selectedService?.mode || coach.mode
   const ActiveModeIcon = modeIcon(activeMode)
   const CoachModeIcon = modeIcon(coach.mode)
-  const profileAccent = categoryAccentClass(initial?.category || coach.category)
   const activeCity = activeMode !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
 
   return (
@@ -1580,17 +1570,13 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         </Link>
       </div>
       {trainingLead ? (
-        <header className={`training-profile-heading ${profileAccent}`}>
+        <header className="training-profile-heading">
           <div className="training-profile-hero-top">
-            <span className="training-hero-emblem" aria-hidden="true">
-              <TrainingIcon />
-            </span>
-            <div className="training-profile-title-wrap">
-              {format && <OfferLabel format={format} />}
-              <h1>{selectedService?.name}</h1>
-            </div>
+            <TrainingIcon className="training-hero-icon" aria-hidden="true" />
+            <h1>{selectedService?.name}</h1>
           </div>
           <div className="training-profile-facts">
+            {format && <OfferLabel format={format} />}
             <span>
               <ActiveModeIcon aria-hidden="true" />
               {modeLabels[activeMode]}{activeCity ? ` · ${activeCity}` : ''}
@@ -1852,16 +1838,13 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                   return (
                     <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
                       <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
-                      <span className={`service-row-icon ${profileAccent}`} aria-hidden="true">
+                      <span className="service-row-icon" aria-hidden="true">
                         <ServiceIcon />
                       </span>
                       <span className="service-row-copy">
-                        <span className="service-row-top">
-                          <strong>{item.name}</strong>
-                          <OfferLabel format={trainingFormat(item)} />
-                        </span>
-                        {extraDetail && <small className="service-row-detail">{extraDetail}</small>}
+                        <strong>{item.name}</strong>
                         <span className="service-row-meta">
+                          <OfferLabel format={trainingFormat(item)} />
                           <span>
                             <ServiceModeIcon aria-hidden="true" />
                             {modeLabels[serviceMode]}
@@ -1879,6 +1862,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                             </span>
                           )}
                         </span>
+                        {extraDetail && <small className="service-row-detail">{extraDetail}</small>}
                         {item.availableWeekdays && (
                           <small className="service-availability-summary">
                             {formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días
