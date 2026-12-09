@@ -3191,3 +3191,11 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     align-items: flex-start;
   }
 }
+
+.profile-milestones-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.9rem;
+  margin-top: 0.55rem;
+}

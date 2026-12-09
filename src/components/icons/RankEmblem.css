@@ -1,0 +1,112 @@
+.rank-crest-svg {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.rank-crest-svg.tone-verified,
+.coach-rank-pill.tone-verified {
+  color: #166534;
+}
+
+.rank-crest-svg.tone-rank-s,
+.coach-rank-pill.tone-rank-s {
+  color: #0f5f73;
+}
+
+.rank-crest-svg.tone-rank-ss,
+.coach-rank-pill.tone-rank-ss {
+  color: #9a5b08;
+}
+
+.rank-crest-svg.tone-rank-sss,
+.coach-rank-pill.tone-rank-sss {
+  color: #9f1239;
+}
+
+.coach-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.32rem 0.72rem 0.32rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.1;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  white-space: nowrap;
+}
+
+.coach-rank-pill.is-compact {
+  padding: 0.2rem 0.55rem 0.2rem 0.38rem;
+  font-size: 0.78rem;
+  gap: 0.32rem;
+}
+
+.coach-rank-pill-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.public-recognition-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.public-recognition-badge svg {
+  width: 0.94rem;
+  height: 0.94rem;
+  flex-shrink: 0;
+}
+
+.public-recognition-badge.is-compact {
+  font-size: 0.78rem;
+}
+
+.public-recognition-badge.is-featured {
+  color: #9a5b08;
+}
+
+.public-recognition-badge.is-rising {
+  color: #0f5f73;
+}
+
+.public-recognition-badge.is-manual {
+  color: #6d28d9;
+}
+
+.public-recognition-badge.is-milestone {
+  color: var(--muted, #52525b);
+}
+
+:root[data-theme='dark'] .rank-crest-svg.tone-verified,
+:root[data-theme='dark'] .coach-rank-pill.tone-verified {
+  color: #6ee7b7;
+}
+
+:root[data-theme='dark'] .rank-crest-svg.tone-rank-s,
+:root[data-theme='dark'] .coach-rank-pill.tone-rank-s,
+:root[data-theme='dark'] .public-recognition-badge.is-rising {
+  color: #67e8f9;
+}
+
+:root[data-theme='dark'] .rank-crest-svg.tone-rank-ss,
+:root[data-theme='dark'] .coach-rank-pill.tone-rank-ss,
+:root[data-theme='dark'] .public-recognition-badge.is-featured {
+  color: #fbbf24;
+}
+
+:root[data-theme='dark'] .rank-crest-svg.tone-rank-sss,
+:root[data-theme='dark'] .coach-rank-pill.tone-rank-sss {
+  color: #fda4af;
+}
+
+:root[data-theme='dark'] .public-recognition-badge.is-manual {
+  color: #c4b5fd;
+}

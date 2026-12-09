@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { getCategoryVisual } from '../lib/media'
-import { getTrainingIcon, trainingIconOptions } from './icons/trainingIcons'
+import { getTrainingIcon } from './icons/trainingIcons'
+import { IconPicker } from './icons/IconPicker'
 import { Button } from './ui/button'
 
 export type AdminCategory = {
@@ -73,7 +74,6 @@ export function AdminCatalog({ categories, onSaved }: {
   const mediaAvailable = categories.some((item) => item.image_hidden !== undefined)
   const currentImage = editing ? getCategoryVisual(editing.slug, editing.image_url, editing.image_hidden) : null
   const shownImage = imagePreview ?? (removeImage ? null : currentImage?.src)
-  const selectedIconName = trainingIconOptions.find((item) => item.id === iconKey)?.name ?? 'Automático'
   const roots = categories.filter((item) => item.parent_id === null)
   const parents = roots.filter((item) => item.active)
   const identifier = customIdentifier ?? categoryIdentifier(name)
@@ -131,7 +131,7 @@ export function AdminCatalog({ categories, onSaved }: {
         body: JSON.stringify({
           slug: identifier, name_es: nameEs, name_en: english, parent_id: subcategory ? parentId : null,
           sort_order: sortOrder === '' ? proposedOrder : Number(sortOrder), active: editing?.active ?? true,
-          ...(mediaAvailable && subcategory ? { icon_key: iconKey || null } : {}),
+          ...(mediaAvailable ? { icon_key: iconKey || null } : {}),
         }),
       })
       if (!subcategory && (imageFile || removeImage)) {
@@ -285,20 +285,18 @@ export function AdminCatalog({ categories, onSaved }: {
                 }}>Quitar imagen</Button>}
             </div>}
           </div>}
-          {mediaAvailable && subcategory && <details className="admin-category-icons" key={editing?.id ?? 'new-icon'}>
-            <summary>Icono de la subcategoría <span>{selectedIconName}</span></summary>
-            <div className="admin-category-icon-grid" role="group" aria-label="Iconos disponibles">
-              <label className="admin-category-icon-label">
-                <input type="radio" name="category-icon" checked={!iconKey} onChange={() => setIconKey('')} />
-                Automático
-              </label>
-              {trainingIconOptions.map(({ id, name: iconName, icon: Icon }) => <label className="admin-category-icon-label" key={id}>
-                <input type="radio" name="category-icon" checked={iconKey === id} onChange={() => setIconKey(id)} />
-                <Icon aria-hidden="true" />
-                <span>{iconName}</span>
-              </label>)}
-            </div>
-          </details>}
+          {mediaAvailable && (
+            <IconPicker
+              key={`${editing?.id ?? 'new'}-${subcategory ? 'sub' : 'root'}`}
+              label={subcategory ? 'Icono de la subcategoría' : 'Icono de la categoría'}
+              value={iconKey}
+              onChange={setIconKey}
+              allowAuto
+              autoLabel="Automático"
+              radioName="category-icon"
+              disabled={busy}
+            />
+          )}
         </fieldset>
         {statusScope === 'editor' && error && <p className="form-error" role="alert">{error}</p>}
         {statusScope === 'editor' && notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}

@@ -334,7 +334,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
               onKeyDown={handleCategoryKeys}
             >
               {categories.map((item, index) => {
-                const Icon = getCategoryIcon(item.id)
+                const Icon = getCategoryIcon(item.id, item.iconKey)
                 const selected = index === preview.index
                 return (
                   <button

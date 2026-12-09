@@ -1,0 +1,542 @@
+.coach-recognition-panel {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.coach-recognition-loading {
+  padding: 2rem;
+  border: 1px solid var(--border, #e4e4e7);
+  border-radius: 16px;
+  color: var(--muted, #71717a);
+  text-align: center;
+}
+
+.recognition-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.recognition-grace-banner {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  border: 1px solid #f59e0b;
+  background: color-mix(in srgb, #f59e0b 10%, var(--surface, #ffffff));
+}
+
+.recognition-grace-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.recognition-grace-head > svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: #b45309;
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+.recognition-grace-head p {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ink, #18181b);
+}
+
+.recognition-grace-reasons {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.88rem;
+}
+
+.recognition-hero-card {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.35rem;
+  border-radius: 18px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--surface, #ffffff);
+}
+
+.recognition-hero-rank {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.recognition-eyebrow {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #71717a);
+}
+
+.recognition-rank-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.15rem;
+}
+
+.recognition-rank-row h3 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.recognition-streak-copy {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.85rem;
+}
+
+.recognition-kpi {
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--bg, #fafafa);
+  display: grid;
+  gap: 0.2rem;
+}
+
+.recognition-kpi span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-kpi span svg {
+  width: 0.92rem;
+  height: 0.92rem;
+}
+
+.recognition-kpi strong {
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.recognition-kpi small {
+  font-size: 0.78rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-kpi.is-savings strong {
+  color: #15803d;
+}
+
+:root[data-theme='dark'] .recognition-kpi.is-savings strong {
+  color: #6ee7b7;
+}
+
+.recognition-progress-block {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.recognition-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.recognition-progress-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-weight: 600;
+}
+
+.recognition-progress-meta svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.recognition-progress-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--border, #e4e4e7);
+  overflow: hidden;
+}
+
+.recognition-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0f5f73, #b45309, #9f1239);
+  transition: width 220ms ease;
+}
+
+.recognition-progress-summary {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-public-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  padding-top: 0.95rem;
+  border-top: 1px solid var(--border, #e4e4e7);
+}
+
+.recognition-public-label {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--muted, #71717a);
+}
+
+.recognition-public-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.recognition-public-preview small {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-section {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.2rem;
+  border-radius: 16px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--surface, #ffffff);
+}
+
+.recognition-section h3 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.recognition-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.recognition-section-head span {
+  font-size: 0.8rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-section-copy {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-ladder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 0.75rem;
+}
+
+.recognition-ladder-step {
+  padding: 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--bg, #fafafa);
+  display: grid;
+  gap: 0.55rem;
+  align-content: start;
+}
+
+.recognition-ladder-step.is-current {
+  border-color: var(--ink, #18181b);
+  box-shadow: 0 0 0 1px var(--ink, #18181b);
+  background: var(--surface, #ffffff);
+}
+
+.recognition-ladder-top {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.recognition-ladder-top strong {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.recognition-ladder-fee {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--muted, #52525b);
+}
+
+.recognition-ladder-step p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-current-tag {
+  justify-self: start;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--ink, #18181b);
+  color: var(--surface, #ffffff);
+}
+
+.recognition-policy-note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-policy-note svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+  margin-top: 0.12rem;
+}
+
+.recognition-requirements-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.recognition-req-card {
+  padding: 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--bg, #fafafa);
+  display: grid;
+  gap: 0.45rem;
+  align-content: start;
+}
+
+.recognition-req-card.is-met {
+  border-color: color-mix(in srgb, #16a34a 45%, var(--border, #e4e4e7));
+}
+
+.recognition-req-card.is-informative {
+  border-style: dashed;
+}
+
+.recognition-req-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+}
+
+.recognition-req-status svg {
+  width: 1rem;
+  height: 1rem;
+  display: block;
+}
+
+.recognition-req-card.is-met .recognition-req-status {
+  color: #16a34a;
+}
+
+.recognition-req-card.is-pending .recognition-req-status {
+  color: #b45309;
+}
+
+.recognition-req-values {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.recognition-req-current {
+  font-size: 1.15rem;
+  font-weight: 750;
+}
+
+.recognition-req-values small {
+  font-size: 0.78rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-req-tip {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.recognition-milestones-list {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.recognition-milestone-item {
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--bg, #fafafa);
+  display: grid;
+  gap: 0.25rem;
+}
+
+.recognition-milestone-item small {
+  font-size: 0.8rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-empty-copy {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-next-milestones {
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-milestone-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.recognition-session-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d4d4d8);
+  font-size: 0.78rem;
+  color: var(--muted, #71717a);
+}
+
+.recognition-session-chip svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.recognition-session-chip.is-unlocked {
+  border-color: #16a34a;
+  color: #15803d;
+  font-weight: 600;
+}
+
+.recognition-rising-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--bg, #fafafa);
+}
+
+.recognition-rising-icon {
+  width: 1.35rem;
+  height: 1.35rem;
+  color: #0f5f73;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.recognition-rising-box p {
+  margin: 0.25rem 0 0;
+  font-size: 0.84rem;
+  color: var(--muted, #52525b);
+}
+
+.recognition-history {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border, #e4e4e7);
+}
+
+.recognition-history h4 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.recognition-history ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.recognition-history li {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.82rem;
+}
+
+.recognition-history li strong {
+  font-size: 0.76rem;
+  color: var(--muted, #71717a);
+}
+
+/* Compact summary card in ProOverview */
+.pro-recognition-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  border: 1px solid var(--border, #e4e4e7);
+  background: var(--surface, #ffffff);
+}
+
+.pro-recognition-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.pro-recognition-summary-left strong {
+  display: block;
+  font-size: 1rem;
+}
+
+.pro-recognition-summary-left small {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--muted, #52525b);
+}

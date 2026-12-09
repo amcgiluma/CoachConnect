@@ -16,6 +16,7 @@ class Category(BaseModel):
     id: str
     name: str
     name_en: str
+    icon_key: str | None = None
     subcategories: list[str] = []
     subcategories_en: list[str] = []
     subcategory_icons: list[str | None] = []
@@ -45,6 +46,16 @@ class MatchTraining(BaseModel):
     cadence_weeks: int | None = None
 
 
+class PublicMilestone(BaseModel):
+    id: str
+    code: str
+    label: str
+    description: str = ""
+    icon_key: str = "award"
+    kind: Literal["manual", "sessions", "seniority"] = "sessions"
+    achieved_at: str | None = None
+
+
 class CoachSummary(BaseModel):
     id: str
     name: str
@@ -59,6 +70,11 @@ class CoachSummary(BaseModel):
     next_slot: str
     responds_now: bool
     verified: bool
+    featured: bool = False
+    featured_icon: str = "award"
+    rising_star: bool = False
+    rising_star_icon: str = "sprout"
+    public_milestones: list[PublicMilestone] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=lambda: ["es"])
     specialties: list[str] = Field(default_factory=list)
     match_reasons: list[str] = []
@@ -288,12 +304,6 @@ class CategoryWriteRequest(BaseModel):
     active: bool = True
     icon_key: str | None = Field(default=None, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=64)
 
-    @model_validator(mode="after")
-    def validate_icon(self):
-        if self.icon_key and self.parent_id is None:
-            raise ValueError("Solo las subcategorías pueden elegir icono")
-        return self
-
 
 class CancellationRequest(BaseModel):
     reason: str = Field(default="", max_length=500)
@@ -453,3 +463,63 @@ class RecoveryCodeVerifyRequest(BaseModel):
 
 class MfaNicknameRequest(BaseModel):
     nickname: str = Field(default="", max_length=60)
+
+
+ICON_KEY_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+
+
+class AdminRecognitionSettingsRequest(BaseModel):
+    base_fee_bps: int = Field(ge=100, le=5000)
+    destacado_s_fee_bps: int = Field(ge=100, le=5000)
+    destacado_ss_fee_bps: int = Field(ge=100, le=5000)
+    destacado_sss_fee_bps: int = Field(ge=100, le=5000)
+    min_fee_floor_bps: int = Field(ge=100, le=5000)
+    evaluation_window_days: int = Field(ge=30, le=365)
+    grace_period_days: int = Field(ge=7, le=90)
+    ss_consecutive_months: int = Field(ge=2, le=24)
+    sss_consecutive_months: int = Field(ge=3, le=36)
+    min_sessions_90d: int = Field(ge=1, le=200)
+    min_rating_90d: float = Field(ge=3.0, le=5.0)
+    min_unique_reviewers_90d: int = Field(ge=1, le=100)
+    min_reliability_percent: float = Field(ge=50.0, le=100.0)
+    max_median_response_minutes: int = Field(ge=15, le=2880)
+    rising_star_window_days: int = Field(ge=14, le=180)
+    rising_star_max_sessions: int = Field(ge=2, le=50)
+    rising_star_min_good_sessions: int = Field(ge=1, le=10)
+    rising_star_min_rating: float = Field(ge=3.0, le=5.0)
+    featured_badge_icon: str = Field(default="award", pattern=ICON_KEY_PATTERN, max_length=64)
+    rising_star_icon: str = Field(default="sprout", pattern=ICON_KEY_PATTERN, max_length=64)
+    pioneer_icon: str = Field(default="compass", pattern=ICON_KEY_PATTERN, max_length=64)
+    rank_s_icon: str = Field(default="rank-s", pattern=ICON_KEY_PATTERN, max_length=64)
+    rank_ss_icon: str = Field(default="rank-ss", pattern=ICON_KEY_PATTERN, max_length=64)
+    rank_sss_icon: str = Field(default="rank-sss", pattern=ICON_KEY_PATTERN, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_progression(self):
+        if not (
+            self.min_fee_floor_bps
+            <= self.destacado_sss_fee_bps
+            <= self.destacado_ss_fee_bps
+            <= self.destacado_s_fee_bps
+            <= self.base_fee_bps
+        ):
+            raise ValueError(
+                "Las comisiones deben respetar el orden: suelo mínimo ≤ SSS ≤ SS ≤ S ≤ comisión base"
+            )
+        if self.sss_consecutive_months <= self.ss_consecutive_months:
+            raise ValueError("Los meses para Destacado SSS deben ser mayores que los de Destacado SS")
+        if self.rising_star_min_good_sessions > self.rising_star_max_sessions:
+            raise ValueError("Las buenas sesiones de Nueva promesa no pueden superar el máximo de sesiones de la ventana")
+        return self
+
+
+class AdminRecognitionEvaluateRequest(BaseModel):
+    coach_id: UUID | None = None
+    force_monthly_cycle: bool = False
+
+
+class AdminCoachDistinctionCreateRequest(BaseModel):
+    code: str = Field(default="pionero", pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)] = "Pionero"
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
+    icon_key: str = Field(default="compass", pattern=ICON_KEY_PATTERN, max_length=64)
