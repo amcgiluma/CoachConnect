@@ -520,6 +520,65 @@ class AdminRecognitionEvaluateRequest(BaseModel):
 
 class AdminCoachDistinctionCreateRequest(BaseModel):
     code: str = Field(default="pionero", pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)
-    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)] = "Pionero"
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)] | None = None
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] | None = None
+    icon_key: str | None = Field(default=None, pattern=ICON_KEY_PATTERN, max_length=64)
+
+
+class AdminDistinctionTypeWriteRequest(BaseModel):
+    code: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=48)
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
     icon_key: str = Field(default="compass", pattern=ICON_KEY_PATTERN, max_length=64)
+    custom_fees_enabled: bool = False
+    base_fee_bps: int | None = Field(default=None, ge=100, le=5000)
+    destacado_s_fee_bps: int | None = Field(default=None, ge=100, le=5000)
+    destacado_ss_fee_bps: int | None = Field(default=None, ge=100, le=5000)
+    destacado_sss_fee_bps: int | None = Field(default=None, ge=100, le=5000)
+    custom_progression_enabled: bool = False
+    ss_consecutive_months: int | None = Field(default=None, ge=1, le=24)
+    sss_consecutive_months: int | None = Field(default=None, ge=2, le=36)
+    active: bool = True
+    sort_order: int = Field(default=100, ge=0, le=10000)
+
+    @model_validator(mode="after")
+    def validate_custom_rules(self):
+        if self.custom_fees_enabled:
+            fees = (
+                self.base_fee_bps,
+                self.destacado_s_fee_bps,
+                self.destacado_ss_fee_bps,
+                self.destacado_sss_fee_bps,
+            )
+            if any(v is None for v in fees):
+                raise ValueError("Debes indicar las cuatro comisiones (Verificado, S, SS y SSS)")
+            assert self.base_fee_bps is not None
+            assert self.destacado_s_fee_bps is not None
+            assert self.destacado_ss_fee_bps is not None
+            assert self.destacado_sss_fee_bps is not None
+            if not (
+                self.destacado_sss_fee_bps
+                <= self.destacado_ss_fee_bps
+                <= self.destacado_s_fee_bps
+                <= self.base_fee_bps
+            ):
+                raise ValueError("Las comisiones deben respetar el orden: SSS ≤ SS ≤ S ≤ Verificado")
+        else:
+            self.base_fee_bps = None
+            self.destacado_s_fee_bps = None
+            self.destacado_ss_fee_bps = None
+            self.destacado_sss_fee_bps = None
+
+        if self.custom_progression_enabled:
+            if self.ss_consecutive_months is None or self.sss_consecutive_months is None:
+                raise ValueError("Debes indicar los meses necesarios para SS y SSS")
+            if self.sss_consecutive_months <= self.ss_consecutive_months:
+                raise ValueError("Los meses para SSS deben ser mayores que los de SS")
+        else:
+            self.ss_consecutive_months = None
+            self.sss_consecutive_months = None
+        return self
+
+
+class AdminDistinctionTypeStatusRequest(BaseModel):
+    active: bool

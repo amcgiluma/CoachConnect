@@ -24,7 +24,7 @@ const overviewFixture: AdminRecognitionOverview = {
     min_rating_90d: 4.7,
     min_unique_reviewers_90d: 3,
     min_reliability_percent: 95,
-    max_median_response_minutes: 240,
+    max_median_response_minutes: 720,
     rising_star_window_days: 60,
     rising_star_max_sessions: 10,
     rising_star_min_good_sessions: 2,
@@ -42,7 +42,44 @@ const overviewFixture: AdminRecognitionOverview = {
     in_grace_count: 0,
     rising_star_count: 0,
     active_distinctions_count: 0,
+    distinction_types_count: 2,
   },
+  distinction_types: [
+    {
+      code: 'pionero',
+      label: 'Pionero',
+      description: 'Primeros entrenadores invitados a lanzar CoachConnect.',
+      icon_key: 'compass',
+      custom_fees_enabled: true,
+      base_fee_bps: 1200,
+      destacado_s_fee_bps: 1100,
+      destacado_ss_fee_bps: 1000,
+      destacado_sss_fee_bps: 900,
+      custom_progression_enabled: true,
+      ss_consecutive_months: 2,
+      sss_consecutive_months: 4,
+      active: true,
+      sort_order: 10,
+      holders_count: 0,
+    },
+    {
+      code: 'embajador',
+      label: 'Embajador',
+      description: 'Referente activo de la comunidad.',
+      icon_key: 'handshake',
+      custom_fees_enabled: false,
+      base_fee_bps: null,
+      destacado_s_fee_bps: null,
+      destacado_ss_fee_bps: null,
+      destacado_sss_fee_bps: null,
+      custom_progression_enabled: false,
+      ss_consecutive_months: null,
+      sss_consecutive_months: null,
+      active: true,
+      sort_order: 20,
+      holders_count: 0,
+    },
+  ],
   coaches: [
     {
       coach_id: 'coach-1',
@@ -54,6 +91,7 @@ const overviewFixture: AdminRecognitionOverview = {
       tier_label: 'Destacado S',
       consecutive_months: 2,
       effective_fee_bps: 1300,
+      active_program_label: null,
       in_grace: false,
       rising_star_active: false,
       sessions_90d: 11,
@@ -69,44 +107,87 @@ const overviewFixture: AdminRecognitionOverview = {
 }
 
 describe('AdminRecognition', () => {
-  it('switches sub-tabs to save rules and grant/revoke Pionero distinction', async () => {
+  it('assigns and revokes distinctions inline, creates custom distinction programs, and saves global rules', async () => {
     vi.mocked(api)
       .mockResolvedValueOnce(overviewFixture)
-      .mockResolvedValueOnce({ ...overviewFixture.settings, destacado_sss_fee_bps: 950 })
       .mockResolvedValueOnce({
         id: 'dist-1',
         coach_id: 'coach-1',
         code: 'pionero',
         label: 'Pionero',
-        description: 'Uno de los primeros entrenadores en CoachConnect.',
+        description: 'Primeros entrenadores invitados a lanzar CoachConnect.',
         icon_key: 'compass',
         granted_at: '2026-12-09T12:00:00Z',
+        coach_effective_fee_bps: 1100,
+        coach_tier: 'destacado_s',
       })
-      .mockResolvedValueOnce({ id: 'dist-1', revoked_at: '2026-12-09T12:05:00Z' })
+      .mockResolvedValueOnce({
+        id: 'dist-1',
+        revoked_at: '2026-12-09T12:05:00Z',
+        coach_effective_fee_bps: 1300,
+        coach_tier: 'destacado_s',
+      })
+      .mockResolvedValueOnce({
+        code: 'fundador',
+        label: 'Fundador',
+        description: 'Grupo de lanzamiento.',
+        icon_key: 'award',
+        custom_fees_enabled: true,
+        base_fee_bps: 1200,
+        destacado_s_fee_bps: 1100,
+        destacado_ss_fee_bps: 1000,
+        destacado_sss_fee_bps: 900,
+        custom_progression_enabled: true,
+        ss_consecutive_months: 2,
+        sss_consecutive_months: 4,
+        active: true,
+        sort_order: 100,
+        holders_count: 0,
+      })
+      .mockResolvedValueOnce(overviewFixture)
+      .mockResolvedValueOnce({ ...overviewFixture.settings, destacado_sss_fee_bps: 950 })
 
     render(<AdminRecognition />)
 
     expect(await screen.findByText('Inés Martín')).toBeInTheDocument()
 
-    // Switch to Reglas e iconos tab
-    fireEvent.click(screen.getByRole('tab', { name: /Reglas e iconos/i }))
+    // Inline 1-click assignment of Pionero from Entrenadores tab
+    fireEvent.change(screen.getByLabelText('Asignar distinción a Inés Martín'), { target: { value: 'pionero' } })
+    expect(await screen.findByText(/«Pionero» asignada/i)).toBeInTheDocument()
+    expect(screen.getByText('11 %')).toBeInTheDocument()
+
+    // Revoke Pionero inline
+    fireEvent.click(screen.getByRole('button', { name: /Retirar Pionero a Inés Martín/i }))
+    expect(await screen.findByText(/Distinción retirada/i)).toBeInTheDocument()
+    expect(screen.getByText('13 %')).toBeInTheDocument()
+
+    // Switch to Distinciones tab and create a new distinction with custom fees & progression
+    fireEvent.click(screen.getByRole('tab', { name: /Distinciones/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Nueva/i }))
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Fundador' } })
+    fireEvent.click(screen.getByLabelText(/Aplicar comisiones propias/i))
+    fireEvent.change(screen.getByLabelText('Verificado (%)'), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText('Destacado S (%)'), { target: { value: '11' } })
+    fireEvent.change(screen.getByLabelText('Destacado SS (%)'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Destacado SSS (%)'), { target: { value: '9' } })
+    fireEvent.click(screen.getByLabelText(/Acelerar meses necesarios/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Crear distinción' }))
+
+    expect(await screen.findByText(/«Fundador» creada/i)).toBeInTheDocument()
+    expect(api).toHaveBeenCalledWith(
+      '/api/v1/admin/recognition/distinction-types',
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    // Switch to Reglas generales tab and save global settings
+    fireEvent.click(screen.getByRole('tab', { name: /Reglas generales/i }))
     fireEvent.change(screen.getByLabelText('Destacado SSS (%)'), { target: { value: '9.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }))
 
-    expect(await screen.findByText(/Configuración guardada/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Reglas generales guardadas/i)).toBeInTheDocument()
     expect(api).toHaveBeenCalledWith(
       '/api/v1/admin/recognition/settings',
       expect.objectContaining({ method: 'PUT' }),
     )
-
-    // Switch to Distinciones tab and grant Pionero
-    fireEvent.click(screen.getByRole('tab', { name: /Distinciones/i }))
-    fireEvent.click(screen.getByRole('button', { name: 'Otorgar distinción' }))
-    expect(await screen.findByText(/«Pionero» otorgada/i)).toBeInTheDocument()
-
-    // Switch back to Entrenadores tab and revoke it
-    fireEvent.click(screen.getByRole('tab', { name: /Entrenadores/i }))
-    fireEvent.click(screen.getByRole('button', { name: /Retirar Pionero a Inés Martín/i }))
-    expect(await screen.findByText(/Distinción retirada/i)).toBeInTheDocument()
   })
 })

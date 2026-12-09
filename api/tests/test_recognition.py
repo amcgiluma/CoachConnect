@@ -8,6 +8,7 @@ import pytest
 import app.main as main_module
 import app.recognition as recognition_module
 from app.schemas import (
+    AdminDistinctionTypeWriteRequest,
     AdminRecognitionSettingsRequest,
     CategoryWriteRequest,
     CoachSummary,
@@ -411,5 +412,146 @@ def test_coach_recognition_endpoint_returns_dashboard_payload(monkeypatch):
         assert [step["tier"] for step in body["tier_ladder"]] == [
             "verified", "destacado_s", "destacado_ss", "destacado_sss",
         ]
+        assert body["active_program"]["has_custom_terms"] is False
     finally:
         main_module.app.dependency_overrides.clear()
+
+
+def test_distinction_programs_override_fees_and_months_without_stacking_or_breaching_floor():
+    global_cfg = recognition_module.DEFAULT_RECOGNITION_SETTINGS
+    pionero = {
+        "code": "pionero",
+        "label": "Pionero",
+        "active": True,
+        "custom_fees_enabled": True,
+        "base_fee_bps": 1200,
+        "destacado_s_fee_bps": 1100,
+        "destacado_ss_fee_bps": 1000,
+        "destacado_sss_fee_bps": 900,
+        "custom_progression_enabled": True,
+        "ss_consecutive_months": 2,
+        "sss_consecutive_months": 4,
+    }
+    honorary = {
+        "code": "embajador",
+        "label": "Embajador",
+        "active": True,
+        "custom_fees_enabled": False,
+        "custom_progression_enabled": False,
+    }
+    below_floor = {
+        "code": "vip",
+        "label": "VIP",
+        "active": True,
+        "custom_fees_enabled": True,
+        "base_fee_bps": 1100,
+        "destacado_s_fee_bps": 1000,
+        "destacado_ss_fee_bps": 850,
+        "destacado_sss_fee_bps": 600,  # Below 8% floor -> clamped to 800
+        "custom_progression_enabled": False,
+    }
+    archived = {
+        "code": "old",
+        "label": "Archivada",
+        "active": False,
+        "custom_fees_enabled": True,
+        "base_fee_bps": 800,
+        "destacado_s_fee_bps": 800,
+        "destacado_ss_fee_bps": 800,
+        "destacado_sss_fee_bps": 800,
+        "custom_progression_enabled": True,
+        "ss_consecutive_months": 1,
+        "sss_consecutive_months": 2,
+    }
+
+    # Honorary & archived leave global rules unchanged
+    unchanged_cfg, unchanged_prog = recognition_module.resolve_effective_coach_settings(global_cfg, [honorary, archived])
+    assert unchanged_cfg["base_fee_bps"] == 1500
+    assert unchanged_cfg["ss_consecutive_months"] == 3
+    assert unchanged_prog["has_custom_terms"] is False
+
+    # Pionero applies custom fees (12/11/10/9%) and faster months (2/4)
+    p_cfg, p_prog = recognition_module.resolve_effective_coach_settings(global_cfg, [pionero, honorary])
+    assert (p_cfg["base_fee_bps"], p_cfg["destacado_s_fee_bps"], p_cfg["destacado_ss_fee_bps"], p_cfg["destacado_sss_fee_bps"]) == (1200, 1100, 1000, 900)
+    assert (p_cfg["ss_consecutive_months"], p_cfg["sss_consecutive_months"]) == (2, 4)
+    assert p_prog["has_custom_terms"] is True
+    assert p_prog["label"] == "Pionero"
+
+    # Effective checkout fee uses global base (15%) for savings & non-stacking
+    fee_verified = recognition_module.compute_effective_platform_fee(
+        10000,
+        coach_tier="verified",
+        client_discount_bps=200,  # 2% client discount must NOT stack on top of Pionero 3% discount
+        settings_row=global_cfg,
+        effective_settings_row=p_cfg,
+    )
+    assert fee_verified["platform_fee_rate_bps"] == 1200
+    assert fee_verified["coach_fee_savings_cents"] == 300
+    assert fee_verified["fee_funding_source"] == "coach_recognition"
+
+    # Multiple distinctions pick best rate per tier without stacking and respect 8% floor
+    merged_cfg, _ = recognition_module.resolve_effective_coach_settings(global_cfg, [pionero, below_floor])
+    assert merged_cfg["base_fee_bps"] == 1100
+    assert merged_cfg["destacado_sss_fee_bps"] == 800  # Clamped to global 8% floor
+
+    # Accelerated monthly progression for Pionero: SS at month 2 (10%), SSS at month 4 (9%)
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    verified_since = now - timedelta(days=120)
+    state = None
+    for step in range(4):
+        state, _ = recognition_module.evaluate_coach_recognition_state(
+            current_state=state,
+            metrics=_good_metrics(),
+            settings_row=p_cfg,
+            is_verified=True,
+            has_severe_sanction=False,
+            verified_since=verified_since,
+            now=now + timedelta(days=30 * step),
+            is_monthly_review=True,
+        )
+        if step == 1:
+            assert state["tier"] == "destacado_ss"
+            assert state["effective_fee_bps"] == 1000
+    assert state is not None
+    assert state["tier"] == "destacado_sss"
+    assert state["effective_fee_bps"] == 900
+
+
+def test_distinction_type_schema_validation_and_open_icon_keys():
+    valid = AdminDistinctionTypeWriteRequest(
+        code="fundador-2026",
+        label="Fundador 2026",
+        description="Condiciones especiales de lanzamiento.",
+        icon_key="custom-flame-badge",
+        custom_fees_enabled=True,
+        base_fee_bps=1200,
+        destacado_s_fee_bps=1100,
+        destacado_ss_fee_bps=1000,
+        destacado_sss_fee_bps=900,
+        custom_progression_enabled=True,
+        ss_consecutive_months=2,
+        sss_consecutive_months=4,
+    )
+    assert valid.icon_key == "custom-flame-badge"
+
+    # Invalid fee ordering rejected
+    with pytest.raises(ValueError):
+        AdminDistinctionTypeWriteRequest(
+            code="bad-fees",
+            label="Mala ordenación",
+            custom_fees_enabled=True,
+            base_fee_bps=1200,
+            destacado_s_fee_bps=1300,
+            destacado_ss_fee_bps=1000,
+            destacado_sss_fee_bps=900,
+        )
+
+    # Invalid progression ordering rejected
+    with pytest.raises(ValueError):
+        AdminDistinctionTypeWriteRequest(
+            code="bad-months",
+            label="Malos meses",
+            custom_progression_enabled=True,
+            ss_consecutive_months=4,
+            sss_consecutive_months=3,
+        )

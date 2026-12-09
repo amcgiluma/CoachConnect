@@ -71,6 +71,57 @@ DEFAULT_RECOGNITION_SETTINGS: dict[str, Any] = {
     "rank_sss_icon": "rank-sss",
 }
 
+DEFAULT_DISTINCTION_TYPES: tuple[dict[str, Any], ...] = (
+    {
+        "code": "pionero",
+        "label": "Pionero",
+        "description": "Primeros entrenadores invitados a lanzar CoachConnect.",
+        "icon_key": "compass",
+        "custom_fees_enabled": True,
+        "base_fee_bps": 1200,
+        "destacado_s_fee_bps": 1100,
+        "destacado_ss_fee_bps": 1000,
+        "destacado_sss_fee_bps": 900,
+        "custom_progression_enabled": True,
+        "ss_consecutive_months": 2,
+        "sss_consecutive_months": 4,
+        "active": True,
+        "sort_order": 10,
+    },
+    {
+        "code": "embajador",
+        "label": "Embajador",
+        "description": "Referente activo de la comunidad de entrenadores.",
+        "icon_key": "handshake",
+        "custom_fees_enabled": False,
+        "base_fee_bps": None,
+        "destacado_s_fee_bps": None,
+        "destacado_ss_fee_bps": None,
+        "destacado_sss_fee_bps": None,
+        "custom_progression_enabled": False,
+        "ss_consecutive_months": None,
+        "sss_consecutive_months": None,
+        "active": True,
+        "sort_order": 20,
+    },
+    {
+        "code": "mentor",
+        "label": "Mentor",
+        "description": "Colabora en la mejora de la calidad en la plataforma.",
+        "icon_key": "lightbulb",
+        "custom_fees_enabled": False,
+        "base_fee_bps": None,
+        "destacado_s_fee_bps": None,
+        "destacado_ss_fee_bps": None,
+        "destacado_sss_fee_bps": None,
+        "custom_progression_enabled": False,
+        "ss_consecutive_months": None,
+        "sss_consecutive_months": None,
+        "active": True,
+        "sort_order": 30,
+    },
+)
+
 
 def _parse_dt(value: Any) -> datetime | None:
     if value is None:
@@ -125,24 +176,102 @@ def tier_fee_bps(tier: str, settings_row: dict[str, Any]) -> int:
     return max(cfg["min_fee_floor_bps"], mapping.get(tier, cfg["base_fee_bps"]))
 
 
+def resolve_effective_coach_settings(
+    global_settings: dict[str, Any] | None,
+    active_distinction_types: list[dict[str, Any]] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply active distinction overrides (custom fee ladder and/or custom progression months)
+    on top of global settings without stacking discounts and while enforcing the global floor."""
+    cfg = _normalize_settings(global_settings)
+    floor_bps = cfg["min_fee_floor_bps"]
+    fee_keys = (
+        "base_fee_bps",
+        "destacado_s_fee_bps",
+        "destacado_ss_fee_bps",
+        "destacado_sss_fee_bps",
+    )
+
+    fee_labels: list[str] = []
+    progression_labels: list[str] = []
+
+    for dtype in active_distinction_types or []:
+        if not dtype.get("active", True):
+            continue
+        label = str(dtype.get("label") or dtype.get("code") or "").strip()
+
+        if dtype.get("custom_fees_enabled"):
+            applied_fee = False
+            for key in fee_keys:
+                raw_val = dtype.get(key)
+                if raw_val is None:
+                    continue
+                candidate = max(floor_bps, int(raw_val))
+                if candidate < cfg[key]:
+                    cfg[key] = candidate
+                    applied_fee = True
+            if applied_fee and label and label not in fee_labels:
+                fee_labels.append(label)
+
+        if dtype.get("custom_progression_enabled"):
+            applied_prog = False
+            raw_ss = dtype.get("ss_consecutive_months")
+            raw_sss = dtype.get("sss_consecutive_months")
+            if raw_ss is not None:
+                cand_ss = max(1, int(raw_ss))
+                if cand_ss < cfg["ss_consecutive_months"]:
+                    cfg["ss_consecutive_months"] = cand_ss
+                    applied_prog = True
+            if raw_sss is not None:
+                cand_sss = max(2, int(raw_sss))
+                if cand_sss < cfg["sss_consecutive_months"]:
+                    cfg["sss_consecutive_months"] = cand_sss
+                    applied_prog = True
+            if applied_prog and label and label not in progression_labels:
+                progression_labels.append(label)
+
+    # Preserve monotonic order and floor invariant after merging multiple distinctions
+    cfg["base_fee_bps"] = max(floor_bps, cfg["base_fee_bps"])
+    cfg["destacado_s_fee_bps"] = max(floor_bps, min(cfg["destacado_s_fee_bps"], cfg["base_fee_bps"]))
+    cfg["destacado_ss_fee_bps"] = max(floor_bps, min(cfg["destacado_ss_fee_bps"], cfg["destacado_s_fee_bps"]))
+    cfg["destacado_sss_fee_bps"] = max(floor_bps, min(cfg["destacado_sss_fee_bps"], cfg["destacado_ss_fee_bps"]))
+    cfg["sss_consecutive_months"] = max(cfg["ss_consecutive_months"] + 1, cfg["sss_consecutive_months"])
+
+    all_labels: list[str] = []
+    for lbl in [*fee_labels, *progression_labels]:
+        if lbl not in all_labels:
+            all_labels.append(lbl)
+
+    program_info = {
+        "has_custom_terms": bool(fee_labels or progression_labels),
+        "custom_fees_applied": bool(fee_labels),
+        "custom_progression_applied": bool(progression_labels),
+        "label": " · ".join(all_labels) if all_labels else None,
+        "fee_program_label": " · ".join(fee_labels) if fee_labels else None,
+        "progression_program_label": " · ".join(progression_labels) if progression_labels else None,
+    }
+    return cfg, program_info
+
+
 def compute_effective_platform_fee(
     amount_cents: int,
     *,
     coach_tier: str = "verified",
     client_discount_bps: int = 0,
     settings_row: dict[str, Any] | None = None,
+    effective_settings_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute effective platform commission without stacking platform-funded discounts
     and while enforcing the configurable commission floor (default 8%)."""
-    cfg = _normalize_settings(settings_row)
+    global_cfg = _normalize_settings(settings_row)
+    effective_cfg = _normalize_settings(effective_settings_row) if effective_settings_row else global_cfg
     normalized_tier = coach_tier if coach_tier in TIER_INDEX else "verified"
-    base_rate_bps = cfg["base_fee_bps"]
-    floor_bps = cfg["min_fee_floor_bps"]
-    coach_rate_bps = tier_fee_bps(normalized_tier, cfg)
+    base_rate_bps = global_cfg["base_fee_bps"]
+    floor_bps = global_cfg["min_fee_floor_bps"]
+    coach_rate_bps = max(floor_bps, tier_fee_bps(normalized_tier, effective_cfg))
     coach_discount_bps = max(0, base_rate_bps - coach_rate_bps)
     safe_client_discount_bps = max(0, int(client_discount_bps))
 
-    # Platform-funded incentives (coach recognition vs client loyalty discount) do NOT stack.
+    # Platform-funded incentives (coach recognition/distinction vs client loyalty discount) do NOT stack.
     best_platform_discount_bps = max(coach_discount_bps, safe_client_discount_bps)
     effective_rate_bps = max(floor_bps, base_rate_bps - best_platform_discount_bps)
 
@@ -804,6 +933,52 @@ async def get_recognition_settings(database: Any | None = None) -> dict[str, Any
     return _normalize_settings(rows[0] if rows else None)
 
 
+async def get_distinction_types(
+    *,
+    include_inactive: bool = True,
+    database: Any | None = None,
+) -> list[dict[str, Any]]:
+    active_db = database or db
+    if not getattr(active_db, "ready", False):
+        rows = [dict(item) for item in DEFAULT_DISTINCTION_TYPES]
+        return rows if include_inactive else [row for row in rows if row.get("active", True)]
+    params: dict[str, str] = {"order": "sort_order.asc,label.asc"}
+    if not include_inactive:
+        params["active"] = "eq.true"
+    try:
+        rows = await active_db.select("coach_distinction_types", **params)
+        return rows
+    except Exception:
+        rows = [dict(item) for item in DEFAULT_DISTINCTION_TYPES]
+        return rows if include_inactive else [row for row in rows if row.get("active", True)]
+
+
+async def get_coach_active_distinction_types(
+    coach_id: str,
+    *,
+    database: Any | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (active_coach_distinctions, matching_active_distinction_types)."""
+    active_db = database or db
+    if not getattr(active_db, "ready", False):
+        return [], []
+    try:
+        distinctions, dtypes = await asyncio.gather(
+            active_db.select(
+                "coach_distinctions",
+                coach_id=f"eq.{coach_id}",
+                revoked_at="is.null",
+                order="granted_at.desc",
+            ),
+            get_distinction_types(include_inactive=False, database=active_db),
+        )
+    except Exception:
+        return [], []
+    dtype_by_code = {row["code"]: row for row in dtypes}
+    matched = [dtype_by_code[d["code"]] for d in distinctions if d.get("code") in dtype_by_code]
+    return distinctions, matched
+
+
 async def get_coach_fee_tier(coach_id: str) -> str:
     if not db.ready:
         return "verified"
@@ -816,22 +991,25 @@ async def get_coach_fee_tier(coach_id: str) -> str:
 
 
 async def effective_platform_fee_terms(consumer_id: str, coach_id: str, amount_cents: int) -> dict[str, Any]:
-    """Resolve client reward + coach recognition + configurable floor for checkout."""
-    cfg = await get_recognition_settings()
+    """Resolve client reward + coach recognition + distinction programs + configurable floor for checkout."""
+    global_cfg = await get_recognition_settings()
     if not db.ready:
-        terms = compute_effective_platform_fee(amount_cents, coach_tier="verified", client_discount_bps=0, settings_row=cfg)
+        terms = compute_effective_platform_fee(amount_cents, coach_tier="verified", client_discount_bps=0, settings_row=global_cfg)
         return {**terms, "client_reward_tier": "standard", "qualifying_review_count": 0}
-    reward_rows, coach_tier = await asyncio.gather(
+    reward_rows, coach_tier, (_, coach_dtypes) = await asyncio.gather(
         db.select("client_rewards", select="qualifying_review_count,tier,commission_discount_bps", consumer_id=f"eq.{consumer_id}", limit="1"),
         get_coach_fee_tier(coach_id),
+        get_coach_active_distinction_types(coach_id),
     )
+    effective_cfg, _ = resolve_effective_coach_settings(global_cfg, coach_dtypes)
     reward = reward_rows[0] if reward_rows else {}
     client_discount_bps = int(reward.get("commission_discount_bps") or 0)
     terms = compute_effective_platform_fee(
         amount_cents,
         coach_tier=coach_tier,
         client_discount_bps=client_discount_bps,
-        settings_row=cfg,
+        settings_row=global_cfg,
+        effective_settings_row=effective_cfg,
     )
     return {
         **terms,
@@ -882,8 +1060,8 @@ async def evaluate_and_persist_coach(
     notify: bool = True,
 ) -> dict[str, Any]:
     now_dt = now or datetime.now(timezone.utc)
-    cfg = await get_recognition_settings()
-    coach_rows, state_rows, bookings, reviews, booking_requests, has_sanction, savings_cents = await asyncio.gather(
+    global_cfg = await get_recognition_settings()
+    coach_rows, state_rows, bookings, reviews, booking_requests, has_sanction, savings_cents, (_, coach_dtypes) = await asyncio.gather(
         db.select("coach_profiles", select="user_id,verification_status,created_at,updated_at", user_id=f"eq.{coach_id}", limit="1"),
         db.select("coach_recognition_states", coach_id=f"eq.{coach_id}", limit="1"),
         db.select("bookings", select="id,consumer_id,status,outcome_status,starts_at", coach_id=f"eq.{coach_id}"),
@@ -896,9 +1074,11 @@ async def evaluate_and_persist_coach(
         db.select("booking_requests", select="status,created_at,decided_at,expires_at", coach_id=f"eq.{coach_id}"),
         _has_active_severe_sanction(coach_id, now_dt),
         _coach_lifetime_savings_cents(coach_id),
+        get_coach_active_distinction_types(coach_id),
     )
     if not coach_rows:
         raise HTTPException(404, "Entrenador no encontrado")
+    cfg, _ = resolve_effective_coach_settings(global_cfg, coach_dtypes)
     coach = coach_rows[0]
     booking_ids = [item["id"] for item in bookings if item.get("id")]
     cancellations = (
@@ -1004,7 +1184,9 @@ async def revoke_coach_recognition_for_sanction(coach_id: str, reason: str, acto
         return
     current = rows[0]
     prev_tier = current.get("tier") or "verified"
-    cfg = await get_recognition_settings()
+    global_cfg = await get_recognition_settings()
+    _, coach_dtypes = await get_coach_active_distinction_types(coach_id)
+    cfg, _ = resolve_effective_coach_settings(global_cfg, coach_dtypes)
     now_iso = datetime.now(timezone.utc).isoformat()
     await db.update(
         "coach_recognition_states",
@@ -1055,14 +1237,47 @@ async def evaluate_due_coaches(*, force_monthly_cycle: bool = False, coach_id: s
     return {"evaluated": evaluated}
 
 
+async def reevaluate_coaches_with_distinction(code: str) -> int:
+    if not db.ready:
+        return 0
+    try:
+        rows = await db.select(
+            "coach_distinctions",
+            select="coach_id",
+            code=f"eq.{code}",
+            revoked_at="is.null",
+        )
+    except HTTPException:
+        return 0
+    coach_ids = sorted({row["coach_id"] for row in rows if row.get("coach_id")})
+    now_dt = datetime.now(timezone.utc)
+    updated = 0
+    for cid in coach_ids:
+        try:
+            await evaluate_and_persist_coach(cid, is_monthly_review=False, now=now_dt, notify=False)
+            updated += 1
+        except HTTPException:
+            continue
+    return updated
+
+
 async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
-    cfg = await get_recognition_settings()
+    global_cfg = await get_recognition_settings()
     now_dt = datetime.now(timezone.utc)
     if not db.ready:
+        effective_cfg = dict(global_cfg)
+        active_program = {
+            "has_custom_terms": False,
+            "custom_fees_applied": False,
+            "custom_progression_applied": False,
+            "label": None,
+            "fee_program_label": None,
+            "progression_program_label": None,
+        }
         state = {
             "tier": "verified",
             "consecutive_months": 0,
-            "effective_fee_bps": cfg["base_fee_bps"],
+            "effective_fee_bps": effective_cfg["base_fee_bps"],
             "grace_started_at": None,
             "grace_ends_at": None,
             "grace_reasons": [],
@@ -1086,10 +1301,11 @@ async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
         good_sessions = 0
     else:
         state = await evaluate_and_persist_coach(coach_id, is_monthly_review=False, now=now_dt, notify=False)
-        distinctions, events = await asyncio.gather(
-            db.select("coach_distinctions", coach_id=f"eq.{coach_id}", revoked_at="is.null", order="granted_at.desc"),
+        (distinctions, coach_dtypes), events = await asyncio.gather(
+            get_coach_active_distinction_types(coach_id),
             db.select("coach_recognition_events", coach_id=f"eq.{coach_id}", order="created_at.desc", limit="10"),
         )
+        effective_cfg, active_program = resolve_effective_coach_settings(global_cfg, coach_dtypes)
         good_sessions = int(state.get("completed_sessions_total") or 0)
 
     metrics = {
@@ -1102,7 +1318,7 @@ async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
         "unique_clients_90d": int(state.get("unique_clients_90d") or 0),
         "repeat_rate_90d": _float_or_none(state.get("repeat_rate_90d")),
     }
-    checks, _ = evaluate_requirements(metrics, cfg)
+    checks, _ = evaluate_requirements(metrics, effective_cfg)
     tier = state.get("tier") or "verified"
     consecutive_months = int(state.get("consecutive_months") or 0)
     grace_ends = _parse_dt(state.get("grace_ends_at"))
@@ -1118,23 +1334,26 @@ async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
         now=now_dt,
     )
 
+    resolved_fee_bps = int(state.get("effective_fee_bps") or tier_fee_bps(tier, effective_cfg))
+
     return {
         "tier": tier,
         "tier_label": TIER_LABELS.get(tier, "Verificado"),
         "is_featured": tier in {"destacado_s", "destacado_ss", "destacado_sss"},
         "consecutive_months": consecutive_months,
-        "effective_fee_bps": int(state.get("effective_fee_bps") or tier_fee_bps(tier, cfg)),
-        "effective_fee_percent": round(int(state.get("effective_fee_bps") or tier_fee_bps(tier, cfg)) / 100, 2),
-        "base_fee_bps": cfg["base_fee_bps"],
-        "base_fee_percent": round(cfg["base_fee_bps"] / 100, 2),
-        "min_fee_floor_bps": cfg["min_fee_floor_bps"],
-        "min_fee_floor_percent": round(cfg["min_fee_floor_bps"] / 100, 2),
+        "effective_fee_bps": resolved_fee_bps,
+        "effective_fee_percent": round(resolved_fee_bps / 100, 2),
+        "base_fee_bps": effective_cfg["base_fee_bps"],
+        "base_fee_percent": round(effective_cfg["base_fee_bps"] / 100, 2),
+        "min_fee_floor_bps": effective_cfg["min_fee_floor_bps"],
+        "min_fee_floor_percent": round(effective_cfg["min_fee_floor_bps"] / 100, 2),
+        "active_program": active_program,
         "lifetime_fee_savings_cents": int(state.get("lifetime_fee_savings_cents") or 0),
-        "evaluation_window_days": cfg["evaluation_window_days"],
-        "grace_period_days": cfg["grace_period_days"],
+        "evaluation_window_days": effective_cfg["evaluation_window_days"],
+        "grace_period_days": effective_cfg["grace_period_days"],
         "last_evaluated_at": state.get("last_evaluated_at"),
         "next_review_at": state.get("next_review_at"),
-        "next_tier": build_next_tier_progress(tier, consecutive_months, checks, cfg),
+        "next_tier": build_next_tier_progress(tier, consecutive_months, checks, effective_cfg),
         "metrics_90d": metrics,
         "requirements": checks,
         "grace": {
@@ -1146,19 +1365,19 @@ async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
         },
         "rising_star": {
             "active": bool(state.get("rising_star_active")),
-            "icon_key": cfg["rising_star_icon"],
+            "icon_key": effective_cfg["rising_star_icon"],
             "good_sessions": good_sessions,
-            "min_good_sessions": cfg["rising_star_min_good_sessions"],
-            "window_days": cfg["rising_star_window_days"],
-            "max_sessions": cfg["rising_star_max_sessions"],
+            "min_good_sessions": effective_cfg["rising_star_min_good_sessions"],
+            "window_days": effective_cfg["rising_star_window_days"],
+            "max_sessions": effective_cfg["rising_star_max_sessions"],
         },
         "public_badge": {
             "featured": tier in {"destacado_s", "destacado_ss", "destacado_sss"},
-            "featured_icon": cfg["featured_badge_icon"],
+            "featured_icon": effective_cfg["featured_badge_icon"],
             "note": "Los clientes ven siempre la insignia unificada de Destacado, sin diferenciar S, SS o SSS ni alterar el encaje de búsqueda.",
         },
         "milestones": milestones,
-        "tier_ladder": build_tier_ladder(cfg),
+        "tier_ladder": build_tier_ladder(effective_cfg),
         "recent_events": events,
     }
 
@@ -1206,7 +1425,7 @@ async def get_public_recognition_map(coach_ids: list[str], database: Any | None 
 
 async def get_admin_recognition_overview() -> dict[str, Any]:
     cfg = await get_recognition_settings()
-    coaches, states, distinctions = await asyncio.gather(
+    coaches, states, distinctions, distinction_types = await asyncio.gather(
         db.select(
             "coach_profiles",
             select="user_id,headline,city,verification_status,rating,review_count,profiles(display_name,avatar_url)",
@@ -1214,11 +1433,15 @@ async def get_admin_recognition_overview() -> dict[str, Any]:
         ),
         db.select("coach_recognition_states"),
         db.select("coach_distinctions", revoked_at="is.null", order="granted_at.desc"),
+        get_distinction_types(include_inactive=True),
     )
     states_by_coach = {row["coach_id"]: row for row in states}
+    active_dtype_by_code = {row["code"]: row for row in distinction_types if row.get("active", True)}
     distinctions_by_coach: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    holders_by_code: dict[str, int] = defaultdict(int)
     for row in distinctions:
         distinctions_by_coach[row["coach_id"]].append(row)
+        holders_by_code[row["code"]] += 1
 
     tier_counts = {tier: 0 for tier in TIER_ORDER}
     grace_count = 0
@@ -1238,6 +1461,10 @@ async def get_admin_recognition_overview() -> dict[str, Any]:
             grace_count += 1
         if st.get("rising_star_active"):
             rising_count += 1
+        coach_dists = distinctions_by_coach.get(cid, [])
+        coach_dtypes = [active_dtype_by_code[d["code"]] for d in coach_dists if d.get("code") in active_dtype_by_code]
+        effective_cfg, active_program = resolve_effective_coach_settings(cfg, coach_dtypes)
+        effective_fee_bps = tier_fee_bps(tier, effective_cfg)
         items.append({
             "coach_id": cid,
             "display_name": (coach.get("profiles") or {}).get("display_name") or "Entrenador",
@@ -1247,7 +1474,8 @@ async def get_admin_recognition_overview() -> dict[str, Any]:
             "tier": tier,
             "tier_label": TIER_LABELS[tier],
             "consecutive_months": int(st.get("consecutive_months") or 0),
-            "effective_fee_bps": int(st.get("effective_fee_bps") or tier_fee_bps(tier, cfg)),
+            "effective_fee_bps": effective_fee_bps,
+            "active_program_label": active_program["label"],
             "in_grace": in_grace,
             "grace_ends_at": st.get("grace_ends_at"),
             "grace_reasons": st.get("grace_reasons") or [],
@@ -1260,8 +1488,13 @@ async def get_admin_recognition_overview() -> dict[str, Any]:
             "completed_sessions_total": int(st.get("completed_sessions_total") or 0),
             "lifetime_fee_savings_cents": int(st.get("lifetime_fee_savings_cents") or 0),
             "next_review_at": st.get("next_review_at"),
-            "distinctions": distinctions_by_coach.get(cid, []),
+            "distinctions": coach_dists,
         })
+
+    enriched_types = [
+        {**dtype, "holders_count": holders_by_code.get(dtype["code"], 0)}
+        for dtype in distinction_types
+    ]
 
     return {
         "settings": cfg,
@@ -1271,6 +1504,8 @@ async def get_admin_recognition_overview() -> dict[str, Any]:
             "in_grace_count": grace_count,
             "rising_star_count": rising_count,
             "active_distinctions_count": len(distinctions),
+            "distinction_types_count": sum(1 for row in distinction_types if row.get("active", True)),
         },
+        "distinction_types": enriched_types,
         "coaches": items,
     }

@@ -26,6 +26,8 @@ from .dependencies import close_auth_client, current_user, current_user_pending_
 from .schemas import (
     AuthUser,
     AdminCoachDistinctionCreateRequest,
+    AdminDistinctionTypeStatusRequest,
+    AdminDistinctionTypeWriteRequest,
     AdminOutcomeResolutionRequest,
     AdminPermissionRequest,
     AdminRecognitionEvaluateRequest,
@@ -81,10 +83,14 @@ from .schemas import (
 )
 from .communications import process_communication_queue, publish_event, schedule_due_communications
 from .recognition import (
+    evaluate_and_persist_coach,
     evaluate_due_coaches,
     get_admin_recognition_overview,
     get_coach_recognition_dashboard,
+    get_distinction_types,
     get_public_recognition_map,
+    get_recognition_settings,
+    reevaluate_coaches_with_distinction,
     revoke_coach_recognition_for_sanction,
 )
 from .seed import CATEGORIES, COACHES
@@ -3190,6 +3196,124 @@ async def admin_run_recognition_evaluation(
     return {**result, "overview": await get_admin_recognition_overview()}
 
 
+@app.get("/api/v1/admin/recognition/distinction-types", tags=["admin"], include_in_schema=False)
+async def admin_list_distinction_types(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return {"items": await get_distinction_types(include_inactive=True)}
+
+
+@app.post("/api/v1/admin/recognition/distinction-types", tags=["admin"], include_in_schema=False)
+async def admin_create_distinction_type(
+    payload: AdminDistinctionTypeWriteRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    cfg = await get_recognition_settings()
+    if payload.custom_fees_enabled and payload.destacado_sss_fee_bps is not None:
+        if payload.destacado_sss_fee_bps < cfg["min_fee_floor_bps"]:
+            floor_pct = cfg["min_fee_floor_bps"] / 100
+            raise HTTPException(422, f"La comisión mínima no puede bajar del suelo global ({floor_pct:g} %).")
+    existing = await db.select("coach_distinction_types", select="code", code=f"eq.{payload.code}", limit="1")
+    if existing:
+        raise HTTPException(409, "Ya existe una distinción con ese código")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    row = await db.insert(
+        "coach_distinction_types",
+        {
+            **payload.model_dump(mode="json"),
+            "updated_at": now_iso,
+            "updated_by": user.id,
+        },
+    )
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.distinction_type.created",
+        "entity_type": "coach_distinction_type",
+        "entity_id": payload.code,
+        "metadata": {
+            "label": payload.label,
+            "custom_fees_enabled": payload.custom_fees_enabled,
+            "custom_progression_enabled": payload.custom_progression_enabled,
+        },
+    })
+    return {**row, "holders_count": 0}
+
+
+@app.put("/api/v1/admin/recognition/distinction-types/{code}", tags=["admin"], include_in_schema=False)
+async def admin_update_distinction_type(
+    code: str,
+    payload: AdminDistinctionTypeWriteRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    if payload.code != code:
+        raise HTTPException(400, "El código de la distinción no puede cambiarse")
+    cfg = await get_recognition_settings()
+    if payload.custom_fees_enabled and payload.destacado_sss_fee_bps is not None:
+        if payload.destacado_sss_fee_bps < cfg["min_fee_floor_bps"]:
+            floor_pct = cfg["min_fee_floor_bps"] / 100
+            raise HTTPException(422, f"La comisión mínima no puede bajar del suelo global ({floor_pct:g} %).")
+    existing = await db.select("coach_distinction_types", select="code", code=f"eq.{code}", limit="1")
+    if not existing:
+        raise HTTPException(404, "Distinción no encontrada")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    update_data = {**payload.model_dump(mode="json"), "updated_at": now_iso, "updated_by": user.id}
+    update_data.pop("code", None)
+    rows = await db.update("coach_distinction_types", update_data, code=f"eq.{code}")
+    updated = rows[0]
+    # Sync visible metadata on active coach_distinctions holding this program
+    await db.update(
+        "coach_distinctions",
+        {
+            "label": payload.label,
+            "description": payload.description,
+            "icon_key": payload.icon_key,
+        },
+        code=f"eq.{code}",
+        revoked_at="is.null",
+    )
+    affected = await reevaluate_coaches_with_distinction(code)
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.distinction_type.updated",
+        "entity_type": "coach_distinction_type",
+        "entity_id": code,
+        "metadata": {
+            "label": payload.label,
+            "custom_fees_enabled": payload.custom_fees_enabled,
+            "custom_progression_enabled": payload.custom_progression_enabled,
+            "affected_coaches": affected,
+        },
+    })
+    return {**updated, "affected_coaches": affected}
+
+
+@app.patch("/api/v1/admin/recognition/distinction-types/{code}/status", tags=["admin"], include_in_schema=False)
+async def admin_set_distinction_type_status(
+    code: str,
+    payload: AdminDistinctionTypeStatusRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rows = await db.update(
+        "coach_distinction_types",
+        {"active": payload.active, "updated_at": now_iso, "updated_by": user.id},
+        code=f"eq.{code}",
+    )
+    if not rows:
+        raise HTTPException(404, "Distinción no encontrada")
+    affected = await reevaluate_coaches_with_distinction(code)
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.distinction_type.status_changed",
+        "entity_type": "coach_distinction_type",
+        "entity_id": code,
+        "metadata": {"active": payload.active, "affected_coaches": affected},
+    })
+    return {**rows[0], "affected_coaches": affected}
+
+
 @app.post("/api/v1/admin/coaches/{coach_id}/distinctions", tags=["admin"], include_in_schema=False)
 async def admin_grant_coach_distinction(
     coach_id: UUID,
@@ -3212,23 +3336,40 @@ async def admin_grant_coach_distinction(
     )
     if existing:
         raise HTTPException(409, "Este entrenador ya tiene activa esa distinción")
+
+    catalog_rows = await db.select("coach_distinction_types", code=f"eq.{payload.code}", limit="1")
+    catalog_type = catalog_rows[0] if catalog_rows else None
+    if catalog_type and not catalog_type.get("active", True):
+        raise HTTPException(400, "Esta distinción está archivada; reactívala antes de asignarla.")
+
+    resolved_label = (catalog_type or {}).get("label") or payload.label
+    if not resolved_label:
+        raise HTTPException(422, "Indica una distinción del catálogo o un nombre válido.")
+    resolved_description = (
+        payload.description
+        if payload.description is not None and catalog_type is None
+        else (catalog_type or {}).get("description", payload.description or "")
+    )
+    resolved_icon = (catalog_type or {}).get("icon_key") or payload.icon_key or "compass"
+
     row = await db.insert(
         "coach_distinctions",
         {
             "coach_id": coach_id_str,
             "code": payload.code,
-            "label": payload.label,
-            "description": payload.description,
-            "icon_key": payload.icon_key,
+            "label": resolved_label,
+            "description": resolved_description,
+            "icon_key": resolved_icon,
             "granted_by": user.id,
         },
     )
+    updated_state = await evaluate_and_persist_coach(coach_id_str, is_monthly_review=False, notify=False)
     await db.insert("audit_logs", {
         "actor_id": user.id,
         "action": "coach.distinction.granted",
         "entity_type": "coach_distinction",
         "entity_id": row["id"],
-        "metadata": {"coach_id": coach_id_str, "code": payload.code, "label": payload.label},
+        "metadata": {"coach_id": coach_id_str, "code": payload.code, "label": resolved_label},
     })
     await publish_event(
         "coach.recognition",
@@ -3238,12 +3379,16 @@ async def admin_grant_coach_distinction(
         actor_id=user.id,
         payload={
             "recipient_ids": [coach_id_str],
-            "body": f"CoachConnect te ha otorgado la distinción permanente «{payload.label}».",
+            "body": f"CoachConnect te ha otorgado la distinción «{resolved_label}».",
             "action_url": "/profesional?tab=recognition",
         },
     )
     background.add_task(process_communication_queue)
-    return row
+    return {
+        **row,
+        "coach_effective_fee_bps": updated_state.get("effective_fee_bps"),
+        "coach_tier": updated_state.get("tier"),
+    }
 
 
 @app.delete("/api/v1/admin/coaches/{coach_id}/distinctions/{distinction_id}", tags=["admin"], include_in_schema=False)
@@ -3262,6 +3407,7 @@ async def admin_revoke_coach_distinction(
     )
     if not rows:
         raise HTTPException(404, "Distinción no encontrada o ya retirada")
+    updated_state = await evaluate_and_persist_coach(str(coach_id), is_monthly_review=False, notify=False)
     await db.insert("audit_logs", {
         "actor_id": user.id,
         "action": "coach.distinction.revoked",
@@ -3269,4 +3415,8 @@ async def admin_revoke_coach_distinction(
         "entity_id": str(distinction_id),
         "metadata": {"coach_id": str(coach_id), "code": rows[0].get("code")},
     })
-    return rows[0]
+    return {
+        **rows[0],
+        "coach_effective_fee_bps": updated_state.get("effective_fee_bps"),
+        "coach_tier": updated_state.get("tier"),
+    }

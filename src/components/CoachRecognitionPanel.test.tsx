@@ -57,6 +57,14 @@ describe('CoachRecognitionPanel', () => {
       base_fee_percent: 15,
       min_fee_floor_bps: 800,
       min_fee_floor_percent: 8,
+      active_program: {
+        has_custom_terms: true,
+        custom_fees_applied: true,
+        custom_progression_applied: true,
+        label: 'Pionero',
+        fee_program_label: 'Pionero',
+        progression_program_label: 'Pionero',
+      },
       lifetime_fee_savings_cents: 12450,
       evaluation_window_days: 90,
       grace_period_days: 30,
@@ -132,6 +140,8 @@ describe('CoachRecognitionPanel', () => {
     }
 
     render(<CoachRecognitionPanel store={makeStore(sample)} />)
+
+    expect(screen.getByText('Condiciones Pionero')).toBeInTheDocument()
 
     // Clicking SSS pins it so moving mouse away keeps SSS details visible
     const sssButton = screen.getByRole('button', { name: /SSS/i })

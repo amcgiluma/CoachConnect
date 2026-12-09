@@ -59,6 +59,14 @@ export type CoachRecognitionDashboard = {
   base_fee_percent: number
   min_fee_floor_bps: number
   min_fee_floor_percent: number
+  active_program?: {
+    has_custom_terms: boolean
+    custom_fees_applied: boolean
+    custom_progression_applied: boolean
+    label?: string | null
+    fee_program_label?: string | null
+    progression_program_label?: string | null
+  }
   lifetime_fee_savings_cents: number
   evaluation_window_days: number
   grace_period_days: number
@@ -320,6 +328,9 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
                   {data.consecutive_months > 0
                     ? `${data.consecutive_months} ${data.consecutive_months === 1 ? 'mes seguido' : 'meses seguidos'}`
                     : `${metCount} de ${totalReqs} requisitos`}
+                  {data.active_program?.has_custom_terms && data.active_program.label && (
+                    <span className="rec-program-pill">Condiciones {data.active_program.label}</span>
+                  )}
                 </span>
               </div>
             </div>
