@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import type { Category } from '../data'
 import { categoryImageSize, getCategoryVisual } from '../lib/media'
 import { getCategoryIcon } from './icons/trainingIcons'
-import { ParticleField } from './ParticleField'
 import { Button } from './ui/button'
 import './CategorySelector.css'
 
@@ -100,70 +99,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   }, [preview.index, reducedMotion])
 
   useEffect(() => {
-    if (reducedMotion || !visible || !inView) return
-    const element = scene.current
-    const layer = backdrop.current
-    if (!element || !layer) return
-    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
-    if (!finePointer.matches) return
-
-    let targetX = 0
-    let targetY = 0
-    let currentX = 0
-    let currentY = 0
-    let rafId = 0
-
-    function onMove(event: PointerEvent) {
-      if (event.pointerType === 'touch') return
-      const rect = element!.getBoundingClientRect()
-      const relX = (event.clientX - rect.left) / Math.max(1, rect.width)
-      const relY = (event.clientY - rect.top) / Math.max(1, rect.height)
-      const nx = (relX - 0.5) * 2
-      const ny = (relY - 0.5) * 2
-      targetX = Math.max(-1, Math.min(1, nx)) * -15
-      targetY = Math.max(-1, Math.min(1, ny)) * -11
-
-      layer!.style.setProperty('--light-x', `${Math.round(Math.max(10, Math.min(92, relX * 100)))}%`)
-      layer!.style.setProperty('--light-y', `${Math.round(Math.max(10, Math.min(90, relY * 100)))}%`)
-
-      const cueEl = featuredCue.current
-      if (cueEl) {
-        const cueRect = cueEl.getBoundingClientRect()
-        const nearX = Math.max(cueRect.left, Math.min(event.clientX, cueRect.right))
-        const nearY = Math.max(cueRect.top, Math.min(event.clientY, cueRect.bottom))
-        setDownwardCue(Math.hypot(event.clientX - nearX, event.clientY - nearY) <= 130)
-      } else {
-        setDownwardCue(false)
-      }
-    }
-
-    function onLeave() {
-      targetX = 0
-      targetY = 0
-      setDownwardCue(false)
-    }
-
-    function tick() {
-      currentX += (targetX - currentX) * 0.065
-      currentY += (targetY - currentY) * 0.065
-      layer!.style.setProperty('--parallax-x', `${currentX.toFixed(2)}px`)
-      layer!.style.setProperty('--parallax-y', `${currentY.toFixed(2)}px`)
-      rafId = window.requestAnimationFrame(tick)
-    }
-
-    element.addEventListener('pointermove', onMove, { passive: true })
-    element.addEventListener('pointerleave', onLeave)
-    rafId = window.requestAnimationFrame(tick)
-    return () => {
-      window.cancelAnimationFrame(rafId)
-      element.removeEventListener('pointermove', onMove)
-      element.removeEventListener('pointerleave', onLeave)
-      layer.style.setProperty('--parallax-x', '0px')
-      layer.style.setProperty('--parallax-y', '0px')
-    }
-  }, [inView, reducedMotion, visible])
-
-  useEffect(() => {
     const element = scene.current
     if (!element) return
     const media = window.matchMedia(wheelMedia)
@@ -220,6 +155,38 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       element.removeEventListener('wheel', onWheel)
     }
   }, [categories.length, preview.index])
+
+  useEffect(() => {
+    if (reducedMotion || !visible || !inView) return
+    const element = scene.current
+    if (!element) return
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
+    if (!finePointer.matches) return
+
+    function onMove(event: PointerEvent) {
+      if (event.pointerType === 'touch') return
+      const cueEl = featuredCue.current
+      if (cueEl) {
+        const cueRect = cueEl.getBoundingClientRect()
+        const nearX = Math.max(cueRect.left, Math.min(event.clientX, cueRect.right))
+        const nearY = Math.max(cueRect.top, Math.min(event.clientY, cueRect.bottom))
+        setDownwardCue(Math.hypot(event.clientX - nearX, event.clientY - nearY) <= 130)
+      } else {
+        setDownwardCue(false)
+      }
+    }
+
+    function onLeave() {
+      setDownwardCue(false)
+    }
+
+    element.addEventListener('pointermove', onMove, { passive: true })
+    element.addEventListener('pointerleave', onLeave)
+    return () => {
+      element.removeEventListener('pointermove', onMove)
+      element.removeEventListener('pointerleave', onLeave)
+    }
+  }, [inView, reducedMotion, visible])
 
   function choose(index: number, direction = Math.sign(index - preview.index)) {
     setPlaying(false)
@@ -321,7 +288,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
         } as CSSProperties}
       >
         <div className="home-category-backdrop" ref={backdrop} aria-hidden="true">
-          <div className="home-category-ambient" />
           <div className="home-category-photos">
             {categories.map((item, index) => {
               const visual = getCategoryVisual(item.id, item.imageUrl, item.imageHidden)
@@ -355,8 +321,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
           <div className="home-category-grain" />
         </div>
 
-        <ParticleField accent={active.accent} active={visible && inView} reducedMotion={reducedMotion} />
-        <div className="home-curtain" aria-hidden="true" />
         <div className="home-downward-horizon" aria-hidden="true" />
 
         <div className="home-category-layout">
@@ -398,7 +362,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                 aria-live={rotating ? 'off' : 'polite'}
                 aria-atomic="true"
               >
-                <span className="home-category-kicker">{active.kicker}</span>
                 <h2>{active.label}</h2>
                 <p>{active.examples.join(' · ')}</p>
               </div>
@@ -432,7 +395,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
         <section className="home-featured" id="home-featured" aria-labelledby="home-featured-title">
           <div className="home-featured-inner">
             <h2 id="home-featured-title">{t('home.featured')}</h2>
-            <p>{t('home.featuredPreview')}</p>
           </div>
         </section>
       )}

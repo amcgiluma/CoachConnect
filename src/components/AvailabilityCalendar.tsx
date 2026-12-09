@@ -119,7 +119,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
 
   return <div className="availability-calendar">
     <div className="availability-calendar-head">
-      <span><CalendarDays /> {periodLabel}</span>
+      <span><CalendarDays aria-hidden="true" /> {periodLabel}</span>
       <div className="calendar-view-controls">
         <button type="button" className={view === 'week' ? 'active' : ''} aria-pressed={view === 'week'} onClick={() => changeView('week')}>Semana</button>
         <button type="button" className={view === 'month' ? 'active' : ''} aria-pressed={view === 'month'} onClick={() => changeView('month')}>Mes</button>
@@ -161,7 +161,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
       </button> : <span key={`empty-${index}`} />)}
     </div>}
     {activeDay && <div className="availability-times">
-      <p><Clock3 /> {dayFormat.format(activeDay.date)}</p>
+      <p><Clock3 aria-hidden="true" /> {dayFormat.format(activeDay.date)}</p>
       <div className="slot-grid" role="group" aria-label="Horas disponibles">
         {activeDay.slots.map((slot) => {
           const selected = selectedValues.includes(slot.starts_at)

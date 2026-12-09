@@ -201,20 +201,17 @@ export function ServiceSpecialtyPicker({
 
   return (
     <div className={`specialty-picker ${error ? 'has-error' : ''}`}>
-      <div className="specialty-picker-head">
-        <label htmlFor={inputId} className="specialty-picker-label">
-          Categoría y especialidad
-        </label>
-        <span className="specialty-picker-hint">
-          Escribe para buscar o elige primero una categoría.
-        </span>
-      </div>
+      <label htmlFor={inputId} className="specialty-picker-label">
+        Categoría y especialidad
+      </label>
 
       {selectedItem ? (
         <div className="specialty-selected-pill" aria-live="polite">
-          <span className="specialty-selected-icon" aria-hidden="true">
-            {SelectedIcon && <SelectedIcon />}
-          </span>
+          {SelectedIcon && (
+            <span className="specialty-selected-icon" aria-hidden="true">
+              <SelectedIcon />
+            </span>
+          )}
           <span className="specialty-selected-copy">
             <small>{selectedItem.parentName}</small>
             <strong>{selectedItem.name}</strong>
@@ -228,7 +225,8 @@ export function ServiceSpecialtyPicker({
             }}
             aria-label={`Quitar especialidad ${selectedItem.name}`}
           >
-            <X aria-hidden="true" /> Cambiar
+            <X aria-hidden="true" />
+            Cambiar
           </button>
         </div>
       ) : value && fallbackLabel ? (
@@ -245,7 +243,8 @@ export function ServiceSpecialtyPicker({
               inputRef.current?.focus()
             }}
           >
-            <X aria-hidden="true" /> Cambiar
+            <X aria-hidden="true" />
+            Cambiar
           </button>
         </div>
       ) : null}
@@ -268,7 +267,7 @@ export function ServiceSpecialtyPicker({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Buscar especialidad (ej. Boxeo, Yoga, Running…)"
+          placeholder="Ej. Boxeo, Yoga, Running"
           autoComplete="off"
         />
         {query && (
@@ -361,16 +360,13 @@ export function ServiceSpecialtyPicker({
             })}
           </div>
 
-          {activeGroup ? (
+          {activeGroup && (
             <div
               className="specialty-subcategories"
               role="tabpanel"
               aria-label={`Especialidades de ${activeGroup.name}`}
             >
-              <div className="specialty-subcategories-head">
-                <strong>{activeGroup.name}</strong>
-                <small>Elige una especialidad</small>
-              </div>
+              <strong className="specialty-subcategories-title">{activeGroup.name}</strong>
               <div className="specialty-subcategory-grid">
                 {activeGroup.subcategories.map((item) => {
                   const SubIcon = getTrainingIcon(item.name, item.parentSlug, item.iconKey)
@@ -391,14 +387,10 @@ export function ServiceSpecialtyPicker({
                 })}
               </div>
             </div>
-          ) : (
-            <p className="specialty-browser-prompt">
-              Selecciona una categoría para desplegar sus especialidades, o usa el buscador de arriba.
-            </p>
           )}
         </div>
       ) : (
-        <p className="specialty-browser-prompt">No hay especialidades activas disponibles en este momento.</p>
+        <p className="specialty-browser-prompt">No hay especialidades disponibles.</p>
       )}
 
       {error && (

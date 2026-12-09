@@ -2,38 +2,19 @@
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 28px 20px;
+  padding: 24px 20px;
   background: var(--bg);
 }
 
 .mfa-card {
   display: grid;
-  gap: 18px;
+  gap: 16px;
   border: 1px solid var(--line);
   width: min(100%, 490px);
 }
 
 .mfa-card-wide {
   width: min(100%, 580px);
-}
-
-.mfa-card-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  padding: 6px 11px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  background: var(--acid);
-  color: var(--on-acid);
-}
-
-.mfa-card-badge svg {
-  width: 14px;
-  height: 14px;
 }
 
 .mfa-card h1 {
@@ -65,7 +46,7 @@
   background: var(--brand-panel);
   color: var(--on-brand-panel);
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .mfa-promo-top {
@@ -82,25 +63,6 @@
   max-width: 56ch;
 }
 
-.mfa-recommended-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  padding: 5px 10px;
-  background: var(--acid);
-  color: var(--on-acid);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-
-.mfa-recommended-pill svg {
-  width: 13px;
-  height: 13px;
-}
-
 .mfa-promo h2 {
   margin: 0;
   font: 700 25px/1.08 var(--display);
@@ -115,48 +77,21 @@
   line-height: 1.55;
 }
 
-.mfa-promo-highlights {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px;
-}
-
-.mfa-promo-highlights li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 13px;
-  background: var(--brand-panel-control);
-  border: 1px solid var(--brand-panel-border);
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--on-brand-panel);
-}
-
-.mfa-promo-highlights svg {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  color: var(--acid);
-  margin-top: 1px;
-}
-
 .mfa-promo-cta {
   background: var(--acid);
   color: var(--on-acid);
   border: 0;
+  border-radius: 999px;
   min-height: 44px;
   padding: 0 20px;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   cursor: pointer;
+  transition: background-color 150ms ease-out;
 }
 
 .mfa-promo-cta:hover {
@@ -166,13 +101,14 @@
 .mfa-promo-cta svg {
   width: 16px;
   height: 16px;
+  flex-shrink: 0;
 }
 
 /* Active MFA settings layout */
 .mfa-settings-body {
-  padding: 22px 24px;
+  padding: 24px;
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .mfa-settings-head {
@@ -185,7 +121,7 @@
 
 .mfa-settings-head > div {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   max-width: 60ch;
 }
 
@@ -202,7 +138,7 @@
   gap: 6px;
   padding: 4px 10px;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: .03em;
   border: 1px solid var(--line);
   background: var(--surface-muted);
@@ -212,6 +148,7 @@
 .mfa-pill svg {
   width: 13px;
   height: 13px;
+  flex-shrink: 0;
 }
 
 .mfa-pill-active {
@@ -256,24 +193,15 @@
 .mfa-challenge,
 .mfa-form {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
 .mfa-enrollment-box {
-  padding: 18px;
+  padding: 20px;
   border: 1px solid var(--line);
   background: var(--bg);
   display: grid;
-  gap: 14px;
-}
-
-.mfa-step-kicker {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  color: var(--acid-deep);
+  gap: 16px;
 }
 
 .mfa-fieldset {
@@ -282,7 +210,7 @@
   margin: 0;
   min-inline-size: 0;
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
 .mfa-factor-actions {
@@ -305,7 +233,7 @@
   background: var(--control-fill);
   color: var(--ink);
   min-height: 44px;
-  padding: 0 13px;
+  padding: 0 12px;
 }
 
 .mfa-code-input {
@@ -327,7 +255,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   padding: 16px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -346,7 +274,7 @@
 
 .mfa-qr-guide {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   flex: 1 1 220px;
 }
 
@@ -369,11 +297,11 @@
 }
 
 .mfa-secret-row {
-  margin-top: 10px;
+  margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .mfa-secret-row code {
@@ -390,13 +318,13 @@
 .mfa-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
 }
 
 .mfa-error {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid var(--danger-line);
   background: var(--danger-surface);
   color: var(--danger-ink);
@@ -406,7 +334,7 @@
 
 .mfa-status {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid var(--success-line);
   background: var(--success-surface);
   color: var(--success-ink);
@@ -443,13 +371,13 @@
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .mfa-factors li {
   display: grid;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--line);
   background: var(--bg);
 }
@@ -471,12 +399,12 @@
 .mfa-factor-icon {
   width: 38px;
   height: 38px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  background: var(--surface);
   border: 1px solid var(--line);
+  background: var(--surface-muted);
   color: var(--acid-deep);
-  flex-shrink: 0;
 }
 
 .mfa-factor-icon svg {
@@ -486,7 +414,7 @@
 
 .mfa-factor-meta {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .mfa-factor-meta strong {
@@ -503,11 +431,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px dashed var(--control-border);
   background: var(--surface-muted);
+}
+
+.mfa-backup-tip > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--warning-ink);
+  flex-shrink: 0;
+}
+
+.mfa-backup-tip > div {
+  flex: 1;
+  min-width: 200px;
 }
 
 .mfa-backup-tip p {
@@ -522,14 +462,14 @@
   display: block;
   font-size: 13px;
   color: var(--ink);
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 
 .mfa-remove {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .mfa-remove p {
@@ -542,7 +482,7 @@
 /* Recovery codes card inside Mi cuenta */
 .mfa-recovery-panel {
   border-top: 1px solid var(--line);
-  padding-top: 18px;
+  padding-top: 20px;
   display: grid;
   gap: 12px;
 }
@@ -551,29 +491,30 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
 .mfa-recovery-panel-head > div {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   max-width: 54ch;
 }
 
 .mfa-recovery-panel-head h3 {
   margin: 0;
-  font: 700 17px/1.2 var(--display);
-  letter-spacing: -.04em;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  font: 700 17px/1.2 var(--display);
+  letter-spacing: -.04em;
 }
 
 .mfa-recovery-panel-head h3 svg {
   width: 17px;
   height: 17px;
   color: var(--acid-deep);
+  flex-shrink: 0;
 }
 
 .mfa-recovery-panel-head p {
@@ -597,26 +538,6 @@
   gap: 8px;
 }
 
-.mfa-vault-alert {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  width: fit-content;
-  padding: 5px 10px;
-  background: var(--warning-surface);
-  color: var(--warning-ink);
-  border: 1px solid var(--warning-line);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-
-.mfa-vault-alert svg {
-  width: 14px;
-  height: 14px;
-}
-
 .mfa-vault-head h3,
 .mfa-vault-head h2 {
   margin: 0;
@@ -634,10 +555,10 @@
 .mfa-vault-grid {
   list-style: none;
   margin: 0;
-  padding: 14px;
+  padding: 16px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   background: var(--brand-panel);
   border: 1px solid var(--brand-panel-border);
 }
@@ -645,24 +566,17 @@
 .mfa-vault-grid li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   background: var(--brand-panel-control);
   border: 1px solid var(--brand-panel-border);
-}
-
-.mfa-vault-index {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--brand-panel-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .mfa-vault-grid code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: .12em;
   color: var(--acid);
   font-variant-numeric: tabular-nums;
@@ -671,14 +585,14 @@
 .mfa-vault-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .mfa-vault-confirm {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 13px 14px;
+  gap: 12px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
   background: var(--surface-muted);
   cursor: pointer;
@@ -715,12 +629,12 @@
 
 @media (max-width: 640px) {
   .mfa-card {
-    padding: 24px 18px;
+    padding: 24px 16px;
   }
 
   .mfa-promo,
   .mfa-settings-body {
-    padding: 18px;
+    padding: 16px;
   }
 
   .mfa-vault-grid {

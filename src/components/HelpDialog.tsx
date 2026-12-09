@@ -108,9 +108,8 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
             </label>
             <label>
               {t('help.email')}
-              <input name="contact_email" type="email" autoComplete="email" maxLength={254} aria-describedby="help-email-hint" />
+              <input name="contact_email" type="email" autoComplete="email" maxLength={254} />
             </label>
-            <p id="help-email-hint">{t('help.emailHint')}</p>
           </fieldset>
           {failed && <p className="form-error" role="alert">{t('help.sendError')}</p>}
           <Button type="submit" disabled={sending}>

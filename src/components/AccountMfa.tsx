@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Factor } from '@supabase/supabase-js'
 import {
-  AlertTriangle, Check, Copy, Download, KeyRound, LoaderCircle, Pencil, Plus,
-  RefreshCw, ShieldAlert, ShieldCheck, Smartphone, Sparkles, Trash2,
+  Check, Copy, Download, KeyRound, LoaderCircle, Pencil, Plus,
+  RefreshCw, ShieldAlert, ShieldCheck, Smartphone, Trash2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../auth'
@@ -135,7 +135,7 @@ function MfaRecoveryCodesView({
 
   function downloadFile() {
     const content = [
-      'CoachConnect — Códigos de seguridad de un solo uso',
+      'CoachConnect: códigos de seguridad de un solo uso',
       `Generados el ${new Date().toLocaleString('es-ES')}`,
       '',
       ...codes.map((code, idx) => `${idx + 1}. ${code}`),
@@ -158,21 +158,16 @@ function MfaRecoveryCodesView({
   return (
     <div className="mfa-vault" role="region" aria-label={t('mfa.recoveryVaultTitle')}>
       <div className="mfa-vault-head">
-        <span className="mfa-vault-alert">
-          <AlertTriangle aria-hidden="true" />
-          {t('mfa.recoveryOnceBadge')}
-        </span>
-        <Heading>{t('mfa.recoveryVaultTitle')}</Heading>
+        <Heading id={headingLevel === 2 ? 'mfa-recovery-title' : undefined}>{t('mfa.recoveryVaultTitle')}</Heading>
         <p>{t('mfa.recoveryVaultCopy')}</p>
       </div>
-      <ol className="mfa-vault-grid">
-        {codes.map((code, index) => (
+      <ul className="mfa-vault-grid">
+        {codes.map((code) => (
           <li key={code}>
-            <span className="mfa-vault-index">{String(index + 1).padStart(2, '0')}</span>
             <code translate="no">{code}</code>
           </li>
         ))}
-      </ol>
+      </ul>
       <div className="mfa-vault-tools">
         <button className="login-button" type="button" onClick={() => void copyAll()}>
           {copiedAll ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
@@ -478,7 +473,6 @@ function MfaEnrollment({ onVerified, onCancel }: { onVerified: () => void | Prom
       )}
       {enrollment && !loading && (
         <>
-          <p className="mfa-step-kicker">{t('mfa.stepScan')}</p>
           <div className="mfa-qr-stage">
             <img className="mfa-qr" src={enrollment.totp.qr_code} width={188} height={188} alt={t('mfa.qrAlt')} />
             <div className="mfa-qr-guide">
@@ -681,10 +675,6 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
     return (
       <main className="mfa-screen">
         <section className="login-modal mfa-card mfa-card-wide" aria-labelledby="mfa-recovery-title">
-          <span className="mfa-card-badge">
-            <ShieldCheck aria-hidden="true" />
-            {t('mfa.title')}
-          </span>
           <MfaRecoveryCodesView
             codes={pendingRecoveryCodes}
             headingLevel={2}
@@ -742,10 +732,6 @@ export function MfaSessionGate({ children }: { children: ReactNode }) {
   return (
     <main className="mfa-screen">
       <section className={`login-modal mfa-card ${enrollmentRequired ? 'mfa-card-wide' : ''}`} aria-labelledby="mfa-title">
-        <span className="mfa-card-badge">
-          <ShieldCheck aria-hidden="true" />
-          {t(enrollmentRequired ? 'mfa.adminRequiredBadge' : 'mfa.title')}
-        </span>
         <h1 id="mfa-title">{t(enrollmentRequired ? 'mfa.adminTitle' : 'mfa.title')}</h1>
         {status === 'error' ? (
           <>
@@ -930,11 +916,7 @@ export function MfaSettings() {
         <div className="mfa-promo">
           <div className="mfa-promo-top">
             <div className="mfa-promo-title-wrap">
-              <span className="mfa-recommended-pill">
-                <Sparkles aria-hidden="true" />
-                {t('mfa.recommendedBadge')}
-              </span>
-              <h2 id="account-mfa-title">{t('mfa.promoTitle')}</h2>
+              <h2 id="account-mfa-title">{t('mfa.title')}</h2>
               <p>{t('mfa.settingsIntro')}</p>
             </div>
             <button
@@ -946,20 +928,6 @@ export function MfaSettings() {
               {t('mfa.add')}
             </button>
           </div>
-          <ul className="mfa-promo-highlights">
-            <li>
-              <Smartphone aria-hidden="true" />
-              <span>{t('mfa.highlightApps')}</span>
-            </li>
-            <li>
-              <ShieldCheck aria-hidden="true" />
-              <span>{t('mfa.highlightDual')}</span>
-            </li>
-            <li>
-              <KeyRound aria-hidden="true" />
-              <span>{t('mfa.highlightRecovery')}</span>
-            </li>
-          </ul>
           {message && <p className="mfa-status" role="status">{message}</p>}
         </div>
       ) : (
@@ -968,15 +936,10 @@ export function MfaSettings() {
             <div>
               {state === 'ready' && (
                 <div className="mfa-settings-badges">
-                  {factors.length > 0 ? (
+                  {factors.length > 0 && (
                     <span className="mfa-pill mfa-pill-active">
                       <ShieldCheck aria-hidden="true" />
                       {t('mfa.activeBadge')}
-                    </span>
-                  ) : (
-                    <span className="mfa-pill mfa-pill-warn">
-                      <ShieldAlert aria-hidden="true" />
-                      {t('mfa.recommendedBadge')}
                     </span>
                   )}
                   <span className="mfa-pill">
@@ -1037,7 +1000,7 @@ export function MfaSettings() {
                         </span>
                         <div className="mfa-factor-meta">
                           <strong>{displayName}</strong>
-                          <small>{required && factors.length === 1 ? t('mfa.adminLastFactorNote') : t('mfa.factorKind')}</small>
+                          {required && factors.length === 1 && <small>{t('mfa.adminLastFactorNote')}</small>}
                         </div>
                       </div>
                       {!adding && !removingId && !renamingId && !freshCodes && (
@@ -1128,6 +1091,7 @@ export function MfaSettings() {
 
           {state === 'ready' && factors.length === 1 && !adding && !removingId && !freshCodes && (
             <div className="mfa-backup-tip">
+              <ShieldAlert aria-hidden="true" />
               <div>
                 <strong>{t('mfa.secondMfaTitle')}</strong>
                 <p>{t('mfa.secondMfaCopy')}</p>

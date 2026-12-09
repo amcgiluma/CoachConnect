@@ -113,8 +113,8 @@ describe('ServiceWizard', () => {
 
     // Step 3 is now unlocked with live summary
     expect(step3Btn).not.toBeDisabled()
-    expect(screen.getByText('Resumen antes de guardar')).toBeInTheDocument()
-    expect(screen.getByText('Artes marciales · Boxeo')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Resumen de la oferta' })).toBeInTheDocument()
+    expect(screen.getByText('Artes marciales / Boxeo')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /crear oferta/i }))
 
@@ -164,6 +164,6 @@ describe('ServiceWizard', () => {
     const step3Btn = screen.getByRole('button', { name: /horario y reglas/i })
     expect(step3Btn).not.toBeDisabled()
     fireEvent.click(step3Btn)
-    expect(screen.getByText('Resumen antes de guardar')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Resumen de la oferta' })).toBeInTheDocument()
   })
 })

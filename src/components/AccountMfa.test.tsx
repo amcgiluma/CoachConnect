@@ -265,9 +265,9 @@ describe('MfaSettings', () => {
 
     render(<MfaSessionGate><MfaSettings /></MfaSessionGate>)
 
-    expect(await screen.findByRole('heading', { name: 'Blinda tu cuenta en menos de un minuto.' })).toBeInTheDocument()
-    expect(screen.getByText('Muy recomendable')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Activar verificación en dos pasos' }))
+    const activateButton = await screen.findByRole('button', { name: 'Activar verificación en dos pasos' })
+    expect(screen.getByRole('heading', { name: 'Verificación en dos pasos' })).toBeInTheDocument()
+    fireEvent.click(activateButton)
     expect(await screen.findByAltText('Código QR para configurar la verificación en dos pasos')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
@@ -312,7 +312,7 @@ describe('MfaSettings', () => {
     expect(screen.getByText('Apodo del autenticador actualizado.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Solicitar nuevos códigos' }))
-    expect(screen.getByText(/todos los códigos anteriores quedarán borrados/i)).toBeInTheDocument()
+    expect(screen.getByText(/si generas códigos nuevos, los anteriores dejarán de funcionar/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Generar nuevos y borrar anteriores' }))
 
     expect(await screen.findByRole('heading', { name: 'Guarda tus códigos de seguridad' })).toBeInTheDocument()
