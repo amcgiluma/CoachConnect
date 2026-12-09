@@ -140,7 +140,17 @@
 .pro-content .form-title {
   font: 700 clamp(26px, 2.6vw, 34px)/1.08 var(--display);
   letter-spacing: -.05em;
+  margin-bottom: 24px;
+}
+
+.pro-content .form-title:has(+ .form-intro) {
   margin-bottom: 8px;
+}
+
+.pro-content .services-heading .form-title,
+.pro-content .section-title .form-title,
+.pro-content .coach-profile-form > header .form-title {
+  margin-bottom: 0;
 }
 
 .pro-content .form-intro {
@@ -1241,6 +1251,7 @@
   font-weight: 700;
   color: var(--ink);
   padding: 0;
+  margin-bottom: 10px;
 }
 
 .wizard-choice-grid {

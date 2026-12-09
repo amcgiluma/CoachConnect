@@ -327,7 +327,8 @@ a { color: inherit; text-decoration: none; }
 .calendar-connection > span { display: grid; gap: 4px; }
 .calendar-connection small { color: var(--muted); font-size: 10px; line-height: 1.45; }
 .status-pill { font: 9px var(--mono); color: var(--muted); display: inline-flex; align-items: center; }
-.form-title { font: 700 36px var(--display); letter-spacing: -.09em; margin-bottom: 8px; }
+.form-title { font: 700 36px var(--display); letter-spacing: -.09em; margin-bottom: 24px; }
+.form-title:has(+ .form-intro) { margin-bottom: 8px; }
 .form-intro { color: var(--muted); max-width: 620px; line-height: 1.6; font-size: 12px; margin-bottom: 32px; }
 .pro-form .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pro-form label { color: var(--muted); font-size: 10px; display: grid; gap: 8px; }
