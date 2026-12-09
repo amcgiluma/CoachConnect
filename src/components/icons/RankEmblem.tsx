@@ -48,22 +48,22 @@ export const COACH_RANK_META: Record<
  * Progressive SVG crest for internal coach rank progression (Verificado -> S -> SS -> SSS).
  * Clients never see S/SS/SSS; use PublicFeaturedBadge for client-facing views.
  */
-export function RankCrestSvg({ tier, size = 44 }: { tier: CoachRankTier; size?: number }) {
+export function RankCrestSvg({ tier, size = 40 }: { tier: CoachRankTier; size?: number }) {
   if (tier === 'verified') {
     return (
       <svg className="rank-crest-svg tone-verified" width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
         <path
           d="M24 5L39 11.2V23.4C39 33.1 32.6 39.8 24 43C15.4 39.8 9 33.1 9 23.4V11.2L24 5Z"
           fill="currentColor"
-          fillOpacity="0.12"
+          fillOpacity="0.1"
           stroke="currentColor"
-          strokeWidth="2.4"
+          strokeWidth="2.2"
           strokeLinejoin="round"
         />
         <path
           d="M17.5 24.2L21.8 28.5L31 19.3"
           stroke="currentColor"
-          strokeWidth="2.8"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -77,21 +77,21 @@ export function RankCrestSvg({ tier, size = 44 }: { tier: CoachRankTier; size?: 
         <path
           d="M24 4.5L40 11V23.6C40 33.7 33.2 40.5 24 43.5C14.8 40.5 8 33.7 8 23.6V11L24 4.5Z"
           fill="currentColor"
-          fillOpacity="0.14"
+          fillOpacity="0.12"
           stroke="currentColor"
-          strokeWidth="2.4"
+          strokeWidth="2.2"
           strokeLinejoin="round"
         />
-        <path d="M16 33.5L24 37.5L32 33.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.65" />
+        <path d="M16 33.5L24 37.5L32 33.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" opacity="0.65" />
         <text
           x="24"
           y="29"
           textAnchor="middle"
           fill="currentColor"
-          fontSize="18"
-          fontWeight="800"
+          fontSize="17.5"
+          fontWeight="700"
           fontFamily="inherit"
-          letterSpacing="-0.04em"
+          letterSpacing="-0.03em"
         >
           S
         </text>
@@ -105,28 +105,28 @@ export function RankCrestSvg({ tier, size = 44 }: { tier: CoachRankTier; size?: 
         <path
           d="M24 3.5L41 10.6V23.8C41 34.2 33.8 41.2 24 44.3C14.2 41.2 7 34.2 7 23.8V10.6L24 3.5Z"
           fill="currentColor"
-          fillOpacity="0.16"
+          fillOpacity="0.14"
           stroke="currentColor"
-          strokeWidth="2.4"
+          strokeWidth="2.2"
           strokeLinejoin="round"
         />
         <path
           d="M24 7.8L37 13.2V23.5C37 31.6 31.5 37.3 24 39.8C16.5 37.3 11 31.6 11 23.5V13.2L24 7.8Z"
           stroke="currentColor"
-          strokeWidth="1.4"
+          strokeWidth="1.3"
           strokeOpacity="0.55"
           strokeLinejoin="round"
         />
-        <path d="M16.5 33.2L24 36.8L31.5 33.2" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M16.5 33.2L24 36.8L31.5 33.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         <text
           x="24"
           y="28.5"
           textAnchor="middle"
           fill="currentColor"
           fontSize="14.5"
-          fontWeight="800"
+          fontWeight="700"
           fontFamily="inherit"
-          letterSpacing="-0.03em"
+          letterSpacing="-0.02em"
         >
           SS
         </text>
@@ -136,20 +136,20 @@ export function RankCrestSvg({ tier, size = 44 }: { tier: CoachRankTier; size?: 
 
   return (
     <svg className="rank-crest-svg tone-rank-sss" width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
-      <path d="M15 9.5L19.2 12L24 5.5L28.8 12L33 9.5L31.4 14.5H16.6L15 9.5Z" fill="currentColor" fillOpacity="0.28" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+      <path d="M15 9.5L19.2 12L24 5.5L28.8 12L33 9.5L31.4 14.5H16.6L15 9.5Z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
       <path
         d="M24 11.5L41 16.2V25.2C41 34.8 33.9 41.5 24 44.5C14.1 41.5 7 34.8 7 25.2V16.2L24 11.5Z"
         fill="currentColor"
-        fillOpacity="0.18"
+        fillOpacity="0.16"
         stroke="currentColor"
-        strokeWidth="2.4"
+        strokeWidth="2.2"
         strokeLinejoin="round"
       />
       <path
         d="M24 15.2L37.4 19V25.1C37.4 32.5 31.7 37.9 24 40.4C16.3 37.9 10.6 32.5 10.6 25.1V19L24 15.2Z"
         stroke="currentColor"
-        strokeWidth="1.4"
-        strokeOpacity="0.65"
+        strokeWidth="1.3"
+        strokeOpacity="0.6"
         strokeLinejoin="round"
       />
       <text
@@ -157,10 +157,10 @@ export function RankCrestSvg({ tier, size = 44 }: { tier: CoachRankTier; size?: 
         y="31.5"
         textAnchor="middle"
         fill="currentColor"
-        fontSize="12.5"
-        fontWeight="900"
+        fontSize="12"
+        fontWeight="700"
         fontFamily="inherit"
-        letterSpacing="-0.04em"
+        letterSpacing="-0.03em"
       >
         SSS
       </text>
@@ -181,15 +181,15 @@ export function RankBadge({
   const CustomIcon = iconKey ? getCatalogIcon(iconKey, ShieldCheck) : null
   return (
     <span className={`coach-rank-pill tone-${meta.tone}${compact ? ' is-compact' : ''}`}>
-      {CustomIcon ? <CustomIcon className="coach-rank-pill-icon" aria-hidden="true" /> : <RankCrestSvg tier={tier} size={compact ? 18 : 22} />}
+      {CustomIcon ? <CustomIcon className="coach-rank-pill-icon" aria-hidden="true" /> : <RankCrestSvg tier={tier} size={compact ? 16 : 20} />}
       <span>{meta.label}</span>
     </span>
   )
 }
 
 /**
- * Unified client-facing featured badge. S, SS, and SSS intentionally render the exact
- * same public mark so clients see consistent credibility without visibility monopolies.
+ * Unified client-facing featured badge. S, SS, and SSS render the exact
+ * same public mark without revealing internal subranks.
  */
 export function PublicFeaturedBadge({
   iconKey = 'award',

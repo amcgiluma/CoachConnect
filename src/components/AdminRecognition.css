@@ -1,263 +1,276 @@
-.admin-recognition {
+.admin-rec {
   display: grid;
-  gap: 1.4rem;
+  gap: 20px;
 }
 
-.admin-recognition-summary {
+.admin-rec-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
 }
 
-.admin-recognition-summary > div {
-  padding: 0.9rem 1rem;
-  border-radius: 12px;
-  border: 1px solid var(--border, #e4e4e7);
-  background: var(--surface, #ffffff);
+.admin-rec-summary > div {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
   display: grid;
-  gap: 0.25rem;
+  gap: 4px;
 }
 
-.admin-recognition-summary span {
-  font-size: 0.78rem;
-  color: var(--muted, #71717a);
+.admin-rec-summary span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
-.admin-recognition-summary strong {
-  font-size: 1.4rem;
+.admin-rec-summary strong {
+  font: 700 24px/1 var(--display);
+  letter-spacing: -0.04em;
+  color: var(--ink);
 }
 
-.admin-recognition-card {
+.admin-rec-section {
   display: grid;
-  gap: 1rem;
-  padding: 1.25rem;
-  border-radius: 16px;
-  border: 1px solid var(--border, #e4e4e7);
-  background: var(--surface, #ffffff);
+  gap: 16px;
 }
 
-.admin-recognition-card h2 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.admin-recognition-card p {
-  margin: 0.2rem 0 0;
-  font-size: 0.88rem;
-  color: var(--muted, #52525b);
-}
-
-.admin-recognition-card-head {
+.admin-rec-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 0.85rem;
+  gap: 12px;
 }
 
-.admin-recognition-head-actions {
+.admin-rec-search {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 240px;
+}
+
+.admin-rec-search input,
+.admin-rec-grid input,
+.admin-rec-grid select {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  background: var(--control-fill);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.admin-rec-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
-.admin-recognition-form {
+.admin-rec-list {
   display: grid;
-  gap: 1rem;
+  border-top: 1px solid var(--line);
 }
 
-.admin-recognition-form fieldset {
-  margin: 0;
-  padding: 0.95rem;
-  border: 1px solid var(--border, #e4e4e7);
-  border-radius: 12px;
+.admin-rec-row {
   display: grid;
-  gap: 0.75rem;
+  grid-template-columns: minmax(200px, 1.4fr) auto minmax(160px, 1fr);
+  align-items: center;
+  gap: 12px 24px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.admin-recognition-form legend {
-  padding: 0 0.45rem;
-  font-size: 0.85rem;
+.admin-rec-coach strong {
+  display: block;
+  font-size: 14px;
   font-weight: 700;
+  color: var(--ink);
 }
 
-.admin-recognition-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-  gap: 0.75rem;
+.admin-rec-coach > span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
 }
 
-.admin-recognition-grid label {
-  display: grid;
-  gap: 0.3rem;
-  font-size: 0.84rem;
-}
-
-.admin-recognition-grid input,
-.admin-recognition-grid select,
-.admin-recognition-search input {
-  padding: 0.52rem 0.68rem;
-  border-radius: 9px;
-  border: 1px solid var(--border, #d4d4d8);
-  background: var(--bg, #fafafa);
-  color: var(--ink, #18181b);
-  font-size: 0.9rem;
-}
-
-.admin-recognition-icons {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.admin-recognition-actions {
-  display: flex;
-  justify-content: flex-start;
-  gap: 0.6rem;
-}
-
-.admin-distinction-presets {
+.admin-rec-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
 }
 
-.admin-distinction-presets button {
-  padding: 0.35rem 0.75rem;
-  border-radius: 999px;
-  border: 1px solid var(--border, #d4d4d8);
+.admin-rec-mono {
+  font: 600 12px var(--mono);
+  color: var(--ink);
+}
+
+.admin-rec-grace {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--warning-line);
+  background: var(--warning-surface);
+  color: var(--warning-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.admin-rec-grace svg {
+  width: 12px;
+  height: 12px;
+}
+
+.admin-rec-metrics {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.admin-rec-metrics dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.admin-rec-metrics dd {
+  margin: 2px 0 0;
+  font: 600 13px var(--mono);
+  color: var(--ink);
+}
+
+.admin-rec-distinctions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.admin-rec-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.admin-rec-chip button {
+  border: 0;
   background: transparent;
-  color: var(--ink, #18181b);
-  font-size: 0.82rem;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.admin-rec-chip button:hover {
+  color: var(--danger-ink);
+}
+
+.admin-rec-chip button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.admin-rec-grant-link {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 10px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.admin-distinction-presets button.is-active {
-  border-color: var(--ink, #18181b);
-  background: var(--ink, #18181b);
-  color: var(--surface, #ffffff);
+.admin-rec-grant-link:hover {
+  border-color: var(--control-border);
+  color: var(--ink);
 }
 
-.admin-recognition-search {
-  display: grid;
-  gap: 0.25rem;
-  font-size: 0.82rem;
-  min-width: 220px;
-}
-
-.admin-recognition-coach-list {
-  display: grid;
-  gap: 0.7rem;
-}
-
-.admin-recognition-coach-row {
-  display: grid;
-  gap: 0.75rem;
-  padding: 0.95rem;
-  border-radius: 12px;
-  border: 1px solid var(--border, #e4e4e7);
-  background: var(--bg, #fafafa);
-}
-
-.admin-recognition-coach-main strong {
-  display: block;
-  font-size: 0.98rem;
-}
-
-.admin-recognition-coach-main > span {
-  display: block;
-  font-size: 0.84rem;
-  color: var(--muted, #52525b);
-}
-
-.admin-recognition-coach-tags {
+.admin-rec-presets {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
-  margin-top: 0.45rem;
+  gap: 8px;
 }
 
-.admin-recognition-fee-pill,
-.admin-recognition-meta-pill,
-.admin-recognition-grace-pill,
-.admin-recognition-muted-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  font-size: 0.76rem;
+.admin-rec-presets button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
   font-weight: 600;
-  border: 1px solid var(--border, #d4d4d8);
-  background: var(--surface, #ffffff);
-}
-
-.admin-recognition-grace-pill {
-  border-color: #f59e0b;
-  color: #b45309;
-}
-
-.admin-recognition-grace-pill svg,
-.admin-recognition-muted-pill svg {
-  width: 0.82rem;
-  height: 0.82rem;
-}
-
-.admin-recognition-coach-metrics {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem 1.35rem;
-}
-
-.admin-recognition-coach-metrics dt {
-  font-size: 0.74rem;
-  color: var(--muted, #71717a);
-}
-
-.admin-recognition-coach-metrics dd {
-  margin: 0;
-  font-weight: 700;
-  font-size: 0.9rem;
-}
-
-.admin-recognition-coach-distinctions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-top: 0.55rem;
-  border-top: 1px solid var(--border, #e4e4e7);
-}
-
-.admin-distinction-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.45rem 0.25rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--border, #d4d4d8);
-  background: var(--surface, #ffffff);
-}
-
-.admin-distinction-chip button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.45rem;
-  height: 1.45rem;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted, #71717a);
   cursor: pointer;
 }
 
-.admin-distinction-chip button:hover {
-  color: #dc2626;
+.admin-rec-presets button.is-active {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
 }
 
-.admin-distinction-chip button svg {
-  width: 0.85rem;
-  height: 0.85rem;
+.admin-rec-form {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-rec-form fieldset {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: grid;
+  gap: 12px;
+}
+
+.admin-rec-form legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-rec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.admin-rec-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.admin-rec-icons {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-rec-empty {
+  margin: 0;
+  padding: 20px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@media (max-width: 820px) {
+  .admin-rec-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-rec-distinctions {
+    justify-content: flex-start;
+  }
 }

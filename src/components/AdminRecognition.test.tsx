@@ -69,7 +69,7 @@ const overviewFixture: AdminRecognitionOverview = {
 }
 
 describe('AdminRecognition', () => {
-  it('saves updated settings and grants/revokes Pionero distinction', async () => {
+  it('switches sub-tabs to save rules and grant/revoke Pionero distinction', async () => {
     vi.mocked(api)
       .mockResolvedValueOnce(overviewFixture)
       .mockResolvedValueOnce({ ...overviewFixture.settings, destacado_sss_fee_bps: 950 })
@@ -78,7 +78,7 @@ describe('AdminRecognition', () => {
         coach_id: 'coach-1',
         code: 'pionero',
         label: 'Pionero',
-        description: 'Uno de los primeros entrenadores en confiar en CoachConnect.',
+        description: 'Uno de los primeros entrenadores en CoachConnect.',
         icon_key: 'compass',
         granted_at: '2026-12-09T12:00:00Z',
       })
@@ -88,18 +88,24 @@ describe('AdminRecognition', () => {
 
     expect(await screen.findByText('Inés Martín')).toBeInTheDocument()
 
+    // Switch to Reglas e iconos tab
+    fireEvent.click(screen.getByRole('tab', { name: /Reglas e iconos/i }))
     fireEvent.change(screen.getByLabelText('Destacado SSS (%)'), { target: { value: '9.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }))
 
-    expect(await screen.findByText(/Configuración de reconocimiento y comisiones guardada/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Configuración guardada/i)).toBeInTheDocument()
     expect(api).toHaveBeenCalledWith(
       '/api/v1/admin/recognition/settings',
       expect.objectContaining({ method: 'PUT' }),
     )
 
+    // Switch to Distinciones tab and grant Pionero
+    fireEvent.click(screen.getByRole('tab', { name: /Distinciones/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Otorgar distinción' }))
-    expect(await screen.findByText(/Distinción «Pionero» otorgada/i)).toBeInTheDocument()
+    expect(await screen.findByText(/«Pionero» otorgada/i)).toBeInTheDocument()
 
+    // Switch back to Entrenadores tab and revoke it
+    fireEvent.click(screen.getByRole('tab', { name: /Entrenadores/i }))
     fireEvent.click(screen.getByRole('button', { name: /Retirar Pionero a Inés Martín/i }))
     expect(await screen.findByText(/Distinción retirada/i)).toBeInTheDocument()
   })

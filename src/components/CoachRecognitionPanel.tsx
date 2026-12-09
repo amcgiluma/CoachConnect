@@ -1,22 +1,17 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   Award,
-  CalendarClock,
   CheckCircle2,
   CircleDashed,
-  Coins,
-  Info,
   RefreshCw,
   ShieldCheck,
-  TrendingUp,
 } from 'lucide-react'
 import { euroPrice } from '../data'
 import { getCatalogIcon } from './icons/iconCatalog'
 import {
   MilestoneBadge,
   PublicFeaturedBadge,
-  RankBadge,
   RankCrestSvg,
   RisingStarBadge,
   type CoachRankTier,
@@ -121,326 +116,363 @@ export type CoachRecognitionDashboard = {
   }>
 }
 
-function formatDate(iso?: string | null) {
-  if (!iso) return 'Pendiente'
+type RecognitionSubTab = 'career' | 'requirements' | 'milestones'
+
+const TIER_ORDER: CoachRankTier[] = ['verified', 'destacado_s', 'destacado_ss', 'destacado_sss']
+const SESSION_TARGETS = [10, 25, 50, 100]
+
+function formatShortDate(iso?: string | null) {
+  if (!iso) return '—'
   const date = new Date(iso)
   return Number.isNaN(date.getTime())
-    ? 'Pendiente'
-    : date.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })
+    ? '—'
+    : date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
 }
 
-function formatRequirementValue(value: number | null, unit: string) {
-  if (value === null || value === undefined) return 'Sin datos'
-  if (unit === 'estrellas') return `${value.toFixed(2)} / 5`
+function formatMetricCompact(value: number | null, unit: string) {
+  if (value === null || value === undefined) return '—'
+  if (unit === 'estrellas') return value.toFixed(2)
   if (unit === '%') return `${value.toFixed(1)} %`
   if (unit === 'min') return `${Math.round(value)} min`
-  return `${value} ${unit}`
+  return String(value)
 }
 
-function formatRequiredTarget(required: number, unit: string) {
-  if (unit === 'estrellas') return `≥ ${required.toFixed(2)}`
-  if (unit === '%') return `≥ ${required.toFixed(0)} %`
+function formatTargetCompact(required: number, unit: string) {
+  if (unit === 'estrellas') return `${required.toFixed(2)}`
+  if (unit === '%') return `${required.toFixed(0)} %`
   if (unit === 'min') return `≤ ${required} min`
-  return `≥ ${required} ${unit}`
+  return String(required)
 }
-
-const NEXT_SESSION_TARGETS = [10, 25, 50, 100]
 
 export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
+  const [subTab, setSubTab] = useState<RecognitionSubTab>('career')
+  const [inspectedTier, setInspectedTier] = useState<CoachRankTier | null>(null)
+
   useEffect(() => {
     void store.loadRecognition()
   }, [store])
 
   if (!store.recognitionReady) {
     return (
-      <div className="coach-recognition-loading" role="status">
-        Cargando tu progreso de reconocimiento…
+      <div className="rec-loading" role="status">
+        Cargando reconocimiento…
       </div>
     )
   }
 
   if (store.recognitionError || !store.recognitionData) {
     return (
-      <section className="coach-recognition-panel">
-        <h2 className="form-title">Reconocimiento profesional</h2>
+      <section className="rec-panel">
+        <h2 className="form-title">Reconocimiento</h2>
         <p className="form-error" role="alert">
-          {store.recognitionError || 'No se pudo cargar tu estado de reconocimiento.'}
+          {store.recognitionError || 'No se pudo cargar tu reconocimiento.'}
         </p>
-        <button type="button" className="button button-outline button-sm" onClick={() => void store.loadRecognition({ force: true })}>
-          <RefreshCw aria-hidden="true" /> Reintentar
-        </button>
+        <div className="rec-error-actions">
+          <button
+            type="button"
+            className="button button-outline button-sm"
+            onClick={() => void store.loadRecognition({ force: true })}
+          >
+            <RefreshCw aria-hidden="true" /> Reintentar
+          </button>
+        </div>
       </section>
     )
   }
 
   const data = store.recognitionData
+  const currentIdx = Math.max(0, TIER_ORDER.indexOf(data.tier))
+  const activeStepTier = inspectedTier || data.tier
+  const activeStep = data.tier_ladder.find((item) => item.tier === activeStepTier) || data.tier_ladder[currentIdx]
+  const activeStepIdx = Math.max(0, TIER_ORDER.indexOf(activeStep.tier))
+  const metCount = data.requirements.filter((item) => item.met).length
+  const totalReqs = data.requirements.length
   const savingsEuros = euroPrice.format(data.lifetime_fee_savings_cents / 100)
-  const feeDelta = Math.max(0, Number((data.base_fee_percent - data.effective_fee_percent).toFixed(2)))
-  const achievedMilestoneCodes = new Set(data.milestones.map((item) => item.code))
+  const achievedCodes = new Set(data.milestones.map((item) => item.code))
+
+  // Timeline fill: spans completed segments + partial segment toward next tier
+  const segmentWidth = 100 / Math.max(1, data.tier_ladder.length - 1)
+  const timelineFillPercent = Math.min(
+    100,
+    currentIdx >= data.tier_ladder.length - 1
+      ? 100
+      : currentIdx * segmentWidth + (data.next_tier.progress_percent / 100) * segmentWidth,
+  )
+
+  const stepStatusLabel = (stepIdx: number, monthsRequired: number) => {
+    if (stepIdx === currentIdx) return 'Nivel actual'
+    if (stepIdx < currentIdx) return 'Alcanzado'
+    if (stepIdx === 1 && currentIdx === 0) return `${metCount}/${totalReqs} requisitos`
+    const remaining = Math.max(1, monthsRequired - data.consecutive_months)
+    return `Faltan ${remaining} ${remaining === 1 ? 'mes' : 'meses'}`
+  }
 
   return (
-    <section className="coach-recognition-panel" aria-labelledby="recognition-panel-title">
-      <header className="recognition-panel-head">
-        <div>
-          <h2 id="recognition-panel-title" className="form-title">Reconocimiento profesional</h2>
-          <p className="form-intro">
-            Progresión por calidad sostenida en los últimos {data.evaluation_window_days} días. Premia tu constancia y reduce tu comisión sin crear monopolios en las búsquedas.
-          </p>
-        </div>
+    <section className="rec-panel" aria-labelledby="rec-panel-title">
+      <header className="rec-head">
+        <h2 id="rec-panel-title" className="form-title">Reconocimiento</h2>
         <button
           type="button"
-          className="button button-outline button-sm"
+          className="rec-refresh-btn"
+          aria-label="Actualizar reconocimiento"
           onClick={() => void store.loadRecognition({ force: true })}
         >
-          <RefreshCw aria-hidden="true" /> Actualizar
+          <RefreshCw aria-hidden="true" />
         </button>
       </header>
 
       {data.grace.active && (
-        <aside className="recognition-grace-banner" role="status" aria-live="polite">
-          <div className="recognition-grace-head">
-            <AlertTriangle aria-hidden="true" />
-            <div>
-              <strong>
-                Periodo de gracia activo: te quedan {data.grace.days_remaining}{' '}
-                {data.grace.days_remaining === 1 ? 'día' : 'días'}
-              </strong>
-              <p>
-                Conservas tu subrango <strong>{data.tier_label}</strong> y tu comisión del{' '}
-                <strong>{data.effective_fee_percent} %</strong> hasta el {formatDate(data.grace.ends_at)}. Si al terminar el plazo sigue faltando algún indicador, descenderás solo un subrango.
-              </p>
-            </div>
+        <aside className="rec-grace-bar" role="status" aria-live="polite">
+          <AlertTriangle aria-hidden="true" />
+          <div className="rec-grace-copy">
+            <strong>
+              Periodo de gracia activo: {data.grace.days_remaining}{' '}
+              {data.grace.days_remaining === 1 ? 'día restante' : 'días restantes'}
+            </strong>
+            <span>
+              Mantienes {data.effective_fee_percent} % hasta el {formatShortDate(data.grace.ends_at)}.{' '}
+              {data.grace.reasons.map((r) => `${r.label} (${formatMetricCompact(r.current, r.unit)} / ${formatTargetCompact(r.required, r.unit)})`).join(', ')}
+            </span>
           </div>
-          {data.grace.reasons.length > 0 && (
-            <ul className="recognition-grace-reasons">
-              {data.grace.reasons.map((item) => (
-                <li key={item.metric}>
-                  <strong>{item.label}:</strong> estás en {formatRequirementValue(item.current, item.unit)} (objetivo {formatRequiredTarget(item.required, item.unit)}). {item.tip}
-                </li>
-              ))}
-            </ul>
-          )}
         </aside>
       )}
 
-      <div className="recognition-hero-card">
-        <div className="recognition-hero-rank">
-          <RankCrestSvg tier={data.tier} size={64} />
-          <div>
-            <span className="recognition-eyebrow">Subrango actual</span>
-            <div className="recognition-rank-row">
-              <h3>{data.tier_label}</h3>
-              <RankBadge tier={data.tier} compact />
+      <nav className="rec-subtabs" role="tablist" aria-label="Secciones de reconocimiento">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'career'}
+          className={subTab === 'career' ? 'is-active' : ''}
+          onClick={() => setSubTab('career')}
+        >
+          Carrera
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'requirements'}
+          className={subTab === 'requirements' ? 'is-active' : ''}
+          onClick={() => setSubTab('requirements')}
+        >
+          Requisitos <span className="rec-tab-count">{metCount}/{totalReqs}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'milestones'}
+          className={subTab === 'milestones' ? 'is-active' : ''}
+          onClick={() => setSubTab('milestones')}
+        >
+          Hitos <span className="rec-tab-count">{data.milestones.length}</span>
+        </button>
+      </nav>
+
+      {subTab === 'career' && (
+        <div className="rec-stage" role="tabpanel" aria-label="Carrera">
+          <div className="rec-summary-band">
+            <div className="rec-identity">
+              <RankCrestSvg tier={data.tier} size={52} />
+              <div>
+                <strong className="rec-rank-title">{data.tier_label}</strong>
+                <span className="rec-rank-meta">
+                  {data.consecutive_months > 0
+                    ? `${data.consecutive_months} ${data.consecutive_months === 1 ? 'mes seguido' : 'meses seguidos'}`
+                    : `${metCount} de ${totalReqs} requisitos`}
+                </span>
+              </div>
             </div>
-            <p className="recognition-streak-copy">
-              {data.consecutive_months > 0
-                ? `${data.consecutive_months} ${data.consecutive_months === 1 ? 'mes consecutivo' : 'meses consecutivos'} cumpliendo los estándares de calidad.`
-                : 'Cumple los requisitos de los últimos 90 días para entrar en Destacado S (13 %).'}
-            </p>
-          </div>
-        </div>
 
-        <div className="recognition-kpi-strip">
-          <div className="recognition-kpi">
-            <span>Comisión actual</span>
-            <strong>{data.effective_fee_percent} %</strong>
-            <small>
-              {feeDelta > 0
-                ? `${feeDelta} puntos menos que la base (${data.base_fee_percent} %)`
-                : `Base estándar · suelo mínimo ${data.min_fee_floor_percent} %`}
-            </small>
+            <div className="rec-numbers">
+              <div className="rec-number-primary">
+                <span>Comisión</span>
+                <strong>{data.effective_fee_percent} %</strong>
+              </div>
+              <div className="rec-number-secondary">
+                <span>Ahorro</span>
+                <strong>{savingsEuros}</strong>
+              </div>
+              <div className="rec-number-secondary">
+                <span>Revisión</span>
+                <strong>{formatShortDate(data.next_review_at)}</strong>
+              </div>
+            </div>
           </div>
-          <div className="recognition-kpi is-savings">
-            <span><Coins aria-hidden="true" /> Ahorro acumulado</span>
-            <strong>{savingsEuros}</strong>
-            <small>Ahorrado frente a la comisión estándar del {data.base_fee_percent} %</small>
-          </div>
-          <div className="recognition-kpi">
-            <span><CalendarClock aria-hidden="true" /> Próxima revisión</span>
-            <strong>{formatDate(data.next_review_at)}</strong>
-            <small>Revisión mensual sobre ventana móvil de {data.evaluation_window_days} días</small>
-          </div>
-        </div>
 
-        <div className="recognition-progress-block">
-          <div className="recognition-progress-meta">
-            <span>
-              <TrendingUp aria-hidden="true" />{' '}
-              {data.next_tier.target_label
-                ? `Progreso hacia ${data.next_tier.target_label} (${(data.next_tier.target_fee_bps / 100).toFixed(0)} %)`
-                : 'Subrango máximo alcanzado'}
+          <section className="rec-timeline-block" aria-label="Línea de tiempo de subrangos">
+            <div
+              className="rec-timeline-track-wrap"
+              onMouseLeave={() => setInspectedTier(null)}
+            >
+              <div
+                className="rec-timeline-rail"
+                role="progressbar"
+                aria-valuenow={data.next_tier.progress_percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={data.next_tier.target_label ? `Progreso hacia ${data.next_tier.target_label}` : 'Progreso de carrera'}
+              >
+                <span className="rec-timeline-fill" style={{ width: `${timelineFillPercent}%` }} />
+              </div>
+
+              <div className="rec-timeline-nodes">
+                {data.tier_ladder.map((step, idx) => {
+                  const isCurrent = step.tier === data.tier
+                  const isReached = idx < currentIdx
+                  const isInspected = step.tier === activeStep.tier
+                  return (
+                    <button
+                      type="button"
+                      key={step.tier}
+                      className={`rec-node${isCurrent ? ' is-current' : ''}${isReached ? ' is-reached' : ''}${isInspected ? ' is-inspected' : ''}`}
+                      aria-pressed={isInspected}
+                      onMouseEnter={() => setInspectedTier(step.tier)}
+                      onFocus={() => setInspectedTier(step.tier)}
+                      onClick={() => setInspectedTier(step.tier)}
+                    >
+                      <span className="rec-node-crest">
+                        <RankCrestSvg tier={step.tier} size={34} />
+                      </span>
+                      <span className="rec-node-label">{step.label.replace('Destacado ', '')}</span>
+                      <span className="rec-node-fee">{step.fee_percent} %</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="rec-timeline-inspector" aria-live="polite">
+              <div className="rec-inspector-main">
+                <strong>{activeStep.label}</strong>
+                <span className="rec-inspector-fee">{activeStep.fee_percent} % comisión</span>
+                <span className="rec-inspector-req">{activeStep.requirement}</span>
+              </div>
+              <span className="rec-inspector-status">
+                {stepStatusLabel(activeStepIdx, activeStep.months_required)}
+              </span>
+            </div>
+          </section>
+
+          <footer className="rec-footer-strip">
+            <div className="rec-public-row">
+              <span className="rec-footer-label">Vista cliente</span>
+              <span className="public-recognition-badge">
+                <ShieldCheck aria-hidden="true" /> Verificado
+              </span>
+              {data.public_badge.featured && (
+                <PublicFeaturedBadge iconKey={data.public_badge.featured_icon} compact />
+              )}
+              {data.rising_star.active && (
+                <RisingStarBadge iconKey={data.rising_star.icon_key} compact />
+              )}
+            </div>
+            <span className="rec-footer-rule">
+              Suelo mínimo {data.min_fee_floor_percent} % · S, SS y SSS muestran la misma insignia pública
             </span>
-            <strong>{data.next_tier.progress_percent} %</strong>
-          </div>
-          <div
-            className="recognition-progress-track"
-            role="progressbar"
-            aria-valuenow={data.next_tier.progress_percent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label={data.next_tier.target_label ? `Progreso hacia ${data.next_tier.target_label}` : 'Progreso de subrango'}
-          >
-            <span style={{ width: `${Math.min(100, Math.max(0, data.next_tier.progress_percent))}%` }} />
-          </div>
-          <p className="recognition-progress-summary">{data.next_tier.summary}</p>
+          </footer>
         </div>
+      )}
 
-        <div className="recognition-public-preview">
-          <span className="recognition-public-label">Visible para clientes:</span>
-          <div className="recognition-public-badges">
-            <span className="public-recognition-badge">
-              <ShieldCheck aria-hidden="true" /> Verificado
-            </span>
-            {data.public_badge.featured && <PublicFeaturedBadge iconKey={data.public_badge.featured_icon} />}
-            {data.rising_star.active && <RisingStarBadge iconKey={data.rising_star.icon_key} />}
-          </div>
-          <small>{data.public_badge.note}</small>
-        </div>
-      </div>
-
-      <section className="recognition-section" aria-labelledby="recognition-ladder-title">
-        <h3 id="recognition-ladder-title">Carrera de Entrenador Destacado</h3>
-        <div className="recognition-ladder-grid">
-          {data.tier_ladder.map((step) => {
-            const current = step.tier === data.tier
-            return (
-              <article className={`recognition-ladder-step${current ? ' is-current' : ''}`} key={step.tier}>
-                <div className="recognition-ladder-top">
-                  <RankCrestSvg tier={step.tier} size={36} />
-                  <div>
-                    <strong>{step.label}</strong>
-                    <span className="recognition-ladder-fee">{step.fee_percent} % comisión</span>
-                  </div>
-                </div>
-                <p>{step.requirement}</p>
-                {current && <span className="recognition-current-tag">Tu nivel actual</span>}
-              </article>
-            )
-          })}
-        </div>
-        <p className="recognition-policy-note">
-          <Info aria-hidden="true" /> Las reducciones financiadas por CoachConnect no se acumulan entre sí y respetan siempre el suelo mínimo del {data.min_fee_floor_percent} %. Una sanción grave retira el reconocimiento de inmediato.
-        </p>
-      </section>
-
-      <section className="recognition-section" aria-labelledby="recognition-signals-title">
-        <div className="recognition-section-head">
-          <h3 id="recognition-signals-title">Señales de los últimos {data.evaluation_window_days} días</h3>
-          <span>Evaluación mensual</span>
-        </div>
-        <div className="recognition-requirements-grid">
-          {data.requirements.map((item) => (
-            <article className={`recognition-req-card${item.met ? ' is-met' : ' is-pending'}`} key={item.metric}>
-              <div className="recognition-req-head">
-                <span className="recognition-req-status" aria-hidden="true">
+      {subTab === 'requirements' && (
+        <div className="rec-stage" role="tabpanel" aria-label="Requisitos">
+          <ul className="rec-req-list">
+            {data.requirements.map((item) => (
+              <li className={`rec-req-row${item.met ? ' is-met' : ''}`} key={item.metric}>
+                <span className="rec-req-icon" aria-hidden="true">
                   {item.met ? <CheckCircle2 /> : <CircleDashed />}
                 </span>
-                <strong>{item.label}</strong>
-              </div>
-              <div className="recognition-req-values">
-                <span className="recognition-req-current">{formatRequirementValue(item.current, item.unit)}</span>
-                <small>Requisito: {formatRequiredTarget(item.required, item.unit)}</small>
-              </div>
-              {!item.met && <p className="recognition-req-tip">{item.tip}</p>}
-            </article>
-          ))}
+                <div className="rec-req-copy">
+                  <strong>{item.label}</strong>
+                  {!item.met && <small>{item.tip}</small>}
+                </div>
+                <div className="rec-req-metric">
+                  <strong>{formatMetricCompact(item.current, item.unit)}</strong>
+                  <span>/ {formatTargetCompact(item.required, item.unit)}</span>
+                </div>
+              </li>
+            ))}
 
-          <article className="recognition-req-card is-informative">
-            <div className="recognition-req-head">
-              <span className="recognition-req-status" aria-hidden="true">
-                <Info />
+            <li className="rec-req-row is-informative">
+              <span className="rec-req-icon" aria-hidden="true">
+                <Award />
               </span>
-              <strong>Tasa de repetición (informativa)</strong>
-            </div>
-            <div className="recognition-req-values">
-              <span className="recognition-req-current">
-                {data.metrics_90d.repeat_rate_90d !== null ? `${data.metrics_90d.repeat_rate_90d.toFixed(1)} %` : 'Sin datos'}
-              </span>
-              <small>
-                {data.metrics_90d.repeat_clients_90d} de {data.metrics_90d.unique_clients_90d} clientes repiten
-              </small>
-            </div>
-            <p className="recognition-req-tip">
-              Señal orientativa para medir fidelidad; no bloquea el acceso a Destacado.
-            </p>
-          </article>
+              <div className="rec-req-copy">
+                <strong>Tasa de repetición</strong>
+                <small>
+                  Informativa · {data.metrics_90d.repeat_clients_90d} de {data.metrics_90d.unique_clients_90d} clientes repiten
+                </small>
+              </div>
+              <div className="rec-req-metric">
+                <strong>
+                  {data.metrics_90d.repeat_rate_90d !== null
+                    ? `${data.metrics_90d.repeat_rate_90d.toFixed(1)} %`
+                    : '—'}
+                </strong>
+              </div>
+            </li>
+          </ul>
         </div>
-      </section>
+      )}
 
-      <div className="recognition-two-col">
-        <section className="recognition-section" aria-labelledby="recognition-milestones-title">
-          <h3 id="recognition-milestones-title">Hitos permanentes y distinciones</h3>
-          <p className="recognition-section-copy">
-            Estos reconocimientos reflejan tu trayectoria, no caducan y nunca inflan el orden de búsqueda.
-          </p>
-          {data.milestones.length > 0 ? (
-            <div className="recognition-milestones-list">
+      {subTab === 'milestones' && (
+        <div className="rec-stage" role="tabpanel" aria-label="Hitos">
+          <section className="rec-milestones-track" aria-label="Hitos por sesiones">
+            <div className="rec-session-line" aria-hidden="true" />
+            <div className="rec-session-stops">
+              {SESSION_TARGETS.map((target) => {
+                const unlocked = achievedCodes.has(`sessions-${target}`)
+                return (
+                  <div className={`rec-session-stop${unlocked ? ' is-unlocked' : ''}`} key={target}>
+                    <span className="rec-stop-dot" aria-hidden="true">
+                      {unlocked ? <CheckCircle2 /> : <Award />}
+                    </span>
+                    <strong>{target}</strong>
+                    <span>sesiones</span>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+
+          {data.milestones.length > 0 && (
+            <div className="rec-badge-wall">
               {data.milestones.map((item) => (
-                <article className="recognition-milestone-item" key={item.id}>
+                <div className="rec-badge-cell" key={item.id}>
                   <MilestoneBadge
                     label={item.label}
                     iconKey={item.icon_key}
                     detail={item.description}
                     kind={item.kind === 'manual' ? 'manual' : 'milestone'}
                   />
-                  <small>{item.description}</small>
-                </article>
+                </div>
               ))}
             </div>
-          ) : (
-            <p className="recognition-empty-copy">
-              Aún no tienes hitos desbloqueados. El primer hito permanente llega al completar 10 sesiones.
-            </p>
           )}
-          <div className="recognition-next-milestones">
-            <span>Próximos hitos por sesiones:</span>
-            <div className="recognition-milestone-chips">
-              {NEXT_SESSION_TARGETS.map((target) => {
-                const unlocked = achievedMilestoneCodes.has(`sessions-${target}`)
-                return (
-                  <span className={`recognition-session-chip${unlocked ? ' is-unlocked' : ''}`} key={target}>
-                    {unlocked ? <CheckCircle2 aria-hidden="true" /> : <Award aria-hidden="true" />}
-                    {target} sesiones
-                  </span>
-                )
-              })}
-            </div>
-          </div>
-        </section>
 
-        <section className="recognition-section" aria-labelledby="recognition-rising-title">
-          <h3 id="recognition-rising-title">Distinción Nueva promesa</h3>
-          <p className="recognition-section-copy">
-            Etiqueta temporal de arranque para nuevos entrenadores verificados. No es obligatoria para llegar a Destacado.
-          </p>
-          <div className="recognition-rising-box">
-            {(() => {
-              const RisingIcon = getCatalogIcon(data.rising_star.icon_key)
-              return <RisingIcon className="recognition-rising-icon" aria-hidden="true" />
-            })()}
-            <div>
-              <strong>{data.rising_star.active ? 'Activa en tu perfil público' : 'Ventana inicial de arranque'}</strong>
-              <p>
-                Se activa al completar {data.rising_star.min_good_sessions} buenas sesiones sin incidencias durante los primeros {data.rising_star.window_days} días o {data.rising_star.max_sessions} sesiones totales.
-              </p>
+          {data.rising_star.active && (
+            <div className="rec-rising-strip">
+              {(() => {
+                const RisingIcon = getCatalogIcon(data.rising_star.icon_key)
+                return <RisingIcon aria-hidden="true" />
+              })()}
+              <strong>Nueva promesa activa</strong>
+              <span>
+                {data.rising_star.window_days} días iniciales o {data.rising_star.max_sessions} sesiones
+              </span>
             </div>
-          </div>
+          )}
 
           {data.recent_events.length > 0 && (
-            <div className="recognition-history">
-              <h4>Historial reciente</h4>
-              <ul>
-                {data.recent_events.slice(0, 5).map((ev) => (
-                  <li key={ev.id}>
-                    <strong>{formatDate(ev.created_at)}</strong>
-                    <span>{ev.reason}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <ul className="rec-history-list" aria-label="Historial reciente">
+              {data.recent_events.slice(0, 5).map((ev) => (
+                <li key={ev.id}>
+                  <time dateTime={ev.created_at}>{formatShortDate(ev.created_at)}</time>
+                  <span>{ev.reason}</span>
+                </li>
+              ))}
+            </ul>
           )}
-        </section>
-      </div>
+        </div>
+      )}
     </section>
   )
 }

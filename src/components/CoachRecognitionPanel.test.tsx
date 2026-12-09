@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './CoachRecognitionPanel'
 import type { ProTabsStore } from './useProTabsStore'
+
+afterEach(() => cleanup())
 
 function makeStore(data: CoachRecognitionDashboard): ProTabsStore {
   return {
@@ -43,7 +45,7 @@ function makeStore(data: CoachRecognitionDashboard): ProTabsStore {
 }
 
 describe('CoachRecognitionPanel', () => {
-  it('displays subrank, progress, fee, cumulative savings, grace warning, informative repeat rate, and milestones', () => {
+  it('navigates horizontal sub-tabs and inspects career timeline nodes on hover/click', () => {
     const sample: CoachRecognitionDashboard = {
       tier: 'destacado_ss',
       tier_label: 'Destacado SS',
@@ -104,7 +106,7 @@ describe('CoachRecognitionPanel', () => {
       public_badge: {
         featured: true,
         featured_icon: 'award',
-        note: 'Los clientes ven siempre la insignia unificada de Destacado, sin diferenciar S, SS o SSS ni alterar el encaje de búsqueda.',
+        note: 'Insignia unificada de Destacado.',
       },
       milestones: [
         { id: 'm1', code: 'pionero', label: 'Pionero', description: 'Primeros entrenadores en la plataforma.', icon_key: 'compass', kind: 'manual' },
@@ -112,7 +114,7 @@ describe('CoachRecognitionPanel', () => {
       ],
       tier_ladder: [
         { tier: 'verified', label: 'Verificado', fee_bps: 1500, fee_percent: 15, months_required: 0, icon_key: 'rank-verified', requirement: 'Comisión estándar.' },
-        { tier: 'destacado_s', label: 'Destacado S', fee_bps: 1300, fee_percent: 13, months_required: 1, icon_key: 'rank-s', requirement: 'Cumplir requisitos.' },
+        { tier: 'destacado_s', label: 'Destacado S', fee_bps: 1300, fee_percent: 13, months_required: 1, icon_key: 'rank-s', requirement: 'Requisitos de 90 días.' },
         { tier: 'destacado_ss', label: 'Destacado SS', fee_bps: 1200, fee_percent: 12, months_required: 3, icon_key: 'rank-ss', requirement: '3 meses consecutivos.' },
         { tier: 'destacado_sss', label: 'Destacado SSS', fee_bps: 1000, fee_percent: 10, months_required: 6, icon_key: 'rank-sss', requirement: '6 meses consecutivos.' },
       ],
@@ -121,14 +123,28 @@ describe('CoachRecognitionPanel', () => {
 
     render(<CoachRecognitionPanel store={makeStore(sample)} />)
 
+    // Career tab (default)
     expect(screen.getAllByText('Destacado SS').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('12 %').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/124,5\s*€/)).toBeInTheDocument()
-    expect(screen.getByText(/Periodo de gracia activo: te quedan 22 días/i)).toBeInTheDocument()
-    expect(screen.getByText(/Tasa de repetición \(informativa\)/i)).toBeInTheDocument()
-    expect(screen.getByText('62.5 %')).toBeInTheDocument()
-    expect(screen.getByText('Pionero')).toBeInTheDocument()
+    expect(screen.getByText(/Periodo de gracia activo: 22 días restantes/i)).toBeInTheDocument()
     expect(screen.getByText('Destacado')).toBeInTheDocument()
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '67')
+
+    // Hovering SSS node updates the timeline inspector with its details
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /SSS/i }))
+    expect(screen.getByText('Destacado SSS')).toBeInTheDocument()
+    expect(screen.getByText('6 meses consecutivos.')).toBeInTheDocument()
+    expect(screen.getByText('Faltan 2 meses')).toBeInTheDocument()
+
+    // Switch to Requisitos tab
+    fireEvent.click(screen.getByRole('tab', { name: /Requisitos/i }))
+    expect(screen.getByText('Tasa de repetición')).toBeInTheDocument()
+    expect(screen.getByText('62.5 %')).toBeInTheDocument()
+
+    // Switch to Hitos tab
+    fireEvent.click(screen.getByRole('tab', { name: /Hitos/i }))
+    expect(screen.getByText('Pionero')).toBeInTheDocument()
+    expect(screen.getByText('25 sesiones')).toBeInTheDocument()
   })
 })

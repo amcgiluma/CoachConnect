@@ -22,7 +22,7 @@ import { CoachAvatar } from './components/CoachAvatar'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
-import { MilestoneBadge, PublicFeaturedBadge, RankBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
+import { MilestoneBadge, PublicFeaturedBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
 import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
 import { ServiceWizard } from './components/ServiceWizard'
 import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components/useProTabsStore'
@@ -4608,22 +4608,19 @@ function ProOverview({
       </div>
 
       {recognition?.tier && (
-        <section className="pro-recognition-summary" aria-label="Resumen de reconocimiento profesional">
+        <section className="pro-recognition-summary" aria-label="Reconocimiento profesional">
           <div className="pro-recognition-summary-left">
-            <RankCrestSvg tier={recognition.tier} size={44} />
+            <RankCrestSvg tier={recognition.tier} size={38} />
             <div>
-              <div className="recognition-rank-row">
-                <strong>{recognition.tier_label}</strong>
-                <RankBadge tier={recognition.tier} compact />
-              </div>
+              <strong>{recognition.tier_label}</strong>
               <small>
-                Comisión vigente: {recognition.effective_fee_percent} % · Ahorro acumulado: {euroPrice.format((recognition.lifetime_fee_savings_cents || 0) / 100)}
-                {recognition.grace?.active ? ` · Gracia activa (${recognition.grace.days_remaining} días)` : ''}
+                Comisión {recognition.effective_fee_percent} % · {euroPrice.format((recognition.lifetime_fee_savings_cents || 0) / 100)} ahorrados
+                {recognition.grace?.active ? ` · Gracia (${recognition.grace.days_remaining} d)` : ''}
               </small>
             </div>
           </div>
           <Button type="button" size="sm" variant="outline" onClick={() => onTab('recognition')}>
-            Ver progreso <ArrowRight aria-hidden="true" />
+            Ver carrera <ArrowRight aria-hidden="true" />
           </Button>
         </section>
       )}
