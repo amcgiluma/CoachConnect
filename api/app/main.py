@@ -377,7 +377,7 @@ async def remote_coaches() -> list[CoachSummary]:
         db.select("categories", select="id,slug,parent_id", active="eq.true"),
     )
     categories_by_id = {item["id"]: item for item in category_rows}
-    recognition_by_coach = await get_public_recognition_map([row["user_id"] for row in rows])
+    recognition_by_coach = await get_public_recognition_map([row["user_id"] for row in rows], database=db)
 
     result: list[CoachSummary] = []
     for row in rows:
@@ -451,7 +451,7 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
                 if video_path and video_status == "approved"
                 else None
             )
-            recognition_map = await get_public_recognition_map([coach_id])
+            recognition_map = await get_public_recognition_map([coach_id], database=db)
             row["recognition"] = recognition_map.get(coach_id) or {
                 "featured": False,
                 "featured_icon": "award",

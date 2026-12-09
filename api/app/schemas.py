@@ -52,7 +52,7 @@ class PublicMilestone(BaseModel):
     label: str
     description: str = ""
     icon_key: str = "award"
-    kind: Literal["manual", "sessions", "seniority"] = "sessions"
+    kind: Literal["manual", "sessions", "seniority", "community"] = "sessions"
     achieved_at: str | None = None
 
 

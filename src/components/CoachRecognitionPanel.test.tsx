@@ -45,7 +45,7 @@ function makeStore(data: CoachRecognitionDashboard): ProTabsStore {
 }
 
 describe('CoachRecognitionPanel', () => {
-  it('navigates horizontal sub-tabs and inspects career timeline nodes on hover/click', () => {
+  it('pins clicked timeline nodes, hides repeat rate from requirements, explains response time, and displays all milestone tracks', () => {
     const sample: CoachRecognitionDashboard = {
       tier: 'destacado_ss',
       tier_label: 'Destacado SS',
@@ -77,14 +77,23 @@ describe('CoachRecognitionPanel', () => {
         rating_90d: 4.92,
         unique_reviewers_90d: 6,
         reliability_90d: 92.5,
-        median_response_minutes_90d: 25,
+        median_response_minutes_90d: null,
         repeat_clients_90d: 5,
         unique_clients_90d: 8,
         repeat_rate_90d: 62.5,
       },
       requirements: [
         { metric: 'sessions_90d', label: 'Sesiones completadas (90 días)', current: 14, required: 8, unit: 'sesiones', met: true, tip: '' },
-        { metric: 'reliability_90d', label: 'Fiabilidad (90 días)', current: 92.5, required: 95, unit: '%', met: false, tip: 'Evita cancelaciones tardías.' },
+        {
+          metric: 'median_response_minutes_90d',
+          label: 'Tiempo mediano de respuesta',
+          description: 'Mediana al responder el primer mensaje de clientes en el chat y las solicitudes de reserva.',
+          current: null,
+          required: 720,
+          unit: 'min',
+          met: false,
+          tip: 'Se calcula en cuanto respondas a tu primer mensaje de cliente o solicitud de reserva.',
+        },
       ],
       grace: {
         active: true,
@@ -111,6 +120,7 @@ describe('CoachRecognitionPanel', () => {
       milestones: [
         { id: 'm1', code: 'pionero', label: 'Pionero', description: 'Primeros entrenadores en la plataforma.', icon_key: 'compass', kind: 'manual' },
         { id: 'sessions-25', code: 'sessions-25', label: '25 sesiones', description: 'Hito permanente por impartir 25 sesiones completadas.', icon_key: 'medal', kind: 'sessions' },
+        { id: 'seniority-365', code: 'seniority-365', label: '1 año en CoachConnect', description: 'Antigüedad verificada en la plataforma.', icon_key: 'ribbon', kind: 'seniority' },
       ],
       tier_ladder: [
         { tier: 'verified', label: 'Verificado', fee_bps: 1500, fee_percent: 15, months_required: 0, icon_key: 'rank-verified', requirement: 'Comisión estándar.' },
@@ -123,28 +133,28 @@ describe('CoachRecognitionPanel', () => {
 
     render(<CoachRecognitionPanel store={makeStore(sample)} />)
 
-    // Career tab (default)
-    expect(screen.getAllByText('Destacado SS').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('12 %').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText(/124,5\s*€/)).toBeInTheDocument()
-    expect(screen.getByText(/Periodo de gracia activo: 22 días restantes/i)).toBeInTheDocument()
-    expect(screen.getByText('Destacado')).toBeInTheDocument()
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '67')
-
-    // Hovering SSS node updates the timeline inspector with its details
-    fireEvent.mouseEnter(screen.getByRole('button', { name: /SSS/i }))
+    // Clicking SSS pins it so moving mouse away keeps SSS details visible
+    const sssButton = screen.getByRole('button', { name: /SSS/i })
+    fireEvent.click(sssButton)
+    fireEvent.mouseLeave(sssButton.closest('.rec-timeline-track-wrap')!)
+    expect(sssButton).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('Destacado SSS')).toBeInTheDocument()
     expect(screen.getByText('6 meses consecutivos.')).toBeInTheDocument()
     expect(screen.getByText('Faltan 2 meses')).toBeInTheDocument()
 
-    // Switch to Requisitos tab
+    // Switch to Requisitos tab: no repeat rate, clear response explanation, Sin datos (not met) & 12 h format
     fireEvent.click(screen.getByRole('tab', { name: /Requisitos/i }))
-    expect(screen.getByText('Tasa de repetición')).toBeInTheDocument()
-    expect(screen.getByText('62.5 %')).toBeInTheDocument()
+    expect(screen.queryByText(/Tasa de repetición/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/primer mensaje de clientes en el chat y las solicitudes de reserva/i)).toBeInTheDocument()
+    expect(screen.getByText('Sin datos')).toBeInTheDocument()
+    expect(screen.getByText(/≤ 12 h/)).toBeInTheDocument()
 
-    // Switch to Hitos tab
+    // Switch to Hitos tab: sessions + seniority (up to 3 years) + community + informative note
     fireEvent.click(screen.getByRole('tab', { name: /Hitos/i }))
+    expect(screen.getByText('Sesiones completadas')).toBeInTheDocument()
+    expect(screen.getByText('Antigüedad en CoachConnect')).toBeInTheDocument()
+    expect(screen.getByText('Comunidad y confianza')).toBeInTheDocument()
     expect(screen.getByText('Pionero')).toBeInTheDocument()
-    expect(screen.getByText('25 sesiones')).toBeInTheDocument()
+    expect(screen.getByText(/orientativos y permanentes: aparecen en tu perfil público/i)).toBeInTheDocument()
   })
 })

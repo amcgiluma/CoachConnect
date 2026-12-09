@@ -2,10 +2,18 @@ import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   Award,
+  CalendarDays,
   CheckCircle2,
   CircleDashed,
+  Crown,
+  Gem,
+  GraduationCap,
+  Handshake,
   RefreshCw,
+  Ribbon,
   ShieldCheck,
+  Sparkles,
+  Star,
 } from 'lucide-react'
 import { euroPrice } from '../data'
 import { getCatalogIcon } from './icons/iconCatalog'
@@ -22,6 +30,7 @@ import './CoachRecognitionPanel.css'
 export type CoachRecognitionRequirement = {
   metric: string
   label: string
+  description?: string
   current: number | null
   required: number
   unit: string
@@ -35,7 +44,7 @@ export type CoachRecognitionMilestone = {
   label: string
   description: string
   icon_key: string
-  kind: 'manual' | 'sessions' | 'seniority'
+  kind: 'manual' | 'sessions' | 'seniority' | 'community'
   achieved_at?: string | null
 }
 
@@ -119,7 +128,27 @@ export type CoachRecognitionDashboard = {
 type RecognitionSubTab = 'career' | 'requirements' | 'milestones'
 
 const TIER_ORDER: CoachRankTier[] = ['verified', 'destacado_s', 'destacado_ss', 'destacado_sss']
-const SESSION_TARGETS = [10, 25, 50, 100]
+
+const SESSION_STOPS = [
+  { code: 'sessions-10', value: '10', label: 'sesiones', icon: Award },
+  { code: 'sessions-25', value: '25', label: 'sesiones', icon: Award },
+  { code: 'sessions-50', value: '50', label: 'sesiones', icon: Award },
+  { code: 'sessions-100', value: '100', label: 'sesiones', icon: Crown },
+] as const
+
+const SENIORITY_STOPS = [
+  { code: 'seniority-180', value: '6', label: 'meses', icon: CalendarDays },
+  { code: 'seniority-365', value: '1', label: 'año', icon: Ribbon },
+  { code: 'seniority-730', value: '2', label: 'años', icon: Gem },
+  { code: 'seniority-1095', value: '3', label: 'años', icon: Crown },
+] as const
+
+const COMMUNITY_STOPS = [
+  { code: 'first-review', value: '1ª', label: 'reseña', icon: Star },
+  { code: 'reviewers-5', value: '5', label: 'clientes', icon: Sparkles },
+  { code: 'reviewers-25', value: '25', label: 'clientes', icon: GraduationCap },
+  { code: 'loyal-clients-3', value: '3+', label: 'fieles', icon: Handshake },
+] as const
 
 function formatShortDate(iso?: string | null) {
   if (!iso) return '—'
@@ -129,24 +158,33 @@ function formatShortDate(iso?: string | null) {
     : date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
 }
 
+function formatDurationMinutes(minutes: number) {
+  const rounded = Math.round(minutes)
+  if (rounded < 60) return `${rounded} min`
+  const hours = Math.floor(rounded / 60)
+  const rem = rounded % 60
+  return rem === 0 ? `${hours} h` : `${hours} h ${rem} min`
+}
+
 function formatMetricCompact(value: number | null, unit: string) {
-  if (value === null || value === undefined) return '—'
+  if (value === null || value === undefined) return 'Sin datos'
   if (unit === 'estrellas') return value.toFixed(2)
   if (unit === '%') return `${value.toFixed(1)} %`
-  if (unit === 'min') return `${Math.round(value)} min`
+  if (unit === 'min') return formatDurationMinutes(value)
   return String(value)
 }
 
 function formatTargetCompact(required: number, unit: string) {
   if (unit === 'estrellas') return `${required.toFixed(2)}`
   if (unit === '%') return `${required.toFixed(0)} %`
-  if (unit === 'min') return `≤ ${required} min`
+  if (unit === 'min') return `≤ ${formatDurationMinutes(required)}`
   return String(required)
 }
 
 export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
   const [subTab, setSubTab] = useState<RecognitionSubTab>('career')
-  const [inspectedTier, setInspectedTier] = useState<CoachRankTier | null>(null)
+  const [pinnedTier, setPinnedTier] = useState<CoachRankTier | null>(null)
+  const [hoveredTier, setHoveredTier] = useState<CoachRankTier | null>(null)
 
   useEffect(() => {
     void store.loadRecognition()
@@ -182,15 +220,15 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
 
   const data = store.recognitionData
   const currentIdx = Math.max(0, TIER_ORDER.indexOf(data.tier))
-  const activeStepTier = inspectedTier || data.tier
+  const activeStepTier = hoveredTier ?? pinnedTier ?? data.tier
   const activeStep = data.tier_ladder.find((item) => item.tier === activeStepTier) || data.tier_ladder[currentIdx]
   const activeStepIdx = Math.max(0, TIER_ORDER.indexOf(activeStep.tier))
   const metCount = data.requirements.filter((item) => item.met).length
   const totalReqs = data.requirements.length
   const savingsEuros = euroPrice.format(data.lifetime_fee_savings_cents / 100)
   const achievedCodes = new Set(data.milestones.map((item) => item.code))
+  const manualDistinctions = data.milestones.filter((item) => item.kind === 'manual')
 
-  // Timeline fill: spans completed segments + partial segment toward next tier
   const segmentWidth = 100 / Math.max(1, data.tier_ladder.length - 1)
   const timelineFillPercent = Math.min(
     100,
@@ -205,6 +243,10 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
     if (stepIdx === 1 && currentIdx === 0) return `${metCount}/${totalReqs} requisitos`
     const remaining = Math.max(1, monthsRequired - data.consecutive_months)
     return `Faltan ${remaining} ${remaining === 1 ? 'mes' : 'meses'}`
+  }
+
+  const togglePinTier = (tier: CoachRankTier) => {
+    setPinnedTier((current) => (current === tier ? null : tier))
   }
 
   return (
@@ -301,7 +343,7 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
           <section className="rec-timeline-block" aria-label="Línea de tiempo de subrangos">
             <div
               className="rec-timeline-track-wrap"
-              onMouseLeave={() => setInspectedTier(null)}
+              onMouseLeave={() => setHoveredTier(null)}
             >
               <div
                 className="rec-timeline-rail"
@@ -318,16 +360,18 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
                 {data.tier_ladder.map((step, idx) => {
                   const isCurrent = step.tier === data.tier
                   const isReached = idx < currentIdx
+                  const isPinned = pinnedTier === step.tier
                   const isInspected = step.tier === activeStep.tier
                   return (
                     <button
                       type="button"
                       key={step.tier}
-                      className={`rec-node${isCurrent ? ' is-current' : ''}${isReached ? ' is-reached' : ''}${isInspected ? ' is-inspected' : ''}`}
-                      aria-pressed={isInspected}
-                      onMouseEnter={() => setInspectedTier(step.tier)}
-                      onFocus={() => setInspectedTier(step.tier)}
-                      onClick={() => setInspectedTier(step.tier)}
+                      className={`rec-node${isCurrent ? ' is-current' : ''}${isReached ? ' is-reached' : ''}${isPinned ? ' is-pinned' : ''}${isInspected ? ' is-inspected' : ''}`}
+                      aria-pressed={isPinned}
+                      onMouseEnter={() => setHoveredTier(step.tier)}
+                      onFocus={() => setHoveredTier(step.tier)}
+                      onBlur={() => setHoveredTier(null)}
+                      onClick={() => togglePinTier(step.tier)}
                     >
                       <span className="rec-node-crest">
                         <RankCrestSvg tier={step.tier} size={34} />
@@ -375,73 +419,116 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
       {subTab === 'requirements' && (
         <div className="rec-stage" role="tabpanel" aria-label="Requisitos">
           <ul className="rec-req-list">
-            {data.requirements.map((item) => (
-              <li className={`rec-req-row${item.met ? ' is-met' : ''}`} key={item.metric}>
-                <span className="rec-req-icon" aria-hidden="true">
-                  {item.met ? <CheckCircle2 /> : <CircleDashed />}
-                </span>
-                <div className="rec-req-copy">
-                  <strong>{item.label}</strong>
-                  {!item.met && <small>{item.tip}</small>}
-                </div>
-                <div className="rec-req-metric">
-                  <strong>{formatMetricCompact(item.current, item.unit)}</strong>
-                  <span>/ {formatTargetCompact(item.required, item.unit)}</span>
-                </div>
-              </li>
-            ))}
-
-            <li className="rec-req-row is-informative">
-              <span className="rec-req-icon" aria-hidden="true">
-                <Award />
-              </span>
-              <div className="rec-req-copy">
-                <strong>Tasa de repetición</strong>
-                <small>
-                  Informativa · {data.metrics_90d.repeat_clients_90d} de {data.metrics_90d.unique_clients_90d} clientes repiten
-                </small>
-              </div>
-              <div className="rec-req-metric">
-                <strong>
-                  {data.metrics_90d.repeat_rate_90d !== null
-                    ? `${data.metrics_90d.repeat_rate_90d.toFixed(1)} %`
-                    : '—'}
-                </strong>
-              </div>
-            </li>
+            {data.requirements.map((item) => {
+              const hasData = item.current !== null && item.current !== undefined
+              const subline = item.description
+                ? !item.met && !hasData
+                  ? `${item.description} ${item.tip}`
+                  : item.description
+                : !item.met
+                  ? item.tip
+                  : null
+              return (
+                <li
+                  className={`rec-req-row${item.met ? ' is-met' : ''}${!hasData ? ' is-empty' : ''}`}
+                  key={item.metric}
+                >
+                  <span className="rec-req-icon" aria-hidden="true">
+                    {item.met ? <CheckCircle2 /> : <CircleDashed />}
+                  </span>
+                  <div className="rec-req-copy">
+                    <strong>{item.label}</strong>
+                    {subline && <small>{subline}</small>}
+                  </div>
+                  <div className="rec-req-metric">
+                    <strong className={!hasData ? 'is-muted' : ''}>
+                      {formatMetricCompact(item.current, item.unit)}
+                    </strong>
+                    <span>/ {formatTargetCompact(item.required, item.unit)}</span>
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
 
       {subTab === 'milestones' && (
         <div className="rec-stage" role="tabpanel" aria-label="Hitos">
-          <section className="rec-milestones-track" aria-label="Hitos por sesiones">
-            <div className="rec-session-line" aria-hidden="true" />
-            <div className="rec-session-stops">
-              {SESSION_TARGETS.map((target) => {
-                const unlocked = achievedCodes.has(`sessions-${target}`)
-                return (
-                  <div className={`rec-session-stop${unlocked ? ' is-unlocked' : ''}`} key={target}>
-                    <span className="rec-stop-dot" aria-hidden="true">
-                      {unlocked ? <CheckCircle2 /> : <Award />}
-                    </span>
-                    <strong>{target}</strong>
-                    <span>sesiones</span>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
+          <div className="rec-milestone-groups">
+            <section className="rec-milestones-track" aria-label="Hitos por sesiones">
+              <h3 className="rec-track-title">Sesiones completadas</h3>
+              <div className="rec-track-inner">
+                <div className="rec-session-line" aria-hidden="true" />
+                <div className="rec-session-stops">
+                  {SESSION_STOPS.map(({ code, value, label, icon: StopIcon }) => {
+                    const unlocked = achievedCodes.has(code)
+                    return (
+                      <div className={`rec-session-stop${unlocked ? ' is-unlocked' : ''}`} key={code}>
+                        <span className="rec-stop-dot" aria-hidden="true">
+                          {unlocked ? <CheckCircle2 /> : <StopIcon />}
+                        </span>
+                        <strong>{value}</strong>
+                        <span>{label}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </section>
 
-          {data.milestones.length > 0 && (
-            <div className="rec-badge-wall">
-              {data.milestones.map((item) => (
+            <section className="rec-milestones-track" aria-label="Hitos por antigüedad">
+              <h3 className="rec-track-title">Antigüedad en CoachConnect</h3>
+              <div className="rec-track-inner">
+                <div className="rec-session-line" aria-hidden="true" />
+                <div className="rec-session-stops">
+                  {SENIORITY_STOPS.map(({ code, value, label, icon: StopIcon }) => {
+                    const unlocked = achievedCodes.has(code)
+                    return (
+                      <div className={`rec-session-stop${unlocked ? ' is-unlocked' : ''}`} key={code}>
+                        <span className="rec-stop-dot" aria-hidden="true">
+                          {unlocked ? <CheckCircle2 /> : <StopIcon />}
+                        </span>
+                        <strong>{value}</strong>
+                        <span>{label}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </section>
+
+            <section className="rec-milestones-track" aria-label="Hitos de comunidad y confianza">
+              <h3 className="rec-track-title">Comunidad y confianza</h3>
+              <div className="rec-track-inner">
+                <div className="rec-session-line" aria-hidden="true" />
+                <div className="rec-session-stops">
+                  {COMMUNITY_STOPS.map(({ code, value, label, icon: StopIcon }) => {
+                    const unlocked = achievedCodes.has(code)
+                    return (
+                      <div className={`rec-session-stop${unlocked ? ' is-unlocked' : ''}`} key={code}>
+                        <span className="rec-stop-dot" aria-hidden="true">
+                          {unlocked ? <CheckCircle2 /> : <StopIcon />}
+                        </span>
+                        <strong>{value}</strong>
+                        <span>{label}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </section>
+          </div>
+
+          {manualDistinctions.length > 0 && (
+            <div className="rec-badge-wall" aria-label="Distinciones otorgadas">
+              {manualDistinctions.map((item) => (
                 <div className="rec-badge-cell" key={item.id}>
                   <MilestoneBadge
                     label={item.label}
                     iconKey={item.icon_key}
                     detail={item.description}
-                    kind={item.kind === 'manual' ? 'manual' : 'milestone'}
+                    kind="manual"
                   />
                 </div>
               ))}
@@ -460,6 +547,10 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
               </span>
             </div>
           )}
+
+          <p className="rec-milestones-note">
+            Estos hitos son orientativos y permanentes: aparecen en tu perfil público y no alteran el orden de búsqueda.
+          </p>
 
           {data.recent_events.length > 0 && (
             <ul className="rec-history-list" aria-label="Historial reciente">

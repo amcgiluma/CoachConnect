@@ -89,11 +89,19 @@ def test_rolling_90_day_metrics_and_informative_repeat_rate():
         {"response_minutes": 15, "first_coach_response_at": (now - timedelta(days=4)).isoformat()},
         {"response_minutes": 45, "first_coach_response_at": (now - timedelta(days=8)).isoformat()},
     ]
+    requests = [
+        {
+            "status": "accepted",
+            "created_at": (now - timedelta(days=3, minutes=60)).isoformat(),
+            "decided_at": (now - timedelta(days=3)).isoformat(),
+        }
+    ]
     metrics = recognition_module.compute_coach_window_metrics(
         bookings=bookings,
         cancellations=[],
         reviews=reviews,
         response_samples=samples,
+        booking_requests=requests,
         coach_id="coach-1",
         window_days=90,
         now=now,
@@ -103,10 +111,19 @@ def test_rolling_90_day_metrics_and_informative_repeat_rate():
     assert metrics["unique_reviewers_90d"] == 2
     assert metrics["rating_90d"] == 4.5  # Equal weight per author: avg(5.0, 4.0)
     assert metrics["reliability_90d"] == 100.0
-    assert metrics["median_response_minutes_90d"] == 30
+    assert metrics["median_response_minutes_90d"] == 45  # median([15, 45, 60])
     assert metrics["unique_clients_90d"] == 2
     assert metrics["repeat_clients_90d"] == 1
     assert metrics["repeat_rate_90d"] == 50.0
+
+    # No response data must NOT mark the response requirement as met
+    checks, _ = recognition_module.evaluate_requirements(
+        {**metrics, "median_response_minutes_90d": None},
+        recognition_module.DEFAULT_RECOGNITION_SETTINGS,
+    )
+    response_check = next(item for item in checks if item["metric"] == "median_response_minutes_90d")
+    assert response_check["met"] is False
+    assert "solicitudes de reserva" in response_check["description"]
 
 
 def test_monthly_progression_s_to_ss_to_sss():
@@ -295,8 +312,10 @@ def test_rising_star_and_permanent_milestones():
 
     milestones = recognition_module.compute_permanent_milestones(
         completed_sessions_total=52,
-        verified_since=now - timedelta(days=400),
+        verified_since=now - timedelta(days=1120),
         distinctions=[{"id": "d1", "code": "pionero", "label": "Pionero", "icon_key": "compass", "granted_at": now.isoformat(), "revoked_at": None}],
+        unique_reviewers_total=6,
+        repeat_clients_total=3,
         now=now,
     )
     codes = [item["code"] for item in milestones]
@@ -307,6 +326,12 @@ def test_rising_star_and_permanent_milestones():
     assert "sessions-100" not in codes
     assert "seniority-180" in codes
     assert "seniority-365" in codes
+    assert "seniority-730" in codes
+    assert "seniority-1095" in codes
+    assert "first-review" in codes
+    assert "reviewers-5" in codes
+    assert "reviewers-25" not in codes
+    assert "loyal-clients-3" in codes
 
 
 def test_public_recognition_unifies_s_ss_sss_without_matching_monopoly():

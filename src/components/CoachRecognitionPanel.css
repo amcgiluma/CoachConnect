@@ -260,6 +260,12 @@
   background: var(--surface-muted);
 }
 
+.rec-node.is-pinned .rec-node-crest {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+  background: var(--surface-muted);
+}
+
 .rec-node.is-current .rec-node-crest {
   border-color: var(--acid-deep);
   background: var(--surface-muted);
@@ -419,26 +425,54 @@
   color: var(--ink);
 }
 
+.rec-req-metric strong.is-muted {
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .rec-req-metric span {
   font-size: 12px;
   color: var(--muted);
 }
 
-/* Milestones tab: horizontal session stops + badges */
+/* Milestones tab: horizontal session, seniority & community stops */
+.rec-milestone-groups {
+  display: grid;
+  gap: 16px;
+}
+
 .rec-milestones-track {
-  position: relative;
-  padding: 20px 24px;
+  display: grid;
+  gap: 14px;
+  padding: 18px 24px 20px;
   border: 1px solid var(--line);
   background: var(--surface);
 }
 
+.rec-track-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rec-track-inner {
+  position: relative;
+}
+
 .rec-session-line {
   position: absolute;
-  top: 37px;
+  top: 17px;
   left: 12.5%;
   right: 12.5%;
   height: 1px;
   background: var(--line);
+}
+
+.rec-milestones-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .rec-session-stops {

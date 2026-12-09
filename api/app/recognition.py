@@ -31,9 +31,16 @@ SESSION_MILESTONES: tuple[tuple[int, str, str], ...] = (
     (100, "100 sesiones", "crown"),
 )
 SENIORITY_MILESTONES: tuple[tuple[int, str, str], ...] = (
-    (180, "6 meses en CoachConnect", "calendar"),
-    (365, "1 año en CoachConnect", "ribbon"),
-    (730, "2 años en CoachConnect", "gem"),
+    (180, "6 meses", "calendar"),
+    (365, "1 año", "ribbon"),
+    (730, "2 años", "gem"),
+    (1095, "3 años", "crown"),
+)
+COMMUNITY_MILESTONES: tuple[tuple[str, str, str, str], ...] = (
+    ("first-review", "Primera reseña", "star", "Primera valoración publicada por un cliente."),
+    ("reviewers-5", "5 clientes", "sparkles", "5 clientes distintos han valorado tus sesiones."),
+    ("reviewers-25", "25 clientes", "graduation-cap", "25 clientes distintos han valorado tus sesiones."),
+    ("loyal-clients-3", "Clientes fieles", "handshake", "Al menos 3 clientes han repetido sesión contigo."),
 )
 
 DEFAULT_RECOGNITION_SETTINGS: dict[str, Any] = {
@@ -51,7 +58,7 @@ DEFAULT_RECOGNITION_SETTINGS: dict[str, Any] = {
     "min_rating_90d": 4.70,
     "min_unique_reviewers_90d": 3,
     "min_reliability_percent": 95.0,
-    "max_median_response_minutes": 240,
+    "max_median_response_minutes": 720,
     "rising_star_window_days": 60,
     "rising_star_max_sessions": 10,
     "rising_star_min_good_sessions": 2,
@@ -170,6 +177,7 @@ def compute_coach_window_metrics(
     cancellations: list[dict[str, Any]],
     reviews: list[dict[str, Any]],
     response_samples: list[dict[str, Any]],
+    booking_requests: list[dict[str, Any]] | None = None,
     coach_id: str,
     window_days: int = 90,
     now: datetime | None = None,
@@ -191,6 +199,7 @@ def compute_coach_window_metrics(
     no_shows_total = 0
     late_cancels_total = 0
     client_session_counts_window: dict[str, int] = defaultdict(int)
+    client_session_counts_total: dict[str, int] = defaultdict(int)
 
     for booking in bookings:
         status = booking.get("status")
@@ -201,11 +210,13 @@ def compute_coach_window_metrics(
         is_completed_attended = status == "completed" and outcome in ATTENDED_OUTCOMES
         if is_completed_attended:
             completed_total += 1
+            consumer_id = booking.get("consumer_id")
+            if consumer_id:
+                client_session_counts_total[consumer_id] += 1
             if outcome in GOOD_OUTCOMES:
                 good_sessions_total += 1
             if in_window:
                 sessions_window += 1
-                consumer_id = booking.get("consumer_id")
                 if consumer_id:
                     client_session_counts_window[consumer_id] += 1
 
@@ -233,6 +244,7 @@ def compute_coach_window_metrics(
     )
 
     per_author_ratings: dict[str, list[float]] = defaultdict(list)
+    unique_reviewers_total_set: set[str] = set()
     for review in reviews:
         if (
             review.get("target_role") != "coach"
@@ -241,9 +253,11 @@ def compute_coach_window_metrics(
             or not review.get("revealed_at")
         ):
             continue
+        author_id = review.get("author_id")
+        if author_id:
+            unique_reviewers_total_set.add(author_id)
         review_date = _parse_dt(review.get("created_at")) or _parse_dt(review.get("revealed_at"))
         if review_date and review_date >= window_start:
-            author_id = review.get("author_id")
             rating_val = review.get("rating")
             if author_id and rating_val is not None:
                 per_author_ratings[author_id].append(float(rating_val))
@@ -260,10 +274,19 @@ def compute_coach_window_metrics(
         sample_at = _parse_dt(sample.get("first_coach_response_at")) or _parse_dt(sample.get("created_at"))
         if sample_at and sample_at >= window_start and sample.get("response_minutes") is not None:
             response_values.append(int(sample["response_minutes"]))
+    for req in booking_requests or []:
+        if req.get("status") not in {"accepted", "rejected"}:
+            continue
+        created_at = _parse_dt(req.get("created_at"))
+        decided_at = _parse_dt(req.get("decided_at"))
+        if created_at and decided_at and decided_at >= window_start:
+            req_minutes = max(0, round((decided_at - created_at).total_seconds() / 60))
+            response_values.append(int(req_minutes))
     median_response_window = int(round(median(response_values))) if response_values else None
 
     unique_clients_window = len(client_session_counts_window)
     repeat_clients_window = sum(1 for count in client_session_counts_window.values() if count >= 2)
+    repeat_clients_total = sum(1 for count in client_session_counts_total.values() if count >= 2)
     repeat_rate_window = (
         round(100.0 * repeat_clients_window / unique_clients_window, 1)
         if unique_clients_window > 0
@@ -274,12 +297,15 @@ def compute_coach_window_metrics(
         "sessions_90d": sessions_window,
         "rating_90d": rating_window,
         "unique_reviewers_90d": unique_reviewers_window,
+        "unique_reviewers_total": len(unique_reviewers_total_set),
         "reliability_90d": reliability_window,
         "median_response_minutes_90d": median_response_window,
+        "response_samples_count_90d": len(response_values),
         "late_cancellations_90d": late_cancels_window,
         "no_shows_90d": no_shows_window,
         "unique_clients_90d": unique_clients_window,
         "repeat_clients_90d": repeat_clients_window,
+        "repeat_clients_total": repeat_clients_total,
         "repeat_rate_90d": repeat_rate_window,
         "completed_sessions_total": completed_total,
         "good_sessions_total": good_sessions_total,
@@ -335,11 +361,16 @@ def evaluate_requirements(metrics: dict[str, Any], settings_row: dict[str, Any])
         {
             "metric": "median_response_minutes_90d",
             "label": "Tiempo mediano de respuesta",
+            "description": "Mediana al responder el primer mensaje de clientes en el chat y las solicitudes de reserva.",
             "current": response_minutes,
             "required": cfg["max_median_response_minutes"],
             "unit": "min",
-            "met": response_minutes is None or int(response_minutes) <= cfg["max_median_response_minutes"],
-            "tip": f"Responde los primeros mensajes de clientes en menos de {cfg['max_median_response_minutes']} minutos de mediana.",
+            "met": response_minutes is not None and int(response_minutes) <= cfg["max_median_response_minutes"],
+            "tip": (
+                "Se calcula en cuanto respondas a tu primer mensaje de cliente o solicitud de reserva."
+                if response_minutes is None
+                else f"Responde a los primeros mensajes y solicitudes de reserva dentro del límite de {cfg['max_median_response_minutes']} min."
+            ),
         },
     ]
     missing = [item for item in checks if not item["met"]]
@@ -569,6 +600,8 @@ def compute_permanent_milestones(
     completed_sessions_total: int,
     verified_since: datetime | None,
     distinctions: list[dict[str, Any]],
+    unique_reviewers_total: int = 0,
+    repeat_clients_total: int = 0,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     now_dt = now or datetime.now(timezone.utc)
@@ -606,12 +639,30 @@ def compute_permanent_milestones(
                 items.append({
                     "id": f"seniority-{min_days}",
                     "code": f"seniority-{min_days}",
-                    "label": label,
-                    "description": "Trayectoria verificada en la plataforma.",
+                    "label": f"{label} en CoachConnect",
+                    "description": "Antigüedad verificada en la plataforma.",
                     "icon_key": icon_key,
                     "kind": "seniority",
                     "achieved_at": verified_since.isoformat(),
                 })
+
+    community_unlocked = {
+        "first-review": unique_reviewers_total >= 1,
+        "reviewers-5": unique_reviewers_total >= 5,
+        "reviewers-25": unique_reviewers_total >= 25,
+        "loyal-clients-3": repeat_clients_total >= 3,
+    }
+    for code, label, icon_key, description in COMMUNITY_MILESTONES:
+        if community_unlocked.get(code):
+            items.append({
+                "id": code,
+                "code": code,
+                "label": label,
+                "description": description,
+                "icon_key": icon_key,
+                "kind": "community",
+                "achieved_at": None,
+            })
 
     return items
 
@@ -743,12 +794,13 @@ def public_recognition_summary(
     }
 
 
-async def get_recognition_settings() -> dict[str, Any]:
-    if not db.ready:
+async def get_recognition_settings(database: Any | None = None) -> dict[str, Any]:
+    active_db = database or db
+    if not getattr(active_db, "ready", False):
         return dict(DEFAULT_RECOGNITION_SETTINGS)
     try:
-        rows = await db.select("coach_recognition_settings", id="eq.1", limit="1")
-    except HTTPException:
+        rows = await active_db.select("coach_recognition_settings", id="eq.1", limit="1")
+    except Exception:
         return dict(DEFAULT_RECOGNITION_SETTINGS)
     return _normalize_settings(rows[0] if rows else None)
 
@@ -832,7 +884,7 @@ async def evaluate_and_persist_coach(
 ) -> dict[str, Any]:
     now_dt = now or datetime.now(timezone.utc)
     cfg = await get_recognition_settings()
-    coach_rows, state_rows, bookings, reviews, samples, has_sanction, savings_cents = await asyncio.gather(
+    coach_rows, state_rows, bookings, reviews, samples, booking_requests, has_sanction, savings_cents = await asyncio.gather(
         db.select("coach_profiles", select="user_id,verification_status,created_at,updated_at", user_id=f"eq.{coach_id}", limit="1"),
         db.select("coach_recognition_states", coach_id=f"eq.{coach_id}", limit="1"),
         db.select("bookings", select="id,consumer_id,status,outcome_status,starts_at", coach_id=f"eq.{coach_id}"),
@@ -843,6 +895,7 @@ async def evaluate_and_persist_coach(
             target_role="eq.coach",
         ),
         db.select("coach_response_samples", select="response_minutes,first_coach_response_at,created_at", coach_id=f"eq.{coach_id}"),
+        db.select("booking_requests", select="status,created_at,decided_at", coach_id=f"eq.{coach_id}"),
         _has_active_severe_sanction(coach_id, now_dt),
         _coach_lifetime_savings_cents(coach_id),
     )
@@ -860,6 +913,7 @@ async def evaluate_and_persist_coach(
         cancellations=cancellations,
         reviews=reviews,
         response_samples=samples,
+        booking_requests=booking_requests,
         coach_id=coach_id,
         window_days=cfg["evaluation_window_days"],
         now=now_dt,
@@ -1062,6 +1116,8 @@ async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
         completed_sessions_total=int(state.get("completed_sessions_total") or 0),
         verified_since=_parse_dt(state.get("verified_since")),
         distinctions=distinctions,
+        unique_reviewers_total=int(state.get("unique_reviewers_90d") or 0),
+        repeat_clients_total=int(state.get("repeat_clients_90d") or 0),
         now=now_dt,
     )
 
@@ -1110,19 +1166,20 @@ async def get_coach_recognition_dashboard(coach_id: str) -> dict[str, Any]:
     }
 
 
-async def get_public_recognition_map(coach_ids: list[str]) -> dict[str, dict[str, Any]]:
-    if not coach_ids or not db.ready:
+async def get_public_recognition_map(coach_ids: list[str], database: Any | None = None) -> dict[str, dict[str, Any]]:
+    active_db = database or db
+    if not coach_ids or not getattr(active_db, "ready", False):
         return {}
-    cfg = await get_recognition_settings()
+    cfg = await get_recognition_settings(active_db)
     ids_filter = f"in.({','.join(sorted(set(coach_ids)))})"
     try:
         states, distinctions = await asyncio.gather(
-            db.select(
+            active_db.select(
                 "coach_recognition_states",
                 select="coach_id,tier,rising_star_active,completed_sessions_total,verified_since",
                 coach_id=ids_filter,
             ),
-            db.select(
+            active_db.select(
                 "coach_distinctions",
                 select="id,coach_id,code,label,description,icon_key,granted_at,revoked_at",
                 coach_id=ids_filter,
@@ -1130,7 +1187,7 @@ async def get_public_recognition_map(coach_ids: list[str]) -> dict[str, dict[str
                 order="granted_at.desc",
             ),
         )
-    except HTTPException:
+    except Exception:
         return {}
 
     states_by_coach = {row["coach_id"]: row for row in states}

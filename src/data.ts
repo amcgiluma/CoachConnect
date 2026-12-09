@@ -5,7 +5,7 @@ export type Category = {
   iconKey?: string | null; imageUrl?: string | null; imageHidden?: boolean; subcategoryIcons?: (string | null)[]
 }
 export type PublicMilestone = {
-  id: string; code: string; label: string; description?: string; icon_key: string; kind: 'manual' | 'sessions' | 'seniority'; achieved_at?: string | null
+  id: string; code: string; label: string; description?: string; icon_key: string; kind: 'manual' | 'sessions' | 'seniority' | 'community'; achieved_at?: string | null
 }
 export type CoachService = {
   id?: string; name: string; detail: string; price: number; duration?: number; packageSize?: number
