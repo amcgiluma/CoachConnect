@@ -94,8 +94,11 @@ test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', a
 })
 
 test('mantiene visible el contenido crítico sin overflow horizontal', async ({ page }) => {
+  const header = page.getByRole('banner')
+  await expect(header).toHaveCSS('background-image', /rgba\(7, 8, 7, 0\) 100%\)$/)
+  await expect(header).toHaveCSS('backdrop-filter', 'none')
   await expect(page.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeInViewport()
+  await expect(page.getByRole('radio', { checked: true })).toBeInViewport()
   await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })

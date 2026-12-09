@@ -17,10 +17,13 @@
   --acid-deep: var(--acid);
   --topbar-pill-bg: #ffffff17;
   --topbar-pill-hover-bg: #ffffff28;
-  background: linear-gradient(180deg, #070807f5, #070807d9);
-  backdrop-filter: blur(12px);
+  background: linear-gradient(180deg, #070807e0 0%, #07080770 58%, #07080700 100%);
   color-scheme: dark;
   border-bottom: 0;
+}
+
+.home-route:has(.home-category-selector) > .topbar :is(a, button, select) {
+  text-shadow: 0 1px 10px #070807b8;
 }
 
 .home-category-selector {
