@@ -25,8 +25,13 @@ from .config import settings
 from .dependencies import close_auth_client, current_user, current_user_pending_mfa
 from .schemas import (
     AuthUser,
+    AdminCoachDistinctionCreateRequest,
+    AdminDistinctionTypeStatusRequest,
+    AdminDistinctionTypeWriteRequest,
     AdminOutcomeResolutionRequest,
     AdminPermissionRequest,
+    AdminRecognitionEvaluateRequest,
+    AdminRecognitionSettingsRequest,
     AdminReportUpdateRequest,
     AdminSanctionCreateRequest,
     AdminSanctionRevokeRequest,
@@ -77,6 +82,17 @@ from .schemas import (
     UserAccessRequest,
 )
 from .communications import process_communication_queue, publish_event, schedule_due_communications
+from .recognition import (
+    evaluate_and_persist_coach,
+    evaluate_due_coaches,
+    get_admin_recognition_overview,
+    get_coach_recognition_dashboard,
+    get_distinction_types,
+    get_public_recognition_map,
+    get_recognition_settings,
+    reevaluate_coaches_with_distinction,
+    revoke_coach_recognition_for_sanction,
+)
 from .seed import CATEGORIES, COACHES
 from .services import (
     MAX_TOTP_FACTORS,
@@ -243,9 +259,9 @@ async def list_categories() -> list[Category]:
     return [
         Category(
             id=row["slug"], name=row["name_es"], name_en=row["name_en"],
+            icon_key=row.get("icon_key"),
             subcategories=[item["name_es"] for item in children.get(row["id"], [])],
             subcategories_en=[item["name_en"] for item in children.get(row["id"], [])],
-            icon_key=row.get("icon_key"),
             subcategory_icons=[item.get("icon_key") for item in children.get(row["id"], [])],
             image_url=category_image_url(row), image_hidden=row.get("image_hidden", False),
         )
@@ -367,9 +383,11 @@ async def remote_coaches() -> list[CoachSummary]:
         db.select("categories", select="id,slug,parent_id", active="eq.true"),
     )
     categories_by_id = {item["id"]: item for item in category_rows}
+    recognition_by_coach = await get_public_recognition_map([row["user_id"] for row in rows], database=db)
 
     result: list[CoachSummary] = []
     for row in rows:
+        rec = recognition_by_coach.get(row["user_id"]) or {}
         services = [item for item in row.get("coach_services", []) if item.get("active")]
         # Keep the cheapest offer first when several offers from this coach fit equally well.
         services.sort(key=lambda item: (item["price_cents"] / (item.get("package_size") or 1), item["price_cents"], item["id"]))
@@ -403,6 +421,11 @@ async def remote_coaches() -> list[CoachSummary]:
                 next_slot="Consulta su agenda",
                 responds_now=row["responds_now"],
                 verified=row["verification_status"] == "verified",
+                featured=bool(rec.get("featured")),
+                featured_icon=rec.get("featured_icon") or "award",
+                rising_star=bool(rec.get("rising_star")),
+                rising_star_icon=rec.get("rising_star_icon") or "sprout",
+                public_milestones=rec.get("public_milestones") or [],
                 languages=row.get("languages") or ["es"],
                 specialties=[value for value in (training.name, service.get("description"), training.discipline, category.get("slug")) if value],
                 training=training,
@@ -434,6 +457,14 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
                 if video_path and video_status == "approved"
                 else None
             )
+            recognition_map = await get_public_recognition_map([coach_id], database=db)
+            row["recognition"] = recognition_map.get(coach_id) or {
+                "featured": False,
+                "featured_icon": "award",
+                "rising_star": False,
+                "rising_star_icon": "sprout",
+                "public_milestones": [],
+            }
             return row
     if db.ready:
         raise HTTPException(404, "Entrenador no encontrado")
@@ -784,6 +815,11 @@ async def my_coach_profile(user: AuthUser = Depends(current_user)) -> dict[str, 
     return row
 
 
+@app.get("/api/v1/coach/recognition", tags=["coach"])
+async def coach_recognition(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await get_coach_recognition_dashboard(user.id)
+
+
 @app.post("/api/v1/coach/services", tags=["coach"])
 async def create_service(payload: ServiceCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     service_data = payload.model_dump(mode="json")
@@ -1097,9 +1133,10 @@ async def run_lifecycle(x_cron_secret: str = Header(default="")) -> dict[str, An
     if not settings.internal_cron_secret or x_cron_secret != settings.internal_cron_secret:
         raise HTTPException(401, "Credencial interna no válida")
     lifecycle = await advance_training_lifecycle()
+    recognition = await evaluate_due_coaches(force_monthly_cycle=False)
     scheduled = await schedule_due_communications()
     communication = await process_communication_queue()
-    return {"lifecycle": lifecycle, "scheduled": scheduled, "communication": communication}
+    return {"lifecycle": lifecycle, "recognition": recognition, "scheduled": scheduled, "communication": communication}
 
 
 @app.post("/api/v1/packages/book", tags=["bookings"])
@@ -2428,6 +2465,8 @@ async def verify_coach(
         "submission_id": str(payload.submission_id) if payload.submission_id else None,
         "notification_body": note or ("Tu acreditación profesional se ha aprobado." if payload.status == "verified" else "Ha cambiado el estado de tu validación profesional."),
     })
+    if payload.status == "suspended":
+        await revoke_coach_recognition_for_sanction(coach_id, note or "Perfil profesional suspendido", user.id)
     background.add_task(process_communication_queue)
     return row
 
@@ -2932,6 +2971,7 @@ async def admin_create_sanction(
         "entity_id": row["id"],
         "metadata": {"kind": payload.kind, "user_id": payload.user_id, "expires_at": expires_at.isoformat(), "report_id": payload.report_id},
     })
+    await revoke_coach_recognition_for_sanction(payload.user_id, payload.reason.strip(), user.id)
     await publish_event(
         "moderation.sanction", "moderation_sanction", row["id"], f"moderation.sanction:{row['id']}", actor_id=user.id,
         payload={
@@ -3093,3 +3133,290 @@ async def admin_resolve_report(
         raise HTTPException(404, "Denuncia no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "report.updated", "entity_type": "report", "entity_id": report_id, "metadata": {"status": payload.status}})
     return rows[0]
+
+
+@app.get("/api/v1/admin/recognition", tags=["admin"], include_in_schema=False)
+async def admin_recognition_overview(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await get_admin_recognition_overview()
+
+
+@app.put("/api/v1/admin/recognition/settings", tags=["admin"], include_in_schema=False)
+async def admin_update_recognition_settings(
+    payload: AdminRecognitionSettingsRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    saved = await db.upsert(
+        "coach_recognition_settings",
+        {
+            "id": 1,
+            **payload.model_dump(mode="json"),
+            "updated_at": now_iso,
+            "updated_by": user.id,
+        },
+        "id",
+    )
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.settings.updated",
+        "entity_type": "coach_recognition_settings",
+        "entity_id": "1",
+        "metadata": {
+            "base_fee_bps": payload.base_fee_bps,
+            "destacado_s_fee_bps": payload.destacado_s_fee_bps,
+            "destacado_ss_fee_bps": payload.destacado_ss_fee_bps,
+            "destacado_sss_fee_bps": payload.destacado_sss_fee_bps,
+            "min_fee_floor_bps": payload.min_fee_floor_bps,
+        },
+    })
+    return saved
+
+
+@app.post("/api/v1/admin/recognition/evaluate", tags=["admin"], include_in_schema=False)
+async def admin_run_recognition_evaluation(
+    payload: AdminRecognitionEvaluateRequest,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    result = await evaluate_due_coaches(
+        force_monthly_cycle=payload.force_monthly_cycle,
+        coach_id=str(payload.coach_id) if payload.coach_id else None,
+    )
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.evaluation.run",
+        "entity_type": "coach_recognition_states",
+        "entity_id": str(payload.coach_id) if payload.coach_id else "all",
+        "metadata": {"force_monthly_cycle": payload.force_monthly_cycle, **result},
+    })
+    background.add_task(process_communication_queue)
+    return {**result, "overview": await get_admin_recognition_overview()}
+
+
+@app.get("/api/v1/admin/recognition/distinction-types", tags=["admin"], include_in_schema=False)
+async def admin_list_distinction_types(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return {"items": await get_distinction_types(include_inactive=True)}
+
+
+@app.post("/api/v1/admin/recognition/distinction-types", tags=["admin"], include_in_schema=False)
+async def admin_create_distinction_type(
+    payload: AdminDistinctionTypeWriteRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    cfg = await get_recognition_settings()
+    if payload.custom_fees_enabled and payload.destacado_sss_fee_bps is not None:
+        if payload.destacado_sss_fee_bps < cfg["min_fee_floor_bps"]:
+            floor_pct = cfg["min_fee_floor_bps"] / 100
+            raise HTTPException(422, f"La comisión mínima no puede bajar del suelo global ({floor_pct:g} %).")
+    existing = await db.select("coach_distinction_types", select="code", code=f"eq.{payload.code}", limit="1")
+    if existing:
+        raise HTTPException(409, "Ya existe una distinción con ese código")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    row = await db.insert(
+        "coach_distinction_types",
+        {
+            **payload.model_dump(mode="json"),
+            "updated_at": now_iso,
+            "updated_by": user.id,
+        },
+    )
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.distinction_type.created",
+        "entity_type": "coach_distinction_type",
+        "entity_id": payload.code,
+        "metadata": {
+            "label": payload.label,
+            "custom_fees_enabled": payload.custom_fees_enabled,
+            "custom_progression_enabled": payload.custom_progression_enabled,
+        },
+    })
+    return {**row, "holders_count": 0}
+
+
+@app.put("/api/v1/admin/recognition/distinction-types/{code}", tags=["admin"], include_in_schema=False)
+async def admin_update_distinction_type(
+    code: str,
+    payload: AdminDistinctionTypeWriteRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    if payload.code != code:
+        raise HTTPException(400, "El código de la distinción no puede cambiarse")
+    cfg = await get_recognition_settings()
+    if payload.custom_fees_enabled and payload.destacado_sss_fee_bps is not None:
+        if payload.destacado_sss_fee_bps < cfg["min_fee_floor_bps"]:
+            floor_pct = cfg["min_fee_floor_bps"] / 100
+            raise HTTPException(422, f"La comisión mínima no puede bajar del suelo global ({floor_pct:g} %).")
+    existing = await db.select("coach_distinction_types", select="code", code=f"eq.{code}", limit="1")
+    if not existing:
+        raise HTTPException(404, "Distinción no encontrada")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    update_data = {**payload.model_dump(mode="json"), "updated_at": now_iso, "updated_by": user.id}
+    update_data.pop("code", None)
+    rows = await db.update("coach_distinction_types", update_data, code=f"eq.{code}")
+    updated = rows[0]
+    # Sync visible metadata on active coach_distinctions holding this program
+    await db.update(
+        "coach_distinctions",
+        {
+            "label": payload.label,
+            "description": payload.description,
+            "icon_key": payload.icon_key,
+        },
+        code=f"eq.{code}",
+        revoked_at="is.null",
+    )
+    affected = await reevaluate_coaches_with_distinction(code)
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.distinction_type.updated",
+        "entity_type": "coach_distinction_type",
+        "entity_id": code,
+        "metadata": {
+            "label": payload.label,
+            "custom_fees_enabled": payload.custom_fees_enabled,
+            "custom_progression_enabled": payload.custom_progression_enabled,
+            "affected_coaches": affected,
+        },
+    })
+    return {**updated, "affected_coaches": affected}
+
+
+@app.patch("/api/v1/admin/recognition/distinction-types/{code}/status", tags=["admin"], include_in_schema=False)
+async def admin_set_distinction_type_status(
+    code: str,
+    payload: AdminDistinctionTypeStatusRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rows = await db.update(
+        "coach_distinction_types",
+        {"active": payload.active, "updated_at": now_iso, "updated_by": user.id},
+        code=f"eq.{code}",
+    )
+    if not rows:
+        raise HTTPException(404, "Distinción no encontrada")
+    affected = await reevaluate_coaches_with_distinction(code)
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "recognition.distinction_type.status_changed",
+        "entity_type": "coach_distinction_type",
+        "entity_id": code,
+        "metadata": {"active": payload.active, "affected_coaches": affected},
+    })
+    return {**rows[0], "affected_coaches": affected}
+
+
+@app.post("/api/v1/admin/coaches/{coach_id}/distinctions", tags=["admin"], include_in_schema=False)
+async def admin_grant_coach_distinction(
+    coach_id: UUID,
+    payload: AdminCoachDistinctionCreateRequest,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    coach_id_str = str(coach_id)
+    coaches = await db.select("coach_profiles", select="user_id", user_id=f"eq.{coach_id_str}", limit="1")
+    if not coaches:
+        raise HTTPException(404, "Entrenador no encontrado")
+    existing = await db.select(
+        "coach_distinctions",
+        select="id",
+        coach_id=f"eq.{coach_id_str}",
+        code=f"eq.{payload.code}",
+        revoked_at="is.null",
+        limit="1",
+    )
+    if existing:
+        raise HTTPException(409, "Este entrenador ya tiene activa esa distinción")
+
+    catalog_rows = await db.select("coach_distinction_types", code=f"eq.{payload.code}", limit="1")
+    catalog_type = catalog_rows[0] if catalog_rows else None
+    if catalog_type and not catalog_type.get("active", True):
+        raise HTTPException(400, "Esta distinción está archivada; reactívala antes de asignarla.")
+
+    resolved_label = (catalog_type or {}).get("label") or payload.label
+    if not resolved_label:
+        raise HTTPException(422, "Indica una distinción del catálogo o un nombre válido.")
+    resolved_description = (
+        payload.description
+        if payload.description is not None and catalog_type is None
+        else (catalog_type or {}).get("description", payload.description or "")
+    )
+    resolved_icon = (catalog_type or {}).get("icon_key") or payload.icon_key or "compass"
+
+    row = await db.insert(
+        "coach_distinctions",
+        {
+            "coach_id": coach_id_str,
+            "code": payload.code,
+            "label": resolved_label,
+            "description": resolved_description,
+            "icon_key": resolved_icon,
+            "granted_by": user.id,
+        },
+    )
+    updated_state = await evaluate_and_persist_coach(coach_id_str, is_monthly_review=False, notify=False)
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "coach.distinction.granted",
+        "entity_type": "coach_distinction",
+        "entity_id": row["id"],
+        "metadata": {"coach_id": coach_id_str, "code": payload.code, "label": resolved_label},
+    })
+    await publish_event(
+        "coach.recognition",
+        "coach",
+        coach_id_str,
+        f"coach.distinction.granted:{row['id']}",
+        actor_id=user.id,
+        payload={
+            "recipient_ids": [coach_id_str],
+            "body": f"CoachConnect te ha otorgado la distinción «{resolved_label}».",
+            "action_url": "/profesional?tab=recognition",
+        },
+    )
+    background.add_task(process_communication_queue)
+    return {
+        **row,
+        "coach_effective_fee_bps": updated_state.get("effective_fee_bps"),
+        "coach_tier": updated_state.get("tier"),
+    }
+
+
+@app.delete("/api/v1/admin/coaches/{coach_id}/distinctions/{distinction_id}", tags=["admin"], include_in_schema=False)
+async def admin_revoke_coach_distinction(
+    coach_id: UUID,
+    distinction_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    rows = await db.update(
+        "coach_distinctions",
+        {"revoked_at": datetime.now(timezone.utc).isoformat(), "revoked_by": user.id},
+        id=f"eq.{distinction_id}",
+        coach_id=f"eq.{coach_id}",
+        revoked_at="is.null",
+    )
+    if not rows:
+        raise HTTPException(404, "Distinción no encontrada o ya retirada")
+    updated_state = await evaluate_and_persist_coach(str(coach_id), is_monthly_review=False, notify=False)
+    await db.insert("audit_logs", {
+        "actor_id": user.id,
+        "action": "coach.distinction.revoked",
+        "entity_type": "coach_distinction",
+        "entity_id": str(distinction_id),
+        "metadata": {"coach_id": str(coach_id), "code": rows[0].get("code")},
+    })
+    return {
+        **rows[0],
+        "coach_effective_fee_bps": updated_state.get("effective_fee_bps"),
+        "coach_tier": updated_state.get("tier"),
+    }

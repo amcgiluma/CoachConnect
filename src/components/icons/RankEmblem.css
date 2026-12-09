@@ -1,0 +1,84 @@
+.rank-crest-svg {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.rank-crest-svg.tone-verified,
+.coach-rank-pill.tone-verified {
+  color: var(--success-ink);
+}
+
+.rank-crest-svg.tone-rank-s,
+.coach-rank-pill.tone-rank-s {
+  color: var(--info-ink);
+}
+
+.rank-crest-svg.tone-rank-ss,
+.coach-rank-pill.tone-rank-ss {
+  color: var(--warning-ink);
+}
+
+.rank-crest-svg.tone-rank-sss,
+.coach-rank-pill.tone-rank-sss {
+  color: var(--danger-ink);
+}
+
+.coach-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  font: 600 12px var(--mono);
+  line-height: 1.2;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  white-space: nowrap;
+}
+
+.coach-rank-pill.is-compact {
+  padding: 3px 8px 3px 6px;
+  font-size: 11px;
+  gap: 5px;
+}
+
+.coach-rank-pill-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.public-recognition-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.public-recognition-badge svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.public-recognition-badge.is-compact {
+  font-size: 12px;
+}
+
+.public-recognition-badge.is-featured {
+  color: var(--rating);
+}
+
+.public-recognition-badge.is-rising {
+  color: var(--info-ink);
+}
+
+.public-recognition-badge.is-manual {
+  color: var(--admin-normal-ink);
+}
+
+.public-recognition-badge.is-milestone {
+  color: var(--muted);
+}

@@ -4,7 +4,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Ban, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
+  ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Inbox, Languages,
   LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
   ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
@@ -12,14 +12,17 @@ import {
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminRecognition } from './components/AdminRecognition'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AuthModal } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
+import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
+import { MilestoneBadge, PublicFeaturedBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
 import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
 import { ServiceWizard } from './components/ServiceWizard'
 import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components/useProTabsStore'
@@ -43,7 +46,7 @@ import {
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { hasSupabase, supabase } from './lib/supabase'
-import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode } from './data'
+import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
 import './i18n'
 
@@ -60,6 +63,11 @@ type MatchApiCoach = {
   next_slot: string
   responds_now: boolean
   verified: boolean
+  featured?: boolean
+  featured_icon?: string
+  rising_star?: boolean
+  rising_star_icon?: string
+  public_milestones?: PublicMilestone[]
   languages: string[]
   specialties: string[]
   match_reasons: string[]
@@ -190,6 +198,13 @@ type CoachProfileRecord = {
   min_booking_notice_minutes?: number
   profiles?: { display_name?: string; avatar_url?: string | null } | null
   coach_services?: CoachServiceRecord[]
+  recognition?: {
+    featured?: boolean
+    featured_icon?: string
+    rising_star?: boolean
+    rising_star_icon?: string
+    public_milestones?: PublicMilestone[]
+  } | null
 }
 type BookingRecord = {
   id: string
@@ -312,6 +327,11 @@ const coachFromMatch = (row: MatchApiCoach): Coach => ({
   response: row.responds_now ? 'Ahora' : '< 2 h',
   nextSlot: row.next_slot,
   verified: row.verified,
+  featured: Boolean(row.featured),
+  featuredIcon: row.featured_icon || 'award',
+  risingStar: Boolean(row.rising_star),
+  risingStarIcon: row.rising_star_icon || 'sprout',
+  publicMilestones: row.public_milestones || [],
   onlineNow: row.responds_now,
   bio: '',
   avatarUrl: row.avatar_url || undefined,
@@ -382,6 +402,11 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
     response: '< 2 h',
     nextSlot: 'Consulta la agenda',
     verified: row.verification_status === 'verified',
+    featured: Boolean(row.recognition?.featured ?? fallback?.featured),
+    featuredIcon: row.recognition?.featured_icon || fallback?.featuredIcon || 'award',
+    risingStar: Boolean(row.recognition?.rising_star ?? fallback?.risingStar),
+    risingStarIcon: row.recognition?.rising_star_icon || fallback?.risingStarIcon || 'sprout',
+    publicMilestones: row.recognition?.public_milestones || fallback?.publicMilestones || [],
     onlineNow: row.responds_now,
     bio: row.bio || '',
     tags: [row.headline, ...(row.languages || [])].filter(Boolean),
@@ -779,8 +804,8 @@ function ConfirmDialog({ title, copy, confirmLabel, confirmClassName, busy, onCa
 }
 
 type PublicCategory = {
-  id: string; name: string; name_en: string; subcategories: string[]; subcategories_en?: string[]
-  image_url?: string | null; image_hidden?: boolean; icon_key?: string | null; subcategory_icons?: (string | null)[]
+  id: string; name: string; name_en: string; icon_key?: string | null; subcategories: string[]; subcategories_en?: string[]
+  image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
 }
 
 function Home({ resetVersion = 0 }: { resetVersion?: number }) {
@@ -827,7 +852,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
     return {
       id: row.id, label: row.name,
       accent: existing?.accent ?? categories[index % categories.length].accent, examples: row.subcategories,
-      imageUrl: row.image_url, imageHidden: row.image_hidden, iconKey: row.icon_key, subcategoryIcons: row.subcategory_icons,
+      iconKey: row.icon_key, imageUrl: row.image_url, imageHidden: row.image_hidden, subcategoryIcons: row.subcategory_icons,
     }
   }) ?? categories
   const isEnglish = i18n.resolvedLanguage?.startsWith('en') ?? false
@@ -1409,6 +1434,8 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
                 <BadgeCheck aria-hidden="true" /> Verificado
               </span>
             )}
+            {coach.featured && <PublicFeaturedBadge iconKey={coach.featuredIcon} compact />}
+            {!coach.featured && coach.risingStar && <RisingStarBadge iconKey={coach.risingStarIcon} compact />}
           </div>
         </div>
       </Link>
@@ -1816,7 +1843,22 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                   <BadgeCheck aria-hidden="true" /> Identidad y título verificados
                 </span>
               )}
+              {coach.featured && <PublicFeaturedBadge iconKey={coach.featuredIcon} />}
+              {coach.risingStar && <RisingStarBadge iconKey={coach.risingStarIcon} />}
             </div>
+            {(coach.publicMilestones || []).length > 0 && (
+              <div className="profile-milestones-strip" aria-label="Hitos y distinciones del entrenador">
+                {(coach.publicMilestones || []).map((item) => (
+                  <MilestoneBadge
+                    key={item.id}
+                    label={item.label}
+                    iconKey={item.icon_key}
+                    detail={item.description}
+                    kind={item.kind === 'manual' ? 'manual' : 'milestone'}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </header>
       )}
@@ -1878,8 +1920,23 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                     <BadgeCheck aria-hidden="true" /> Identidad y título verificados
                   </span>
                 )}
+                {coach.featured && <PublicFeaturedBadge iconKey={coach.featuredIcon} compact />}
+                {!coach.featured && coach.risingStar && <RisingStarBadge iconKey={coach.risingStarIcon} compact />}
               </div>
             </div>
+            {(coach.publicMilestones || []).length > 0 && (
+              <div className="profile-milestones-strip" aria-label="Hitos y distinciones del entrenador">
+                {(coach.publicMilestones || []).map((item) => (
+                  <MilestoneBadge
+                    key={item.id}
+                    label={item.label}
+                    iconKey={item.icon_key}
+                    detail={item.description}
+                    kind={item.kind === 'manual' ? 'manual' : 'milestone'}
+                  />
+                ))}
+              </div>
+            )}
           </header>
         )}
         {selectedService && format && (
@@ -4237,6 +4294,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     { key: 'overview', label: 'Resumen', icon: LayoutGrid },
     { key: 'requests', label: 'Solicitudes', icon: Inbox, badge: pendingRequestsCount || undefined, attention: pendingRequestsCount > 0 },
     { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
+    { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
     { key: 'profile', label: 'Perfil', icon: UserRound },
     { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
     { key: 'availability', label: 'Agenda', icon: CalendarDays },
@@ -4292,6 +4350,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
               data={overviewData}
               pendingRequestsCount={pendingRequestsCount}
               pendingReviewsCount={pendingReviewsCount}
+              recognition={proTabs.recognitionData}
             />
           )}
           {tab === 'requests' && (
@@ -4303,6 +4362,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             />
           )}
           {tab === 'reviews' && <CoachReviewsPanel store={proTabs} />}
+          {tab === 'recognition' && <CoachRecognitionPanel store={proTabs} />}
           {tab === 'profile' && (
             <CoachOnboarding
               accountProfile={profile}
@@ -4389,6 +4449,7 @@ function ProOverview({
   data,
   pendingRequestsCount,
   pendingReviewsCount,
+  recognition,
 }: {
   profile: Profile | null
   userId: string
@@ -4396,6 +4457,7 @@ function ProOverview({
   data: ProfessionalOverviewData
   pendingRequestsCount: number
   pendingReviewsCount: number
+  recognition: CoachRecognitionDashboard | null
 }) {
   const { coachProfile, services, bookings } = data
   const now = Date.now()
@@ -4544,6 +4606,24 @@ function ProOverview({
           <small>Estimación después de comisión</small>
         </div>
       </div>
+
+      {recognition?.tier && (
+        <section className="pro-recognition-summary" aria-label="Reconocimiento profesional">
+          <div className="pro-recognition-summary-left">
+            <RankCrestSvg tier={recognition.tier} size={38} />
+            <div>
+              <strong>{recognition.tier_label}</strong>
+              <small>
+                Comisión {recognition.effective_fee_percent} % · {euroPrice.format((recognition.lifetime_fee_savings_cents || 0) / 100)} ahorrados
+                {recognition.grace?.active ? ` · Gracia (${recognition.grace.days_remaining} d)` : ''}
+              </small>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => onTab('recognition')}>
+            Ver carrera <ArrowRight aria-hidden="true" />
+          </Button>
+        </section>
+      )}
 
       <section className="pro-checklist-card" aria-labelledby="pro-checklist-title">
         <div className="pro-checklist-head">
@@ -6243,6 +6323,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
           ['sessions', 'Incidencias'],
           ['feedback', 'Feedback'],
           ['catalog', 'Categorías'],
+          ['recognition', 'Reconocimiento'],
           ['matching', 'Matching'],
           ['business', 'Reservas y pagos'],
         ].map(([key, label]) => (
@@ -6462,6 +6543,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
           : [...(items ?? []), item])} />
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
+      {tab === 'recognition' && <AdminRecognition />}
       {tab === 'matching' && (
         <>
           <h2>Orden de matching</h2>

@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   getCategoryIcon,
   getTrainingIcon,
-  trainingIconGroups,
-  trainingIconOptions,
 } from './trainingIcons'
+import { iconCatalog, iconCatalogGroups } from './iconCatalog'
 
 describe('training icon registry', () => {
   it('assigns distinct, representative icons across martial arts and dance disciplines', () => {
@@ -63,11 +62,11 @@ describe('training icon registry', () => {
   })
 
   it('exposes a clean catalog of unique icon options grouped by theme', () => {
-    const ids = trainingIconOptions.map((option) => option.id)
-    const validGroups = new Set(trainingIconGroups.map((group) => group.id))
+    const ids = iconCatalog.map((option) => option.id)
+    const validGroups = new Set(iconCatalogGroups)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(new Set(trainingIconOptions.map((option) => option.group))).toEqual(validGroups)
-    for (const option of trainingIconOptions) {
+    expect(new Set(iconCatalog.map((option) => option.group))).toEqual(validGroups)
+    for (const option of iconCatalog) {
       expect(validGroups.has(option.group)).toBe(true)
       expect(option.id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     }

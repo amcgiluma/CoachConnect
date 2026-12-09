@@ -2,7 +2,10 @@ export type Mode = 'online' | 'presencial' | 'hibrido'
 
 export type Category = {
   id: string; label: string; examples: string[]; accent: string
-  imageUrl?: string | null; imageHidden?: boolean; iconKey?: string | null; subcategoryIcons?: (string | null)[]
+  iconKey?: string | null; imageUrl?: string | null; imageHidden?: boolean; subcategoryIcons?: (string | null)[]
+}
+export type PublicMilestone = {
+  id: string; code: string; label: string; description?: string; icon_key: string; kind: 'manual' | 'sessions' | 'seniority' | 'community'; achieved_at?: string | null
 }
 export type CoachService = {
   id?: string; name: string; detail: string; price: number; duration?: number; packageSize?: number
@@ -14,6 +17,7 @@ export type CoachService = {
 export type Coach = {
   id: string; name: string; initials: string; specialty: string; category: string; mode: Mode; city: string
   rating: number; reviews: number; price: number; response: string; nextSlot: string; verified: boolean
+  featured?: boolean; featuredIcon?: string; risingStar?: boolean; risingStarIcon?: string; publicMilestones?: PublicMilestone[]
   onlineNow: boolean; bio: string; tags: string[]; services: CoachService[]; matchReasons?: string[]
   avatarUrl?: string; avatarAvifUrl?: string; training?: CoachService
   videoProvider?: 'meet' | 'zoom' | 'custom'

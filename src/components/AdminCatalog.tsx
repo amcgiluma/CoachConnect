@@ -1,14 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { CheckCircle2, ChevronDown, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { CheckCircle2 } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
 import { getCategoryVisual } from '../lib/media'
-import {
-  getCategoryIcon,
-  getTrainingIcon,
-  trainingIconGroups,
-  trainingIconOptions,
-  type TrainingIconGroupId,
-} from './icons/trainingIcons'
+import { IconPicker } from './icons/IconPicker'
+import { getCategoryIcon, getTrainingIcon } from './icons/trainingIcons'
 import { Button } from './ui/button'
 
 export type AdminCategory = {
@@ -32,9 +27,6 @@ function categoryIdentifier(name: string) {
     .slice(0, 80).replace(/-$/, '')
 }
 
-function normalizeSearch(value: string) {
-  return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-}
 
 function CategoryRowDetails({
   item,
@@ -72,7 +64,6 @@ export function AdminCatalog({ categories, onSaved }: {
   onSaved: (category: AdminCategory) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const iconSearch = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState<AdminCategory | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<string | null>(null)
   const [subcategory, setSubcategory] = useState(false)
@@ -82,8 +73,6 @@ export function AdminCatalog({ categories, onSaved }: {
   const [customIdentifier, setCustomIdentifier] = useState<string | null>(null)
   const [sortOrder, setSortOrder] = useState('')
   const [iconKey, setIconKey] = useState('')
-  const [iconQuery, setIconQuery] = useState('')
-  const [iconGroup, setIconGroup] = useState<'all' | TrainingIconGroupId>('all')
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [removeImage, setRemoveImage] = useState(false)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
@@ -112,25 +101,9 @@ export function AdminCatalog({ categories, onSaved }: {
   const selectedParent = roots.find((item) => item.id === parentId)
   const identifier = customIdentifier ?? categoryIdentifier(name)
 
-  const selectedIconOption = trainingIconOptions.find((item) => item.id === iconKey)
   const AutoIcon = subcategory
     ? getTrainingIcon(name || identifier, selectedParent?.slug, null, selectedParent?.icon_key)
     : getCategoryIcon(identifier || name)
-  const ActiveIcon = selectedIconOption?.icon ?? AutoIcon
-  const selectedIconName = selectedIconOption?.name ?? (iconKey ? 'Icono no disponible' : 'Automático')
-
-  const filteredIcons = useMemo(() => {
-    const query = normalizeSearch(iconQuery)
-    return trainingIconOptions.filter((option) => {
-      if (iconGroup !== 'all' && option.group !== iconGroup) return false
-      if (!query) return true
-      const group = trainingIconGroups.find((item) => item.id === option.group)
-      return [option.name, option.id, group?.label ?? '', ...option.keywords]
-        .some((value) => normalizeSearch(value).includes(query))
-    })
-  }, [iconGroup, iconQuery])
-
-  const showAutoOption = iconGroup === 'all' && (!iconQuery.trim() || 'automatico'.includes(normalizeSearch(iconQuery)))
 
   const childrenByParent = new Map<string, AdminCategory[]>()
   for (const item of categories) {
@@ -158,8 +131,6 @@ export function AdminCatalog({ categories, onSaved }: {
     setCustomIdentifier(item?.slug ?? null)
     setSortOrder(item ? String(item.sort_order) : '')
     setIconKey(item?.icon_key ?? '')
-    setIconQuery('')
-    setIconGroup('all')
     setImageFile(null)
     setRemoveImage(false)
     setError('')
@@ -416,104 +387,15 @@ export function AdminCatalog({ categories, onSaved }: {
             </div>
 
             {mediaAvailable && (
-              <details className="admin-category-icons" key={editing?.id ?? 'new-icon'}>
-                <summary>
-                  <span className="admin-category-icon-summary-main">
-                    <ActiveIcon className="admin-category-icon-preview" aria-hidden="true" />
-                    <span className="admin-category-icon-summary-label">Icono</span>
-                    <span className="admin-category-icon-summary-value">{selectedIconName}</span>
-                  </span>
-                  <ChevronDown className="admin-category-icon-chevron" aria-hidden="true" />
-                </summary>
-
-                <div className="admin-category-icon-picker">
-                  <div className="admin-category-icon-filters">
-                    <div className="admin-category-icon-search">
-                      <Search aria-hidden="true" />
-                      <input
-                        ref={iconSearch}
-                        type="search"
-                        aria-label="Buscar icono"
-                        placeholder="Buscar icono"
-                        value={iconQuery}
-                        onChange={(event) => setIconQuery(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') event.preventDefault()
-                        }}
-                      />
-                      {iconQuery && (
-                        <button
-                          type="button"
-                          className="admin-category-icon-clear"
-                          aria-label="Limpiar búsqueda de iconos"
-                          onClick={() => {
-                            setIconQuery('')
-                            iconSearch.current?.focus()
-                          }}
-                        >
-                          <X aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                    <select
-                      aria-label="Temática de los iconos"
-                      value={iconGroup}
-                      onChange={(event) => setIconGroup(event.target.value as typeof iconGroup)}
-                    >
-                      <option value="all">Todas las temáticas</option>
-                      {trainingIconGroups.map((group) => (
-                        <option key={group.id} value={group.id}>{group.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="admin-category-icon-grid" role="radiogroup" aria-label="Iconos disponibles">
-                    {showAutoOption && (
-                      <label className="admin-category-icon-label">
-                        <input
-                          className="sr-only"
-                          type="radio"
-                          name="category-icon"
-                          checked={!iconKey}
-                          onChange={() => setIconKey('')}
-                        />
-                        <AutoIcon aria-hidden="true" />
-                        <span>Automático</span>
-                      </label>
-                    )}
-                    {filteredIcons.map(({ id, name: iconName, icon: Icon }) => (
-                      <label className="admin-category-icon-label" key={id}>
-                        <input
-                          className="sr-only"
-                          type="radio"
-                          name="category-icon"
-                          checked={iconKey === id}
-                          onChange={() => setIconKey(id)}
-                        />
-                        <Icon aria-hidden="true" />
-                        <span>{iconName}</span>
-                      </label>
-                    ))}
-                  </div>
-
-                  {!showAutoOption && !filteredIcons.length && (
-                    <div className="admin-category-icon-empty">
-                      <p role="status">No se han encontrado iconos.</p>
-                      <button
-                        type="button"
-                        className="text-button visible-text-button"
-                        onClick={() => {
-                          setIconQuery('')
-                          setIconGroup('all')
-                          iconSearch.current?.focus()
-                        }}
-                      >
-                        Ver todos los iconos
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </details>
+              <div className="admin-category-icons">
+                <IconPicker
+                  key={`${editing?.id ?? 'new'}-${subcategory ? 'sub' : 'root'}`}
+                  value={iconKey}
+                  onChange={setIconKey}
+                  autoIcon={AutoIcon}
+                  disabled={busy}
+                />
+              </div>
             )}
 
             {mediaAvailable && !subcategory && (

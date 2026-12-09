@@ -6,9 +6,10 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import type { Category } from './data'
-import { getTrainingIcon, type TrainingIconComponent } from './components/icons/trainingIcons'
+import type { CatalogIcon } from './components/icons/iconCatalog'
+import { getTrainingIcon } from './components/icons/trainingIcons'
 
-export type QuestionnaireOption = { label: string; icon: TrainingIconComponent }
+export type QuestionnaireOption = { label: string; icon: CatalogIcon }
 export type QuestionnaireStep = {
   title: string
   key: 'subcategory' | 'mode' | 'city' | 'budget' | 'language'
