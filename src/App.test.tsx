@@ -172,7 +172,7 @@ describe('CoachConnect', () => {
     expect(document.querySelector('.home-category-photo.is-selected img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
     fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
-    expect(screen.getByRole('button', { name: /jiu-jitsu/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /jiu-jitsu/i }).querySelector('.lucide-bike')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /muay thai/i })).not.toBeInTheDocument()
   })
 
@@ -235,7 +235,7 @@ describe('CoachConnect', () => {
     expect(screen.getByRole('heading', { name: /qué presupuesto tienes/i })).toBeInTheDocument()
   })
 
-  it('renders clean questionnaire options without decorative icons', () => {
+  it('shows contextual symbols in the questionnaire options', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
@@ -243,8 +243,8 @@ describe('CoachConnect', () => {
 
     const online = screen.getByRole('button', { name: /online/i })
     const inPerson = screen.getByRole('button', { name: /presencial/i })
-    expect(online.querySelector('svg')).toBeNull()
-    expect(inPerson.querySelector('svg')).toBeNull()
+    expect(online.querySelector('svg')).toBeInTheDocument()
+    expect(inPerson.querySelector('svg')).toBeInTheDocument()
   })
 
   it('changes the selected category and photo with the keyboard', () => {
@@ -277,16 +277,16 @@ describe('CoachConnect', () => {
     expect(screen.queryByRole('button', { name: /avance automático/i })).not.toBeInTheDocument()
   })
 
-  it('lists martial arts options cleanly without decorative icons', () => {
+  it('uses distinct, meaningful martial arts symbols', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
 
-    for (const label of ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu']) {
-      const btn = screen.getByRole('button', { name: new RegExp(label, 'i') })
-      expect(btn).toBeInTheDocument()
-      expect(btn.querySelector('svg')).toBeNull()
-    }
+    const iconClasses = ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu'].map((label) =>
+      screen.getByRole('button', { name: new RegExp(label, 'i') }).querySelector('svg')?.getAttribute('class'),
+    )
+    expect(new Set(iconClasses).size).toBe(4)
+    expect(iconClasses.join(' ')).not.toMatch(/shield-check|activity/)
   })
 
   it('opens the professional portal', async () => {

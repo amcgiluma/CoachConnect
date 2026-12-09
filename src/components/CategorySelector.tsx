@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type TouchEvent } from 'react'
+import { ArrowDown, ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { Category } from '../data'
 import { categoryImageSize, getCategoryVisual } from '../lib/media'
+import { getCategoryIcon } from './icons/trainingIcons'
 import { Button } from './ui/button'
 import './CategorySelector.css'
 
@@ -33,9 +35,11 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const [playing, setPlaying] = useState(!initialCategoryId && !reducedMotion)
   const [visible, setVisible] = useState(!document.hidden)
   const [inView, setInView] = useState(true)
+  const [downwardCue, setDownwardCue] = useState(false)
   const scene = useRef<HTMLDivElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
+  const featuredCue = useRef<HTMLAnchorElement>(null)
   const wheel = useRef({ time: -Infinity, lastSwitch: -Infinity, direction: 0, distance: 0, moved: false })
   const lastPageScroll = useRef(-Infinity)
   const touchSwipe = useRef({ active: false, startX: 0, startY: 0, lastX: 0, locked: false, horizontal: false })
@@ -152,6 +156,38 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     }
   }, [categories.length, preview.index])
 
+  useEffect(() => {
+    if (reducedMotion || !visible || !inView) return
+    const element = scene.current
+    if (!element) return
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
+    if (!finePointer.matches) return
+
+    function onMove(event: PointerEvent) {
+      if (event.pointerType === 'touch') return
+      const cueEl = featuredCue.current
+      if (cueEl) {
+        const cueRect = cueEl.getBoundingClientRect()
+        const nearX = Math.max(cueRect.left, Math.min(event.clientX, cueRect.right))
+        const nearY = Math.max(cueRect.top, Math.min(event.clientY, cueRect.bottom))
+        setDownwardCue(Math.hypot(event.clientX - nearX, event.clientY - nearY) <= 130)
+      } else {
+        setDownwardCue(false)
+      }
+    }
+
+    function onLeave() {
+      setDownwardCue(false)
+    }
+
+    element.addEventListener('pointermove', onMove, { passive: true })
+    element.addEventListener('pointerleave', onLeave)
+    return () => {
+      element.removeEventListener('pointermove', onMove)
+      element.removeEventListener('pointerleave', onLeave)
+    }
+  }, [inView, reducedMotion, visible])
+
   function choose(index: number, direction = Math.sign(index - preview.index)) {
     setPlaying(false)
     if (index !== preview.index) {
@@ -229,6 +265,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     choose(nextIndex, direction)
   }
 
+  const cueLit = downwardCue
   if (!active) return null
 
   return (
@@ -239,7 +276,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       onPointerDownCapture={() => setPlaying(false)}
     >
       <div
-        className="home-category-scene"
+        className={`home-category-scene${cueLit ? ' is-downward-active' : ''}`}
         ref={scene}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -284,6 +321,8 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
           <div className="home-category-grain" />
         </div>
 
+        <div className="home-downward-horizon" aria-hidden="true" />
+
         <div className="home-category-layout">
           <div className="home-category-rail">
             <h1 id="home-category-question">{t('home.question')}</h1>
@@ -295,6 +334,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
               onKeyDown={handleCategoryKeys}
             >
               {categories.map((item, index) => {
+                const Icon = getCategoryIcon(item.id)
                 const selected = index === preview.index
                 return (
                   <button
@@ -306,6 +346,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                     tabIndex={selected ? 0 : -1}
                     onClick={() => choose(index)}
                   >
+                    <Icon aria-hidden="true" />
                     <span>{item.label}</span>
                   </button>
                 )
@@ -325,7 +366,8 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
                 <p>{active.examples.join(' · ')}</p>
               </div>
               <Button className="home-category-search" size="lg" type="button" onClick={() => onSelect(active)}>
-                {t('home.search')}
+                <span>{t('home.search')}</span>
+                <ArrowRight aria-hidden="true" />
               </Button>
             </div>
             <div className="home-mobile-dots" aria-hidden="true">
@@ -338,10 +380,13 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
 
         {showFeaturedPreview && (
           <a
-            className="home-featured-cue"
+            ref={featuredCue}
+            className={`home-featured-cue${cueLit ? ' is-lit' : ''}`}
             href="#home-featured"
           >
-            {t('home.featured')}
+            <span className="home-featured-cue-line" aria-hidden="true" />
+            <span>{t('home.featured')}</span>
+            <ArrowDown aria-hidden="true" />
           </a>
         )}
       </div>

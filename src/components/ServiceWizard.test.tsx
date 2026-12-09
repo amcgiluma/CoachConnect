@@ -95,7 +95,7 @@ describe('ServiceWizard', () => {
     fireEvent.change(combobox, { target: { value: 'boxeo' } })
     fireEvent.click(screen.getByRole('option', { name: /boxeo/i }))
     fireEvent.change(screen.getByLabelText(/nombre de la oferta/i), { target: { value: 'Boxeo técnico 1:1' } })
-    fireEvent.click(screen.getByRole('button', { name: /^presencial$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /presencial entrenamiento cara a cara/i }))
     fireEvent.change(screen.getByLabelText(/zona pública aproximada/i), { target: { value: 'Chamberí, Madrid' } })
 
     fireEvent.click(screen.getByRole('button', { name: /continuar/i }))

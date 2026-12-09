@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, FileCheck2, Video } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, ApiError } from '../lib/api'
 import { Button } from './ui/button'
@@ -84,7 +85,7 @@ export function AdminValidationQueue({ page, onPageChange }: { page: number; onP
           {queue.items.map((item) => (
             <li key={item.coach_id}>
               <div>
-                <Link to={`/admin?coach=${item.coach_id}&page=${page}`}>{item.display_name}</Link>
+                <Link to={`/admin?coach=${item.coach_id}&page=${page}`}>{item.display_name}<ArrowRight aria-hidden="true" /></Link>
                 <p><SubmissionDate date={item.submitted_at} /></p>
               </div>
               <div className="admin-validation-badges">
@@ -133,6 +134,7 @@ function ReviewSubmission({ item, kind, title, current = true, onReview }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const downloadPath = kind === 'credential' ? 'credentials' : 'video-submissions'
+  const Icon = kind === 'credential' ? FileCheck2 : Video
   const canReview = current && item.status === 'pending'
   const actionGroup = useRef<HTMLDivElement>(null)
   const reasonField = useRef<HTMLTextAreaElement>(null)
@@ -170,7 +172,7 @@ function ReviewSubmission({ item, kind, title, current = true, onReview }: {
   return (
     <li className="admin-submission">
       <div className="admin-submission-header">
-        <strong>{title}</strong>
+        <div><Icon aria-hidden="true" /><strong>{title}</strong></div>
         <span ref={statusLabel} tabIndex={-1} className={`status-pill status-${item.status === 'approved' ? 'verified' : item.status === 'rejected' ? 'rejected' : 'credentials_submitted'}`}>{substituted ? 'Sustituido' : labels[item.status]}</span>
       </div>
       <p>{item.created_at ? <>Enviado el <SubmissionDate date={item.created_at} /></> : 'Fecha de envío desconocida'}</p>
@@ -244,7 +246,7 @@ export function AdminCoachValidation({ coachId, backTo, fromUsers, onVerificatio
 
   return (
     <section className="admin-validation" aria-labelledby="coach-validation-title">
-      <Link to={backTo} className="admin-validation-back">{fromUsers ? 'Volver a usuarios' : 'Volver a solicitudes'}</Link>
+      <Link to={backTo} className="admin-validation-back"><ArrowLeft aria-hidden="true" />{fromUsers ? 'Volver a usuarios' : 'Volver a solicitudes'}</Link>
       <div className="admin-validation-heading">
         <h2 id="coach-validation-title">{data?.display_name || 'Ficha de validación'}</h2>
         {data && <span className={`status-pill status-${data.verification_status}`}>{verificationLabels[data.verification_status] || data.verification_status}</span>}

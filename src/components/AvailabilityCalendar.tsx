@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react'
 
 type CalendarSlot = {
   starts_at: string
@@ -119,7 +119,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
 
   return <div className="availability-calendar">
     <div className="availability-calendar-head">
-      <span>{periodLabel}</span>
+      <span><CalendarDays aria-hidden="true" /> {periodLabel}</span>
       <div className="calendar-view-controls">
         <button type="button" className={view === 'week' ? 'active' : ''} aria-pressed={view === 'week'} onClick={() => changeView('week')}>Semana</button>
         <button type="button" className={view === 'month' ? 'active' : ''} aria-pressed={view === 'month'} onClick={() => changeView('month')}>Mes</button>
@@ -147,7 +147,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
       </button> : <span key={`empty-${index}`} />)}
     </div>}
     {activeDay && <div className="availability-times">
-      <p>{activeDay.date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <p><Clock3 aria-hidden="true" /> {activeDay.date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <div className="slot-grid" role="group" aria-label="Horas disponibles">
         {activeDay.slots.map((slot) => <button key={slot.starts_at} type="button" className={selectedValues.includes(slot.starts_at) ? 'selected' : ''} aria-pressed={selectedValues.includes(slot.starts_at)} onClick={() => onChange(slot.starts_at)}>
           {new Date(slot.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}

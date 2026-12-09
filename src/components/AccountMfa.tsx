@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Factor } from '@supabase/supabase-js'
-import { Check, Copy, Download, LoaderCircle, Pencil, Trash2 } from 'lucide-react'
+import {
+  Check, Copy, Download, KeyRound, LoaderCircle, Pencil, Plus,
+  RefreshCw, ShieldAlert, ShieldCheck, Smartphone, Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../auth'
 import { api } from '../lib/api'
@@ -921,6 +924,7 @@ export function MfaSettings() {
               type="button"
               onClick={() => { setMessage(''); setAdding(true) }}
             >
+              <ShieldCheck aria-hidden="true" />
               {t('mfa.add')}
             </button>
           </div>
@@ -934,6 +938,7 @@ export function MfaSettings() {
                 <div className="mfa-settings-badges">
                   {factors.length > 0 && (
                     <span className="mfa-pill mfa-pill-active">
+                      <ShieldCheck aria-hidden="true" />
                       {t('mfa.activeBadge')}
                     </span>
                   )}
@@ -951,6 +956,7 @@ export function MfaSettings() {
                 type="button"
                 onClick={() => { setMessage(''); setConfirmRegenerate(false); setAdding(true) }}
               >
+                <Plus aria-hidden="true" />
                 {t(factors.length ? 'mfa.addBackup' : 'mfa.add')}
               </button>
             )}
@@ -988,9 +994,14 @@ export function MfaSettings() {
                 return (
                   <li key={factor.id}>
                     <div className="mfa-factor-row">
-                      <div className="mfa-factor-meta">
-                        <strong>{displayName}</strong>
-                        {required && factors.length === 1 && <small>{t('mfa.adminLastFactorNote')}</small>}
+                      <div className="mfa-factor-left">
+                        <span className="mfa-factor-icon" aria-hidden="true">
+                          <Smartphone />
+                        </span>
+                        <div className="mfa-factor-meta">
+                          <strong>{displayName}</strong>
+                          {required && factors.length === 1 && <small>{t('mfa.adminLastFactorNote')}</small>}
+                        </div>
                       </div>
                       {!adding && !removingId && !renamingId && !freshCodes && (
                         <div className="mfa-factor-actions">
@@ -1080,6 +1091,7 @@ export function MfaSettings() {
 
           {state === 'ready' && factors.length === 1 && !adding && !removingId && !freshCodes && (
             <div className="mfa-backup-tip">
+              <ShieldAlert aria-hidden="true" />
               <div>
                 <strong>{t('mfa.secondMfaTitle')}</strong>
                 <p>{t('mfa.secondMfaCopy')}</p>
@@ -1089,6 +1101,7 @@ export function MfaSettings() {
                 type="button"
                 onClick={() => { setMessage(''); setConfirmRegenerate(false); setAdding(true) }}
               >
+                <Plus aria-hidden="true" />
                 {t('mfa.addBackup')}
               </button>
             </div>
@@ -1107,7 +1120,10 @@ export function MfaSettings() {
             <div className="mfa-recovery-panel">
               <div className="mfa-recovery-panel-head">
                 <div>
-                  <h3>{t('mfa.recoveryTitle')}</h3>
+                  <h3>
+                    <KeyRound aria-hidden="true" />
+                    {t('mfa.recoveryTitle')}
+                  </h3>
                   <p>{t('mfa.recoveryCopy')}</p>
                 </div>
                 <div className="mfa-actions">
@@ -1129,6 +1145,7 @@ export function MfaSettings() {
                       disabled={regenerating}
                       onClick={() => { setRecoveryError(''); setConfirmRegenerate(true) }}
                     >
+                      <RefreshCw aria-hidden="true" />
                       {t(recoveryStatus?.total ? 'mfa.recoveryRegenerate' : 'mfa.recoveryGenerate')}
                     </button>
                   )}

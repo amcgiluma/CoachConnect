@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { LoaderCircle, ShieldAlert, X } from 'lucide-react'
+import { KeyRound, LoaderCircle, RefreshCw, ShieldAlert, ShieldCheck, Smartphone, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { Button } from './ui/button'
@@ -160,7 +160,10 @@ export function AdminUserMfaPanel({
             <>
               <div className="admin-mfa-metrics">
                 <div className="admin-mfa-metric">
-                  <span className="admin-mfa-metric-label">Autenticadores TOTP</span>
+                  <span className="admin-mfa-metric-label">
+                    <ShieldCheck aria-hidden="true" />
+                    Autenticadores TOTP
+                  </span>
                   <strong>{verifiedFactors.length} / {summary.max_factors}</strong>
                   <small>
                     {summary.mfa_required
@@ -172,7 +175,10 @@ export function AdminUserMfaPanel({
                 </div>
 
                 <div className="admin-mfa-metric">
-                  <span className="admin-mfa-metric-label">Códigos de seguridad</span>
+                  <span className="admin-mfa-metric-label">
+                    <KeyRound aria-hidden="true" />
+                    Códigos de seguridad
+                  </span>
                   <strong>
                     {summary.recovery_codes.total > 0
                       ? `${summary.recovery_codes.remaining} / ${summary.recovery_codes.total}`
@@ -210,6 +216,9 @@ export function AdminUserMfaPanel({
                         <li className="admin-mfa-item" key={factor.id}>
                           <div className="admin-mfa-item-row">
                             <div className="admin-mfa-item-meta">
+                              <span className="mfa-factor-icon" aria-hidden="true">
+                                <Smartphone />
+                              </span>
                               <div>
                                 <div className="admin-mfa-item-title">
                                   <strong>{label}</strong>
@@ -228,6 +237,7 @@ export function AdminUserMfaPanel({
                                 disabled={Boolean(busyAction)}
                                 onClick={() => { setConfirmResetCodes(false); setConfirmFactorId(factor.id) }}
                               >
+                                <Trash2 aria-hidden="true" />
                                 Quitar MFA
                               </button>
                             )}
@@ -281,6 +291,7 @@ export function AdminUserMfaPanel({
                       disabled={Boolean(busyAction)}
                       onClick={() => { setConfirmFactorId(null); setConfirmResetCodes(true) }}
                     >
+                      <RefreshCw aria-hidden="true" />
                       Resetear códigos
                     </button>
                   )}

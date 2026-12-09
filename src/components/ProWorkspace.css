@@ -242,6 +242,17 @@
   background: var(--success-surface);
 }
 
+.pro-attention-card > svg:first-child {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--warning-ink);
+}
+
+.pro-attention-card.tone-info > svg:first-child {
+  color: var(--success-ink);
+}
+
 .pro-attention-card:hover {
   border-color: var(--ink);
 }
@@ -271,6 +282,11 @@
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.pro-attention-cta svg {
+  width: 16px;
+  height: 16px;
 }
 
 .pro-kpi-grid {
@@ -1262,6 +1278,13 @@
   background: var(--success-surface);
 }
 
+.wizard-choice-card > svg:first-child {
+  width: 20px;
+  height: 20px;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+
 .wizard-choice-card strong {
   font-size: 14px;
   font-weight: 700;
@@ -1478,6 +1501,12 @@
   background: var(--surface-muted);
 }
 
+.wizard-back-btn svg,
+.wizard-save-early-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
 /* Hierarchical Searchable Specialty Picker */
 .specialty-picker {
   border: 1px solid var(--line);
@@ -1514,6 +1543,21 @@
   background: var(--success-surface);
 }
 
+.specialty-selected-icon {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--acid);
+  color: var(--on-acid);
+}
+
+.specialty-selected-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
 .specialty-selected-copy {
   flex: 1;
   min-width: 0;
@@ -1543,6 +1587,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.specialty-clear-btn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .specialty-search-shell {
@@ -1621,6 +1670,21 @@
   background: var(--success-surface);
 }
 
+.specialty-result-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.specialty-result-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
 .specialty-result-copy {
   flex: 1;
   min-width: 0;
@@ -1643,6 +1707,12 @@
   width: 16px;
   height: 16px;
   color: var(--success-ink);
+}
+
+.specialty-result-arrow {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
 }
 
 .specialty-search-empty {
@@ -1702,6 +1772,12 @@
 .specialty-category-chip small {
   font: 700 11px var(--mono);
   opacity: .75;
+}
+
+.specialty-category-chip svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 
 .specialty-subcategories {
@@ -1783,12 +1859,18 @@
 
 .pro-content .service-manager-list article {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
   align-items: start;
   gap: 16px;
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 20px 24px;
+}
+
+.pro-content .service-manager-icon {
+  width: 52px;
+  height: 52px;
+  font-size: 15px;
 }
 
 .pro-content .service-manager-copy {
@@ -1949,8 +2031,12 @@
     grid-template-columns: 1fr;
   }
   .pro-content .service-manager-list article {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr);
     padding: 16px;
+  }
+  .pro-content .service-manager-icon {
+    width: 44px;
+    height: 44px;
   }
   .pro-content .service-manager-actions {
     grid-column: 1 / -1;

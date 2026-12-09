@@ -4,10 +4,10 @@ import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation, useN
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
-  ArrowRight, BadgeCheck, Ban, Bell, Briefcase, CalendarDays, Check, ChevronDown,
-  ChevronLeft, ChevronRight, Clock3, CreditCard, Inbox, LayoutGrid,
-  Flag, LoaderCircle, LogOut, MapPin, MessageSquareOff, Paperclip, Search, Send,
-  SunMoon, Star, Unlock, UserRound, X, Zap,
+  ArrowLeft, ArrowRight, BadgeCheck, Ban, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
+  ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Inbox, LayoutGrid,
+  LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
+  ShieldAlert, ShieldCheck, Sparkles, Star, SunMoon, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
@@ -571,11 +571,12 @@ function FeedbackReminderBanner() {
   const pendingActions = Number(item.needs_outcome) + Number(item.needs_review)
   const pendingDate = new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })
   return <aside className="feedback-reminder-banner" aria-live="polite">
+    <BadgeCheck aria-hidden="true" />
     <span>
       <strong>{items.length === 1 ? '1 sesión pendiente de cerrar' : `${items.length} sesiones pendientes de cerrar`}</strong>
       <small><time dateTime={item.booking.starts_at}>{pendingDate}</time>, {pendingActions === 2 ? 'confirma el resultado y valora la sesión.' : item.needs_outcome ? 'confirma el resultado.' : 'deja tu valoración.'}</small>
     </span>
-    <Link to={item.action_url}>{pendingActions === 2 ? 'Confirmar y valorar' : item.needs_outcome ? 'Confirmar resultado' : 'Valorar sesión'}</Link>
+    <Link to={item.action_url}>{pendingActions === 2 ? 'Confirmar y valorar' : item.needs_outcome ? 'Confirmar resultado' : 'Valorar sesión'} <ArrowRight aria-hidden="true" /></Link>
   </aside>
 }
 
@@ -677,7 +678,7 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
                 onMouseEnter={() => workspace?.prefetchSection('profile')}
                 onFocus={() => workspace?.prefetchSection('profile')}
               >
-                {t('nav.account')}
+                <UserRound aria-hidden="true" /> {t('nav.account')}
               </Link>
               <button className="icon-button logout-button" onClick={() => setLogoutOpen(true)} aria-label="Cerrar sesión">
                 <LogOut />
@@ -685,7 +686,7 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
             </div>
           ) : (
             <button className="login-button" onClick={onAuth}>
-              {t('nav.login')}
+              <UserRound aria-hidden="true" /> {t('nav.login')}
             </button>
           )}
         </nav>
@@ -816,7 +817,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
         <QuestionnaireContext category={category} answers={answers} onChange={() => setStep(0)} />
         <div className="question-wrap">
           <button type="button" className="back-link" onClick={() => setStep(Math.max(0, step - 1))}>
-            Atrás
+            <ArrowLeft aria-hidden="true" /> Atrás
           </button>
           {current?.kind === 'location' ? <LocationQuestion title={current.title} initialValue={answers.city} onSelect={(value) => answer(current.key, value)} /> : current ? <Question title={current.title} options={current.options} onSelect={(value) => answer(current.key, value)} /> : null}
         </div>
@@ -847,9 +848,14 @@ function QuestionnaireContext({ category, answers, onChange }: { category: Categ
 }
 
 function OptionButton({ option, onSelect }: { option: QuestionnaireOption; onSelect: () => void }) {
+  const Icon = option.icon
   return (
     <button type="button" className="option-card" onClick={onSelect}>
+      <span className="option-icon" aria-hidden="true">
+        <Icon />
+      </span>
       <strong>{option.label}</strong>
+      <ArrowRight aria-hidden="true" />
     </button>
   )
 }
@@ -984,11 +990,11 @@ function LocationQuestion({ title, initialValue, onSelect }: { title: string; in
         {selectedLocation && <span className="location-confirmed"><Check aria-hidden="true" /> Ubicación seleccionada</span>}
       </div>
       <div className="location-suggestions" id="location-suggestions" role="listbox" aria-label="Coincidencias de ubicación">
-        {suggestions.map((suggestion) => <button type="button" role="option" aria-selected="false" key={suggestion.id} onClick={() => chooseLocation(suggestion)}><span><strong>{suggestion.name}</strong><small>{suggestion.detail}</small></span></button>)}
+        {suggestions.map((suggestion) => <button type="button" role="option" aria-selected="false" key={suggestion.id} onClick={() => chooseLocation(suggestion)}><MapPin aria-hidden="true" /><span><strong>{suggestion.name}</strong><small>{suggestion.detail}</small></span><ArrowRight aria-hidden="true" /></button>)}
       </div>
       <small>Resultados de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>.</small>
     </form>
-    <button type="button" className="location-online" onClick={() => onSelect('Cualquier lugar si es online')}><strong>Cualquier lugar si es online</strong></button>
+    <button type="button" className="location-online" onClick={() => onSelect('Cualquier lugar si es online')}><span className="option-icon" aria-hidden="true"><Globe2 /></span><strong>Cualquier lugar si es online</strong><ArrowRight aria-hidden="true" /></button>
   </div>
 }
 
@@ -1070,7 +1076,7 @@ function Results() {
     <section className="results-screen">
       <div className="results-head">
         <Link className="back-link" to="/">
-          Cambiar búsqueda
+          <ArrowLeft aria-hidden="true" /> Cambiar búsqueda
         </Link>
         <div className="results-title">
           <h1>
@@ -1125,7 +1131,7 @@ function Results() {
             <ChevronDown aria-hidden="true" />
           </label>
           <button className={`map-toggle ${mapOpen ? 'active' : ''}`} onClick={() => setMapOpen(!mapOpen)}>
-            {mapOpen ? 'Ocultar mapa' : 'Ver mapa'}
+            <MapPin aria-hidden="true" /> {mapOpen ? 'Ocultar mapa' : 'Ver mapa'}
           </button>
         </div>
       </div>
@@ -1203,6 +1209,7 @@ function CoachCard({ coach, rank, onClick }: { coach: Coach; rank: number; onCli
           </strong>
         </div>
       </div>
+      <ArrowRight className="card-arrow" aria-hidden="true" />
     </article>
   )
 }
@@ -1387,13 +1394,13 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     <section className={`profile-screen ${preview ? 'is-preview' : ''}`}>
       {preview && (
         <div className="preview-banner">
-          <span>Así ven tu perfil los clientes</span>
+          <span><Eye aria-hidden="true" /> Así ven tu perfil los clientes</span>
           <small>La reserva y el contacto están desactivados en la previsualización.</small>
           <Link to="/profesional">Volver a editar</Link>
         </div>
       )}
       <Link className="back-link" to={preview ? '/profesional' : '/buscar'}>
-        {preview ? 'Volver al panel' : 'Volver a resultados'}
+        <ArrowLeft aria-hidden="true" /> {preview ? 'Volver al panel' : 'Volver a resultados'}
       </Link>
       <div className="profile-hero">
         <CoachAvatar coach={coach} className="profile-avatar" eager />
@@ -1526,7 +1533,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           {!preview && coach.services.length > 0 && (packageId || coach.services[service]?.offerType === 'recurring_plan' || !coach.services[service]?.packageSize || coach.services[service]!.packageSize! <= 1) && (
             <>
               <p className="calendar-heading">
-                {flexibleRecurring ? 'Elige las fechas del plan' : coach.services[service]?.offerType === 'recurring_plan' ? 'Horarios para la serie' : 'Horarios disponibles'}
+                <CalendarDays aria-hidden="true" /> {flexibleRecurring ? 'Elige las fechas del plan' : coach.services[service]?.offerType === 'recurring_plan' ? 'Horarios para la serie' : 'Horarios disponibles'}
               </p>
               <AvailabilityCalendar
                 slots={slots}
@@ -1564,10 +1571,10 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             {busy && <LoaderCircle className="spin" aria-hidden="true" />} {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? `Reservar ${selectedService.packageSize} fechas y pagar` : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar y pagar') : 'Pendiente de verificación'}
           </Button>
           <button className="chat-cta" onClick={contact} disabled={preview || ownProfile}>
-            Preguntar antes de reservar
+            <MessageCircle aria-hidden="true" /> Preguntar antes de reservar
           </button>
           <p className="booking-note">
-            {preview ? 'Completa los pasos de publicación para activar reservas y mensajes.' : coach.services[service]?.bookingMode === 'request' ? 'El cargo queda autorizado y solo se captura si el entrenador acepta en 12 horas.' : 'La dirección exacta nunca se muestra antes de confirmar.'}
+            <ShieldCheck aria-hidden="true" /> {preview ? 'Completa los pasos de publicación para activar reservas y mensajes.' : coach.services[service]?.bookingMode === 'request' ? 'El cargo queda autorizado y solo se captura si el entrenador acepta en 12 horas.' : 'La dirección exacta nunca se muestra antes de confirmar.'}
           </p>
         </aside>
       </div>
@@ -1650,7 +1657,7 @@ function QuickChat({ coach, onClose }: { coach: Coach; onClose: () => void }) {
         </div>
         {conversationId && (
           <Link className="chat-open-link" to={`/mensajes?conversation=${conversationId}`} onClick={onClose}>
-            Abrir conversación completa
+            Abrir conversación completa <ArrowRight aria-hidden="true" />
           </Link>
         )}
         <form className="chat-composer" onSubmit={send}>
@@ -1965,34 +1972,35 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
         <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar"><X /></button>
       </header>
       <div className="booking-detail-lead">
+        <CalendarDays aria-hidden="true" />
         <div><strong>{startsAt.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</strong><span>{startsAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}–{endsAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span></div>
       </div>
       <dl className="booking-detail-grid">
-        <div><dt>{perspective === 'coach' ? 'Cliente' : 'Entrenador'}</dt><dd>{counterpart}</dd></div>
-        <div><dt>Duración</dt><dd>{duration} minutos</dd></div>
-        <div><dt>Importe</dt><dd>{booking.amount_cents ? `${(booking.amount_cents / 100).toLocaleString('es-ES', { minimumFractionDigits: 2 })} €` : 'Incluida en bono o plan'}</dd></div>
-        <div><dt>Modalidad</dt><dd>{booking.coach_services?.mode || booking.meeting_provider || 'Según el servicio'}</dd></div>
+        <div><dt><UserRound aria-hidden="true" /> {perspective === 'coach' ? 'Cliente' : 'Entrenador'}</dt><dd>{counterpart}</dd></div>
+        <div><dt><Clock3 aria-hidden="true" /> Duración</dt><dd>{duration} minutos</dd></div>
+        <div><dt><CreditCard aria-hidden="true" /> Importe</dt><dd>{booking.amount_cents ? `${(booking.amount_cents / 100).toLocaleString('es-ES', { minimumFractionDigits: 2 })} €` : 'Incluida en bono o plan'}</dd></div>
+        <div><dt><Video aria-hidden="true" /> Modalidad</dt><dd>{booking.coach_services?.mode || booking.meeting_provider || 'Según el servicio'}</dd></div>
       </dl>
       <div className="booking-training-detail">
         <h3>Detalles del entrenamiento</h3>
         <p>{booking.notes || booking.coach_services?.description || 'No hay indicaciones adicionales para esta sesión.'}</p>
       </div>
-      {booking.private_location && <div className="booking-training-detail booking-location-detail"><h3>Lugar confirmado</h3><p><strong>{booking.private_location.address_line}, {booking.private_location.locality}{booking.private_location.postal_code ? `, ${booking.private_location.postal_code}` : ''}</strong></p>{booking.private_location.instructions && <small>{booking.private_location.instructions}</small>}</div>}
-      {!booking.private_location && booking.coach_services?.mode !== 'online' && <div className="booking-training-detail booking-location-detail"><h3>Ubicación</h3><p>{booking.coach_services?.public_area_label || 'La dirección exacta se acordará antes de la sesión.'}</p></div>}
-      {pendingReschedule && <div className="reschedule-status"><span><strong>{pendingReschedule.proposed_by === ownId ? 'Esperando respuesta a tu propuesta' : 'Te han propuesto un nuevo horario'}</strong><small>{new Date(pendingReschedule.proposed_starts_at).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}{pendingReschedule.reason ? `. ${pendingReschedule.reason}` : ''}</small></span>{pendingReschedule.proposed_by !== ownId && <div><button type="button" className="text-button visible-text-button" disabled={busy} onClick={() => decideReschedule('reject')}>Rechazar</button><Button type="button" disabled={busy} onClick={() => decideReschedule('accept')}>Aceptar</Button></div>}</div>}
+      {booking.private_location && <div className="booking-training-detail booking-location-detail"><h3>Lugar confirmado</h3><p><MapPin aria-hidden="true" /> <strong>{booking.private_location.address_line}, {booking.private_location.locality}{booking.private_location.postal_code ? `, ${booking.private_location.postal_code}` : ''}</strong></p>{booking.private_location.instructions && <small>{booking.private_location.instructions}</small>}</div>}
+      {!booking.private_location && booking.coach_services?.mode !== 'online' && <div className="booking-training-detail booking-location-detail"><h3>Ubicación</h3><p><MapPin aria-hidden="true" /> {booking.coach_services?.public_area_label || 'La dirección exacta se acordará antes de la sesión.'}</p></div>}
+      {pendingReschedule && <div className="reschedule-status"><CalendarDays aria-hidden="true" /><span><strong>{pendingReschedule.proposed_by === ownId ? 'Esperando respuesta a tu propuesta' : 'Te han propuesto un nuevo horario'}</strong><small>{new Date(pendingReschedule.proposed_starts_at).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}{pendingReschedule.reason ? `. ${pendingReschedule.reason}` : ''}</small></span>{pendingReschedule.proposed_by !== ownId && <div><button type="button" className="text-button visible-text-button" disabled={busy} onClick={() => decideReschedule('reject')}>Rechazar</button><Button type="button" disabled={busy} onClick={() => decideReschedule('accept')}>Aceptar</Button></div>}</div>}
       {rescheduleOpen && !pendingReschedule && <form className="inline-booking-form" onSubmit={proposeReschedule}><label>Nueva fecha y hora<input name="starts_at" type="datetime-local" required min={new Date(Date.now() + 86400000).toISOString().slice(0, 16)} /></label><label>Motivo o contexto<input name="reason" maxLength={500} placeholder="Opcional" /></label><div><button type="button" className="text-button visible-text-button" onClick={() => setRescheduleOpen(false)}>Cerrar</button><Button type="submit" disabled={busy}>Enviar propuesta</Button></div></form>}
       {locationOpen && perspective === 'coach' && <form className="inline-booking-form" onSubmit={saveLocation}><label>Dirección exacta<input name="address_line" required maxLength={240} defaultValue={booking.private_location?.address_line || ''} /></label><label>Localidad<input name="locality" required maxLength={120} defaultValue={booking.private_location?.locality || ''} /></label><label>Código postal<input name="postal_code" maxLength={20} defaultValue={booking.private_location?.postal_code || ''} /></label><label className="wide">Indicaciones<textarea name="instructions" maxLength={1000} rows={2} defaultValue={booking.private_location?.instructions || ''} /></label><div><button type="button" className="text-button visible-text-button" onClick={() => setLocationOpen(false)}>Cerrar</button><Button type="submit" disabled={busy}>Confirmar lugar</Button></div></form>}
       <footer>
-        <div>{booking.video_url ? <a className="button button-primary button-md" href={booking.video_url} target="_blank" rel="noreferrer">Entrar a la videollamada</a> : booking.coach_services?.mode === 'online' ? <span>El enlace aparecerá aquí cuando esté preparado.</span> : null}</div>
+        <div>{booking.video_url ? <a className="button button-primary button-md" href={booking.video_url} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Entrar a la videollamada</a> : booking.coach_services?.mode === 'online' ? <span><ShieldCheck aria-hidden="true" /> El enlace aparecerá aquí cuando esté preparado.</span> : null}</div>
         <div className="booking-detail-actions">
           {(needsOutcome || canReview || ownReview) && <>
             {needsOutcome && <Button onClick={() => setActiveOutcome(true)}>Confirmar resultado</Button>}
             {canReview && <button className="text-button visible-text-button" onClick={() => setActiveReview(true)}>Valorar {perspective === 'coach' ? 'al cliente' : 'al entrenador'}</button>}
-            {ownReview && <span className="locked-action">Valoración guardada</span>}
+            {ownReview && <span className="locked-action"><Check aria-hidden="true" /> Valoración guardada</span>}
           </>}
-          <a className="login-button" href={calendarUrl} target="_blank" rel="noreferrer">Añadir a Calendar</a>
-          {canChange && !pendingReschedule && <button type="button" className="login-button" onClick={() => { setRescheduleOpen((value) => !value); setLocationOpen(false) }}>Proponer cambio</button>}
-          {perspective === 'coach' && canChange && booking.coach_services?.mode !== 'online' && <button type="button" className="login-button" onClick={() => { setLocationOpen((value) => !value); setRescheduleOpen(false) }}>{booking.private_location ? 'Editar lugar' : 'Confirmar lugar'}</button>}
+          <a className="login-button" href={calendarUrl} target="_blank" rel="noreferrer"><CalendarDays aria-hidden="true" /> Añadir a Calendar</a>
+          {canChange && !pendingReschedule && <button type="button" className="login-button" onClick={() => { setRescheduleOpen((value) => !value); setLocationOpen(false) }}><Clock3 aria-hidden="true" /> Proponer cambio</button>}
+          {perspective === 'coach' && canChange && booking.coach_services?.mode !== 'online' && <button type="button" className="login-button" onClick={() => { setLocationOpen((value) => !value); setRescheduleOpen(false) }}><MapPin aria-hidden="true" /> {booking.private_location ? 'Editar lugar' : 'Confirmar lugar'}</button>}
         </div>
       </footer>
       {activeOutcome && <OutcomeDialog booking={booking} onClose={() => setActiveOutcome(false)} onSaved={saved} />}
@@ -2451,7 +2459,7 @@ export function AccountLayout() {
         {profile?.admin_enabled && (
           <div className="account-panel-actions">
             <Link className="login-button" to="/admin">
-              Administración
+              <ShieldCheck aria-hidden="true" /> Administración
             </Link>
           </div>
         )}
@@ -2550,7 +2558,7 @@ export function AccountIdentity({ profile, userId, onSaved }: { profile: Profile
     } catch (error) { toast.error(error instanceof Error ? error.message : 'No se pudo actualizar el perfil') }
     finally { setBusy(false) }
   }
-  return <section className="account-identity"><div className="account-identity-summary"><ProfileAvatar profile={{ ...profile, avatar_url: avatarUrl }} /><div><h2>{profile.display_name}</h2><span>{profile.city || 'Ubicación pendiente'}</span><span>{profile.email || 'Correo no disponible'}</span></div><button type="button" className="login-button" disabled={busy || avatarBusy} onClick={editing ? () => void discardChanges() : startEditing}>{editing ? 'Descartar cambios' : 'Editar datos'}</button></div>{editing && <form className="pro-form account-identity-form" onSubmit={submit}><div className="form-grid"><div className="avatar-editor"><ProfileAvatar profile={{ ...profile, avatar_url: avatarUrl }} /><label className="login-button">{avatarBusy ? 'Subiendo…' : 'Cambiar foto'}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={uploadAvatar} disabled={avatarBusy} /></label><small>JPG, PNG, WebP o AVIF, máximo 5 MB</small></div><label>Nombre visible<input ref={nameInputRef} name="display_name" required minLength={2} defaultValue={profile.display_name} /></label><ReadonlyAccountEmail email={profile.email} /><CityAutocompleteField initialValue={profile.city || ''} /></div><div className="form-actions"><Button type="submit" disabled={busy || avatarBusy}>{busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar cambios</Button><button type="button" className="text-button visible-text-button" disabled={busy || avatarBusy} onClick={() => void discardChanges()}>Descartar cambios</button></div></form>}</section>
+  return <section className="account-identity"><div className="account-identity-summary"><ProfileAvatar profile={{ ...profile, avatar_url: avatarUrl }} /><div><h2>{profile.display_name}</h2><span><MapPin aria-hidden="true" /> {profile.city || 'Ubicación pendiente'}</span><span><Globe2 aria-hidden="true" /> {profile.email || 'Correo no disponible'}</span></div><button type="button" className="login-button" disabled={busy || avatarBusy} onClick={editing ? () => void discardChanges() : startEditing}><Pencil aria-hidden="true" /> {editing ? 'Descartar cambios' : 'Editar datos'}</button></div>{editing && <form className="pro-form account-identity-form" onSubmit={submit}><div className="form-grid"><div className="avatar-editor"><ProfileAvatar profile={{ ...profile, avatar_url: avatarUrl }} /><label className="login-button"><Camera aria-hidden="true" /> {avatarBusy ? 'Subiendo…' : 'Cambiar foto'}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={uploadAvatar} disabled={avatarBusy} /></label><small>JPG, PNG, WebP o AVIF, máximo 5 MB</small></div><label>Nombre visible<input ref={nameInputRef} name="display_name" required minLength={2} defaultValue={profile.display_name} /></label><ReadonlyAccountEmail email={profile.email} /><CityAutocompleteField initialValue={profile.city || ''} /></div><div className="form-actions"><Button type="submit" disabled={busy || avatarBusy}>{busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar cambios</Button><button type="button" className="text-button visible-text-button" disabled={busy || avatarBusy} onClick={() => void discardChanges()}>Descartar cambios</button></div></form>}</section>
 }
 
 export function Account({ onAuth }: { onAuth: () => void }) {
@@ -2605,6 +2613,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
       {profile && <MfaSettings />}
       {reward && <section className={`client-reward-card tier-${reward.tier}`} id="cliente-rewards">
+        <div className="client-reward-badge"><BadgeCheck aria-hidden="true" /><span>{rewardLabels[reward.tier]}</span></div>
         <div>
           <h2>Nivel {rewardLabels[reward.tier]}</h2>
           <p>Comisión para el entrenador en tus próximas compras: {reward.effective_platform_fee_percent}%.</p>
@@ -2623,7 +2632,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
         <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
         {profile?.admin_enabled && <div className="account-panel-actions">
           <Link className="login-button" to="/admin">
-            Administración
+            <ShieldCheck aria-hidden="true" /> Administración
           </Link>
         </div>}
       </div>
@@ -2781,10 +2790,12 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
             <h2 id="client-pending-feedback-title">{pendingFeedback.length === 1 ? '1 sesión pendiente de cerrar' : `${pendingFeedback.length} sesiones pendientes de cerrar`}</h2>
             {pendingFeedback.map((item) => <article key={item.booking.id}>
               <button className="pending-feedback-main" onClick={() => setActiveBookingDetails(item.booking)}>
+                <CalendarDays aria-hidden="true" />
                 <span>
                   <strong>{item.booking.coach_services?.name || 'Sesión de entrenamiento'}</strong>
                   <small>{item.booking.coach_profiles?.profiles?.display_name || 'Entrenador CoachConnect'}, {new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</small>
                 </span>
+                <ArrowRight aria-hidden="true" />
               </button>
               <div>
                 {item.needs_outcome && <Button onClick={() => setActiveOutcome(item.booking)}>Confirmar resultado</Button>}
@@ -2792,10 +2803,12 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
               </div>
             </article>)}
           </section>}
-          {profile?.role === 'coach' && <div className="booking-perspective-note"><span><strong>Estas son tus reservas como cliente.</strong> Las sesiones que impartes están separadas en tu <Link to="/profesional">perfil profesional</Link>.</span></div>}
+          {profile?.role === 'coach' && <div className="booking-perspective-note"><UserRound aria-hidden="true" /><span><strong>Estas son tus reservas como cliente.</strong> Las sesiones que impartes están separadas en tu <Link to="/profesional">perfil profesional</Link>.</span></div>}
           {packages.some((item) => item.status === 'active' && item.offer_type !== 'recurring_plan' && (item.session_credits?.some((credit: any) => credit.status === 'available') || item.used_sessions < item.total_sessions)) && (
             <a className="package-reminder" href="#mis-bonos">
+              <CreditCard aria-hidden="true" />
               <span><strong>Tienes sesiones de bono sin fecha.</strong> Elige fecha para cada sesión en «Mis bonos y planes».</span>
+              <ArrowRight aria-hidden="true" />
             </a>
           )}
           {remote.length > 0 && <SessionCalendar bookings={remote} perspective="consumer" onSelect={setActiveBookingDetails} />}
@@ -2892,7 +2905,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                     <div className="booking-actions">
                       {item.video_url && (
                         <a className="login-button" href={item.video_url} target="_blank" rel="noreferrer">
-                          Entrar a la videollamada
+                          <Video aria-hidden="true" /> Entrar a la videollamada
                         </a>
                       )}
                       {canCancel && (
@@ -2902,7 +2915,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                       )}
                       {['pending_payment', 'confirmed'].includes(item.status) && !canCancel && (
                         <span className="locked-action">
-                          Cancelación cerrada
+                          <ShieldCheck aria-hidden="true" /> Cancelación cerrada
                         </span>
                       )}
                       {item.status === 'completed' && !ownReport && !item.outcome_finalized_at && (
@@ -2917,7 +2930,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                       )}
                       {ownReview && (
                         <span className="locked-action">
-                          Valoración guardada
+                          <Check aria-hidden="true" /> Valoración guardada
                         </span>
                       )}
                     </div>
@@ -2950,7 +2963,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                     </div>
                     {item.status === 'active' && item.offer_type !== 'recurring_plan' && (
                       <Link className="login-button" to={`/entrenadores/${item.coach_id}?package=${item.id}&service=${item.service_id}`}>
-                        Reservar sesión
+                        Reservar sesión <ArrowRight aria-hidden="true" />
                       </Link>
                     )}
                   </article>
@@ -2975,7 +2988,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
         <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
         {profile?.admin_enabled && <div className="account-panel-actions">
           <Link className="login-button" to="/admin">
-            Administración
+            <ShieldCheck aria-hidden="true" /> Administración
           </Link>
         </div>}
       </div>
@@ -3244,6 +3257,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
           <h2>Tus conversaciones</h2>
         </div>
         <button className={`blocked-users-toggle ${showBlocked ? 'active' : ''}`} onClick={() => setShowBlocked((value) => !value)} aria-expanded={showBlocked}>
+          <UserRoundX aria-hidden="true" />
           <span>Usuarios bloqueados</span>
           <strong>{blockedUsers.length}</strong>
         </button>
@@ -3260,7 +3274,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
               <article key={item.blocked_id}>
                 <span className="avatar">{(item.profile?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
                 <div><strong>{item.profile?.display_name || 'Usuario de CoachConnect'}</strong><small>Bloqueado el {new Date(item.created_at).toLocaleDateString('es-ES')}</small></div>
-                <button onClick={() => unblockUser(item.blocked_id)} disabled={busy}>Desbloquear</button>
+                <button onClick={() => unblockUser(item.blocked_id)} disabled={busy}><Unlock aria-hidden="true" /> Desbloquear</button>
               </article>
             ))}
             {!blockedUsers.length && <Empty title="No has bloqueado a nadie." copy="Cuando bloquees a una persona desde un chat, podrás administrarla aquí." />}
@@ -3336,7 +3350,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
               <button type="button" className="icon-button" onClick={() => setReportContext(null)} aria-label="Cerrar denuncia"><X /></button>
             </header>
             <p>El equipo de operaciones revisará el contexto de la conversación. La otra persona no sabrá quién realizó la denuncia.</p>
-            {reportContext.messageId && <div className="reported-message-note">Se adjuntará el mensaje seleccionado como evidencia.</div>}
+            {reportContext.messageId && <div className="reported-message-note"><Flag aria-hidden="true" /> Se adjuntará el mensaje seleccionado como evidencia.</div>}
             <label>Motivo<select name="reason" required defaultValue=""><option value="" disabled>Selecciona un motivo</option><option>Acoso o comportamiento abusivo</option><option>Contenido inapropiado</option><option>Fraude o intento de estafa</option><option>Riesgo para la seguridad</option><option>Suplantación de identidad</option><option>Otro motivo</option></select></label>
             <label>Cuéntanos qué ha ocurrido<textarea name="details" maxLength={1200} rows={4} /></label>
             {!activeConversation?.blocked_by_me && <label className="report-block-option"><input type="checkbox" name="block_after" /><span><strong>Bloquear también a esta persona</strong><small>No podréis enviaros más mensajes hasta que la desbloquees.</small></span></label>}
@@ -3440,7 +3454,7 @@ function CommunicationSettings() {
         <button type="button" className={preference.in_app_enabled ? 'switch active' : 'switch'} aria-pressed={preference.in_app_enabled} aria-label={`Notificación en la app para ${labels[preference.category][0]}`} disabled={Boolean(busyKey)} onClick={() => updatePreference(preference, 'in_app_enabled')}><span /></button>
       </div>)}
     </div>
-    <div className="calendar-connection"><span><strong>Google Calendar</strong><small>{google ? google.calendar_enabled ? 'Las reservas confirmadas y sus cambios se sincronizan con tu calendario.' : 'Google está conectado, pero la sincronización está pausada.' : 'Conecta Google para añadir y actualizar tus entrenamientos.'}</small></span><Button type="button" onClick={toggleCalendar} disabled={Boolean(busyKey)}>{(busyKey === 'calendar' || busyKey === 'google') && <LoaderCircle className="spin" aria-hidden="true" />}{google?.calendar_enabled ? 'Activo' : google ? 'Activar' : 'Conectar'}</Button></div>
+    <div className="calendar-connection"><CalendarDays aria-hidden="true" /><span><strong>Google Calendar</strong><small>{google ? google.calendar_enabled ? 'Las reservas confirmadas y sus cambios se sincronizan con tu calendario.' : 'Google está conectado, pero la sincronización está pausada.' : 'Conecta Google para añadir y actualizar tus entrenamientos.'}</small></span><Button type="button" onClick={toggleCalendar} disabled={Boolean(busyKey)}>{busyKey === 'calendar' || busyKey === 'google' ? <LoaderCircle className="spin" aria-hidden="true" /> : google?.calendar_enabled ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}{google?.calendar_enabled ? 'Activo' : google ? 'Activar' : 'Conectar'}</Button></div>
   </section>
 }
 
@@ -3513,6 +3527,7 @@ function Notifications({ onAuth }: { onAuth: () => void }) {
       <div className="notification-list">
         {itemsLoading ? <LoadingBlock label="Cargando notificaciones" /> : items.map((item) => (
           <button key={item.id} className={item.read_at ? 'read' : 'unread'} onClick={() => open(item)}>
+            <Bell aria-hidden="true" />
             <span>
               <strong>{item.title}</strong>
               <small>{item.body}</small>
@@ -3749,7 +3764,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
           </div>
           {profile?.role === 'coach' && (
             <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}>
-              Ver como cliente
+              <Eye aria-hidden="true" /> Ver como cliente
             </Link>
           )}
         </div>
@@ -3765,8 +3780,8 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
           <h1>Panel profesional</h1>
         </div>
         <div className="pro-header-actions">
-          {profile?.role === 'coach' && <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}>Ver como cliente</Link>}
-          <Link className="back-link" to="/">Volver a la web</Link>
+          {profile?.role === 'coach' && <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}><Eye aria-hidden="true" /> Ver como cliente</Link>}
+          <Link className="back-link" to="/"><ArrowLeft aria-hidden="true" /> Volver a la web</Link>
         </div>
       </div>
       <AccountNavigation active="professional" />
@@ -3863,7 +3878,7 @@ function ProOverview({
           </span>
           {coachProfile && profile?.role !== 'coach' && (
             <Link className="preview-link" to={`/entrenadores/${userId}?preview=1`}>
-              Previsualizar
+              <Eye aria-hidden="true" /> Previsualizar
             </Link>
           )}
         </div>
@@ -3873,6 +3888,7 @@ function ProOverview({
         <div className="pro-attention-strip">
           {pendingRequestsCount > 0 && (
             <button type="button" className="pro-attention-card" onClick={() => onTab('requests')}>
+              <Inbox aria-hidden="true" />
               <span className="pro-attention-copy">
                 <strong>
                   {pendingRequestsCount === 1
@@ -3882,12 +3898,13 @@ function ProOverview({
                 <small>Si no respondes en 12 horas, la autorización de pago se libera.</small>
               </span>
               <span className="pro-attention-cta">
-                Revisar
+                Revisar <ArrowRight aria-hidden="true" />
               </span>
             </button>
           )}
           {pendingReviewsCount > 0 && (
             <button type="button" className="pro-attention-card tone-info" onClick={() => onTab('reviews')}>
+              <Star aria-hidden="true" />
               <span className="pro-attention-copy">
                 <strong>
                   {pendingReviewsCount === 1
@@ -3896,7 +3913,7 @@ function ProOverview({
                 </strong>
               </span>
               <span className="pro-attention-cta">
-                Confirmar o valorar
+                Confirmar o valorar <ArrowRight aria-hidden="true" />
               </span>
             </button>
           )}
@@ -3972,6 +3989,7 @@ function ProOverview({
               </span>
               <span className="pro-checklist-action">
                 {item.done ? 'Revisar' : 'Completar'}
+                <ArrowRight aria-hidden="true" />
               </span>
             </button>
           ))}
@@ -4105,12 +4123,12 @@ function BookingRequestsPanel({
                   {summary?.unique_reviewers >= 3 && <Star fill="currentColor" aria-hidden="true" />} {summary?.unique_reviewers >= 3 ? `${summary.star_rating}/5` : 'Cliente nuevo'}
                 </span>
                 <span>
-                  {summary?.reliability_percent != null ? `${summary.reliability_percent}% asistencia` : 'Sin historial suficiente'}
+                  <ShieldCheck aria-hidden="true" /> {summary?.reliability_percent != null ? `${summary.reliability_percent}% asistencia` : 'Sin historial suficiente'}
                 </span>
                 <span>{summary?.completed_sessions || 0} sesiones completadas</span>
                 {item.client_reward && item.client_reward.tier !== 'standard' && (
                   <span className={`client-tier tier-${item.client_reward.tier}`}>
-                    Cliente {rewardLabels[item.client_reward.tier as ClientReward['tier']]}
+                    <BadgeCheck aria-hidden="true" /> Cliente {rewardLabels[item.client_reward.tier as ClientReward['tier']]}
                   </span>
                 )}
               </div>
@@ -4253,6 +4271,7 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
           {pending.map((item) => (
             <article key={item.booking.id}>
               <button type="button" className="pending-feedback-main" onClick={() => setActiveDetails(item.booking)}>
+                <CalendarDays aria-hidden="true" />
                 <span>
                   <strong>{item.booking.profiles?.display_name || 'Cliente CoachConnect'}</strong>
                   <small>
@@ -4260,6 +4279,7 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
                     {new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}
                   </small>
                 </span>
+                <ArrowRight aria-hidden="true" />
               </button>
               <div>
                 {item.needs_outcome && <Button onClick={() => setActiveOutcome(item.booking)}>Confirmar resultado</Button>}
@@ -4538,7 +4558,7 @@ function CoachOnboarding({
             <span>{accountProfile?.email || 'Correo no disponible'}</span>
           </div>
           <Link className="login-button" to="/cuenta">
-            Cambiar foto
+            <Camera aria-hidden="true" /> Cambiar foto
           </Link>
         </div>
         <div className="coach-profile-grid">
@@ -4600,10 +4620,11 @@ function CoachOnboarding({
           <legend>Modalidad principal</legend>
           <div className="wizard-choice-grid three-cols">
             {([
-              { id: 'hibrido', label: 'Online y presencial' },
-              { id: 'online', label: 'Solo online' },
-              { id: 'presencial', label: 'Solo presencial' },
+              { id: 'hibrido', label: 'Online y presencial', hint: 'Atiendes en ambos formatos', icon: Sparkles },
+              { id: 'online', label: 'Solo online', hint: 'Sesiones por videollamada', icon: Globe2 },
+              { id: 'presencial', label: 'Solo presencial', hint: 'En persona en tu ciudad', icon: MapPin },
             ] as const).map((option) => {
+              const Icon = option.icon
               const active = mode === option.id
               return (
                 <button
@@ -4613,7 +4634,9 @@ function CoachOnboarding({
                   aria-pressed={active}
                   onClick={() => setMode(option.id)}
                 >
+                  <Icon aria-hidden="true" />
                   <strong>{option.label}</strong>
+                  <small>{option.hint}</small>
                   {active && <Check className="choice-check" aria-hidden="true" />}
                 </button>
               )
@@ -4770,7 +4793,7 @@ function ServicesForm({
         <h2 className="form-title">Servicios y precios</h2>
         {!formOpen && (
           <Button onClick={openCreate}>
-            Nueva oferta
+            <Plus aria-hidden="true" /> Nueva oferta
           </Button>
         )}
       </div>
@@ -4864,6 +4887,9 @@ function ServicesForm({
               return (
                 <Fragment key={item.id}>
                   <article>
+                    <div className="service-manager-icon" aria-hidden="true">
+                      {item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}
+                    </div>
                     <div className="service-manager-copy">
                       <div>
                         {specialtyBadge && <span className="service-specialty-tag">{specialtyBadge}</span>}
@@ -4895,7 +4921,7 @@ function ServicesForm({
                     </div>
                     <div className="service-manager-actions">
                       <button type="button" onClick={() => openEdit(item)}>
-                        Editar
+                        <Pencil aria-hidden="true" /> Editar
                       </button>
                       <button type="button" className="danger-action" onClick={() => setPendingDelete(item)}>
                         Desactivar
@@ -5126,7 +5152,7 @@ function AvailabilityForm({
     </section>
     <section className="availability-settings">
       <div><h3>Horario recurrente</h3><p>El horario de cada servicio se cruza con esta agenda general.</p></div>
-      <div className="booking-policy-setting"><div><span><strong>Margen mínimo de reserva</strong><small>Se mostrará en tu perfil y se aplicará a todos tus servicios.</small></span></div><select aria-label="Margen mínimo de reserva" value={minBookingNotice} onChange={(event) => setMinBookingNotice(Number(event.target.value))}><option value="0">Sin margen mínimo</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="120">2 horas</option><option value="360">6 horas</option><option value="720">12 horas</option><option value="1440">1 día</option><option value="2880">2 días</option><option value="10080">1 semana</option></select></div>
+      <div className="booking-policy-setting"><div><Clock3 aria-hidden="true" /><span><strong>Margen mínimo de reserva</strong><small>Se mostrará en tu perfil y se aplicará a todos tus servicios.</small></span></div><select aria-label="Margen mínimo de reserva" value={minBookingNotice} onChange={(event) => setMinBookingNotice(Number(event.target.value))}><option value="0">Sin margen mínimo</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="120">2 horas</option><option value="360">6 horas</option><option value="720">12 horas</option><option value="1440">1 día</option><option value="2880">2 días</option><option value="10080">1 semana</option></select></div>
       <div className="availability-day-list">{schedule.map((item) => <div className={item.enabled ? 'availability-day-row active' : 'availability-day-row'} key={item.weekday}><button type="button" className="availability-day-toggle" aria-pressed={item.enabled} onClick={() => setSchedule((current) => current.map((day) => day.weekday === item.weekday ? { ...day, enabled: !day.enabled } : day))}><span>{days[item.weekday]}</span><Check /></button><label>Desde<Time24Field label={`Desde el ${days[item.weekday].toLowerCase()}`} value={item.startsAt} disabled={!item.enabled} onChange={(value) => setSchedule((current) => current.map((day) => day.weekday === item.weekday ? { ...day, startsAt: value } : day))} /></label><label>Hasta<Time24Field label={`Hasta el ${days[item.weekday].toLowerCase()}`} value={item.endsAt} disabled={!item.enabled} onChange={(value) => setSchedule((current) => current.map((day) => day.weekday === item.weekday ? { ...day, endsAt: value } : day))} /></label></div>)}</div>
       <Button onClick={save}>Guardar disponibilidad</Button>
     </section>
@@ -5226,16 +5252,19 @@ function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore
           </div>
           {waiting && (
             <p>
+              <Clock3 aria-hidden="true" />
               Tu acreditación está en proceso de validación. Tendrás respuesta en un máximo de 3 días hábiles.
             </p>
           )}
           {status.verification_status === 'verified' && (
             <p>
+              <ShieldCheck aria-hidden="true" />
               Tu título está validado y tu perfil profesional puede publicarse.
             </p>
           )}
           {['rejected', 'suspended'].includes(status.verification_status) && (
             <p>
+              <ShieldAlert aria-hidden="true" />
               {status.verification_note || 'El equipo revisará contigo los cambios necesarios.'}
             </p>
           )}
@@ -5254,6 +5283,7 @@ function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore
       )}
       <div className="credential-files">
         <label className={`upload-box ${hasCredential ? 'has-file' : ''}`}>
+          {hasCredential ? <FileCheck2 aria-hidden="true" /> : <Upload aria-hidden="true" />}
           <strong>{busy ? 'Subiendo…' : hasCredential ? 'Cambiar título o acreditación' : 'Subir título o acreditación'}</strong>
           {hasCredential ? (
             <span>
@@ -5266,6 +5296,7 @@ function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore
           <input type="file" accept=".pdf,image/jpeg,image/png" onChange={upload} disabled={busy || status?.verification_status === 'suspended'} />
         </label>
         <label className={`upload-box video-upload ${hasVideo ? 'has-file' : ''}`}>
+          <Video aria-hidden="true" />
           <strong>{videoBusy ? 'Subiendo vídeo…' : hasVideo ? 'Cambiar vídeo' : 'Añadir vídeo promocional'}</strong>
           {hasVideo ? (
             <span>
@@ -5338,28 +5369,31 @@ function Integrations({ store }: { store: ProTabsStore }) {
       <h2 className="form-title">Pagos y videollamadas</h2>
       <div className="integration-grid">
         <button onClick={stripeConnect}>
+          <CreditCard aria-hidden="true" />
           <span>
             <strong>Stripe Connect</strong>
             <small>{stripeLabel}</small>
           </span>
-          {status.stripe && <Check aria-hidden="true" />}
+          {status.stripe ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
         </button>
         <button onClick={() => connect('google')}>
+          <Globe2 aria-hidden="true" />
           <span>
             <strong>Google Meet</strong>
             <small>{status.providers.includes('google') ? 'Conectado' : 'Crea enlaces desde Calendar'}</small>
           </span>
-          {status.providers.includes('google') && <Check aria-hidden="true" />}
+          {status.providers.includes('google') ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
         </button>
         <button onClick={() => connect('zoom')}>
+          <Video aria-hidden="true" />
           <span>
             <strong>Zoom</strong>
             <small>{status.providers.includes('zoom') ? 'Conectado' : 'Crea enlaces de reunión'}</small>
           </span>
-          {status.providers.includes('zoom') && <Check aria-hidden="true" />}
+          {status.providers.includes('zoom') ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
         </button>
       </div>
-      <div className="calendar-connection professional-calendar-connection"><span><strong>Sincronizar agenda con Google Calendar</strong><small>{google?.calendar_enabled ? 'Tus sesiones se crean y actualizan en tu calendario. Los enlaces de Meet se generan desde cada evento.' : google ? 'La cuenta está conectada; activa la sincronización de reservas.' : 'Conecta Google para generar Meet y mantener tu calendario al día.'}</small></span><Button type="button" onClick={toggleCalendar}>{google?.calendar_enabled ? 'Activo' : google ? 'Activar' : 'Conectar'}</Button></div>
+      <div className="calendar-connection professional-calendar-connection"><CalendarDays aria-hidden="true" /><span><strong>Sincronizar agenda con Google Calendar</strong><small>{google?.calendar_enabled ? 'Tus sesiones se crean y actualizan en tu calendario. Los enlaces de Meet se generan desde cada evento.' : google ? 'La cuenta está conectada; activa la sincronización de reservas.' : 'Conecta Google para generar Meet y mantener tu calendario al día.'}</small></span><Button type="button" onClick={toggleCalendar}>{google?.calendar_enabled ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}{google?.calendar_enabled ? 'Activo' : google ? 'Activar' : 'Conectar'}</Button></div>
       <form className="custom-link-form" onSubmit={saveCustom}>
         <label>
           Enlace personalizado HTTPS
@@ -5743,9 +5777,9 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       {tab === 'moderation' && (
         <div className="moderation-workspace">
           <div className="moderation-summary">
-            <div><strong>{reports.filter((item) => item.status === 'open').length}</strong><small>Denuncias nuevas</small></div>
-            <div><strong>{reports.filter((item) => item.status === 'reviewing').length}</strong><small>En revisión</small></div>
-            <div><strong>{activeSanctions.length}</strong><small>Medidas activas</small></div>
+            <div><span><Flag aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'open').length}</strong><small>Denuncias nuevas</small></div>
+            <div><span><ShieldAlert aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'reviewing').length}</strong><small>En revisión</small></div>
+            <div><span><Ban aria-hidden="true" /></span><strong>{activeSanctions.length}</strong><small>Medidas activas</small></div>
           </div>
           <div className="moderation-layout">
             <div className="report-queue">
@@ -5763,11 +5797,11 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                     <span className={`report-status ${item.status}`}>{item.status === 'open' ? 'Nueva' : item.status === 'reviewing' ? 'En revisión' : item.status === 'resolved' ? 'Resuelta' : 'Descartada'}</span>
                   </header>
                   <div className="report-body">
-                    <div className="report-reason"><div><small>Motivo</small><strong>{item.reason}</strong><p>{item.details || 'La persona no añadió más detalles.'}</p></div></div>
+                    <div className="report-reason"><Flag aria-hidden="true" /><div><small>Motivo</small><strong>{item.reason}</strong><p>{item.details || 'La persona no añadió más detalles.'}</p></div></div>
                     {item.message && <blockquote><small>Mensaje señalado, {new Date(item.message.created_at).toLocaleString('es-ES')}</small><p>“{item.message.body}”</p></blockquote>}
                     <small className="report-date">Recibida el {new Date(item.created_at).toLocaleString('es-ES')}</small>
                   </div>
-                  {(item.sanctions || []).length > 0 && <div className="report-measures">{item.sanctions.map((sanction: ModerationSanction) => <span className={sanction.revoked_at ? 'revoked' : ''} key={sanction.id}>{sanctionLabels[sanction.kind]}, hasta {new Date(sanction.expires_at).toLocaleDateString('es-ES')}</span>)}</div>}
+                  {(item.sanctions || []).length > 0 && <div className="report-measures">{item.sanctions.map((sanction: ModerationSanction) => <span className={sanction.revoked_at ? 'revoked' : ''} key={sanction.id}><ShieldCheck aria-hidden="true" /> {sanctionLabels[sanction.kind]}, hasta {new Date(sanction.expires_at).toLocaleDateString('es-ES')}</span>)}</div>}
                   {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
                     <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
                       <strong>Aplicar restricción temporal</strong>
@@ -5790,11 +5824,12 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
               <div>
                 {activeSanctions.map((item) => (
                   <article key={item.id}>
+                    <span className={`sanction-icon kind-${item.kind}`} aria-hidden="true">{item.kind === 'account' ? <UserRoundX /> : item.kind === 'messaging' ? <MessageSquareOff /> : <Dumbbell />}</span>
                     <div><strong>{item.profile?.display_name || 'Usuario'}</strong><span>{sanctionLabels[item.kind]}</span><small>Hasta {new Date(item.expires_at).toLocaleString('es-ES')}</small><p>{item.reason}</p></div>
-                    <button onClick={() => revokeSanction(item.id)}>Retirar</button>
+                    <button onClick={() => revokeSanction(item.id)}><Unlock aria-hidden="true" /> Retirar</button>
                   </article>
                 ))}
-                {!activeSanctions.length && <p className="sanctions-empty">No hay restricciones temporales activas.</p>}
+                {!activeSanctions.length && <p className="sanctions-empty"><ShieldCheck aria-hidden="true" /> No hay restricciones temporales activas.</p>}
               </div>
             </aside>
           </div>
@@ -5874,7 +5909,7 @@ function AuthRequired({ onAuth, title }: { onAuth: () => void; title: string; co
     <section className="auth-required">
       <h1>{title}</h1>
       <Button onClick={onAuth}>
-        Entrar o crear cuenta
+        Entrar o crear cuenta <ArrowRight aria-hidden="true" />
       </Button>
     </section>
   )

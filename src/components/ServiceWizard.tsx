@@ -1,5 +1,18 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Check, LoaderCircle } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  Globe2,
+  Layers,
+  LoaderCircle,
+  MapPin,
+  Repeat,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react'
 import type { Mode } from '../data'
 import { Button } from './ui/button'
 import {
@@ -428,10 +441,11 @@ export function ServiceWizard({
             <legend>¿Cómo se imparte?</legend>
             <div className="wizard-choice-grid three-cols">
               {([
-                { id: 'online', label: 'Online' },
-                { id: 'presencial', label: 'Presencial' },
-                { id: 'hibrido', label: 'Híbrido' },
+                { id: 'online', label: 'Online', hint: 'Videollamada desde donde quieras', icon: Globe2 },
+                { id: 'presencial', label: 'Presencial', hint: 'Entrenamiento cara a cara', icon: MapPin },
+                { id: 'hibrido', label: 'Híbrido', hint: 'Combina online y presencial', icon: Sparkles },
               ] as const).map((option) => {
+                const Icon = option.icon
                 const active = serviceMode === option.id
                 return (
                   <button
@@ -446,7 +460,9 @@ export function ServiceWizard({
                       clearFieldError('private_locality')
                     }}
                   >
+                    <Icon aria-hidden="true" />
                     <strong>{option.label}</strong>
+                    <small>{option.hint}</small>
                     {active && <Check className="choice-check" aria-hidden="true" />}
                   </button>
                 )
@@ -566,19 +582,23 @@ export function ServiceWizard({
                 {
                   id: 'single',
                   label: 'Sesión individual',
-                  hint: '',
+                  hint: 'Una reserva puntual de pago único',
+                  icon: CalendarDays,
                 },
                 {
                   id: 'flex_pack',
                   label: 'Bono flexible',
                   hint: 'Varias sesiones; el cliente elige fechas después',
+                  icon: Layers,
                 },
                 {
                   id: 'recurring_plan',
                   label: 'Plan de varias sesiones',
                   hint: 'Todas las fechas definidas al comprar',
+                  icon: Repeat,
                 },
               ] as const).map((option) => {
+                const Icon = option.icon
                 const active = offerType === option.id
                 return (
                   <button
@@ -588,8 +608,9 @@ export function ServiceWizard({
                     aria-pressed={active}
                     onClick={() => setOfferType(option.id)}
                   >
+                    <Icon aria-hidden="true" />
                     <strong>{option.label}</strong>
-                    {option.hint && <small>{option.hint}</small>}
+                    <small>{option.hint}</small>
                     {active && <Check className="choice-check" aria-hidden="true" />}
                   </button>
                 )
@@ -749,13 +770,16 @@ export function ServiceWizard({
                   id: 'instant',
                   label: 'Reserva inmediata',
                   hint: 'El cliente confirma sobre tus huecos libres',
+                  icon: Zap,
                 },
                 {
                   id: 'request',
                   label: 'Solicitud con aprobación',
                   hint: 'Revisas la solicitud y decides en un máximo de 12 horas',
+                  icon: ShieldCheck,
                 },
               ] as const).map((option) => {
+                const Icon = option.icon
                 const active = bookingMode === option.id
                 return (
                   <button
@@ -768,6 +792,7 @@ export function ServiceWizard({
                       clearFieldError('request_notice_hours')
                     }}
                   >
+                    <Icon aria-hidden="true" />
                     <strong>{option.label}</strong>
                     <small>{option.hint}</small>
                     {active && <Check className="choice-check" aria-hidden="true" />}
@@ -937,7 +962,7 @@ export function ServiceWizard({
                 setStep((step - 1) as 1 | 2)
               }}
             >
-              Paso anterior
+              <ArrowLeft aria-hidden="true" /> Paso anterior
             </button>
           ) : canCancel ? (
             <button type="button" className="wizard-back-btn" onClick={onCancel}>
@@ -955,7 +980,7 @@ export function ServiceWizard({
                 </button>
               )}
               <Button key="wizard-next" type="button" onClick={goNext}>
-                Continuar
+                Continuar <ArrowRight aria-hidden="true" />
               </Button>
             </>
           ) : (
