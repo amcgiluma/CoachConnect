@@ -555,7 +555,7 @@ export function AdminRecognition() {
                   <input type="number" step="0.5" min="50" max="100" value={form.min_reliability_percent} onChange={(e) => setForm({ ...form, min_reliability_percent: Number(e.target.value) })} />
                 </label>
                 <label>
-                  <span>Respuesta máx. (min)</span>
+                  <span>Gestión máx. de solicitudes (min)</span>
                   <input type="number" min="15" max="2880" value={form.max_median_response_minutes} onChange={(e) => setForm({ ...form, max_median_response_minutes: Number(e.target.value) })} />
                 </label>
               </div>

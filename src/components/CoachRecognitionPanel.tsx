@@ -421,13 +421,7 @@ export function CoachRecognitionPanel({ store }: { store: ProTabsStore }) {
           <ul className="rec-req-list">
             {data.requirements.map((item) => {
               const hasData = item.current !== null && item.current !== undefined
-              const subline = item.description
-                ? !item.met && !hasData
-                  ? `${item.description} ${item.tip}`
-                  : item.description
-                : !item.met
-                  ? item.tip
-                  : null
+              const subline = item.description || (!item.met ? item.tip : null)
               return (
                 <li
                   className={`rec-req-row${item.met ? ' is-met' : ''}${!hasData ? ' is-empty' : ''}`}

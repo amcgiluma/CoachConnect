@@ -85,16 +85,27 @@ def test_rolling_90_day_metrics_and_informative_repeat_rate():
         {"author_id": "c1", "rating": 5, "target_role": "coach", "published": True, "moderation_status": "visible", "revealed_at": now.isoformat(), "created_at": (now - timedelta(days=15)).isoformat()},
         {"author_id": "c2", "rating": 4, "target_role": "coach", "published": True, "moderation_status": "visible", "revealed_at": now.isoformat(), "created_at": (now - timedelta(days=25)).isoformat()},
     ]
+    # Free chat messages must NOT count toward commission-linked response time
     samples = [
-        {"response_minutes": 15, "first_coach_response_at": (now - timedelta(days=4)).isoformat()},
-        {"response_minutes": 45, "first_coach_response_at": (now - timedelta(days=8)).isoformat()},
+        {"response_minutes": 5, "first_coach_response_at": (now - timedelta(days=4)).isoformat()},
     ]
     requests = [
         {
             "status": "accepted",
             "created_at": (now - timedelta(days=3, minutes=60)).isoformat(),
             "decided_at": (now - timedelta(days=3)).isoformat(),
-        }
+        },
+        {
+            "status": "rejected",
+            "created_at": (now - timedelta(days=2, minutes=120)).isoformat(),
+            "decided_at": (now - timedelta(days=2)).isoformat(),
+        },
+        # Abandoned unpaid checkout must be ignored
+        {
+            "status": "awaiting_payment",
+            "created_at": (now - timedelta(days=1, minutes=5)).isoformat(),
+            "decided_at": None,
+        },
     ]
     metrics = recognition_module.compute_coach_window_metrics(
         bookings=bookings,
@@ -111,19 +122,20 @@ def test_rolling_90_day_metrics_and_informative_repeat_rate():
     assert metrics["unique_reviewers_90d"] == 2
     assert metrics["rating_90d"] == 4.5  # Equal weight per author: avg(5.0, 4.0)
     assert metrics["reliability_90d"] == 100.0
-    assert metrics["median_response_minutes_90d"] == 45  # median([15, 45, 60])
+    assert metrics["median_response_minutes_90d"] == 90  # median([60, 120]), ignoring chat sample (5) and unpaid request
     assert metrics["unique_clients_90d"] == 2
     assert metrics["repeat_clients_90d"] == 1
     assert metrics["repeat_rate_90d"] == 50.0
 
-    # No response data must NOT mark the response requirement as met
+    # No response data must NOT mark the requirement as met
     checks, _ = recognition_module.evaluate_requirements(
         {**metrics, "median_response_minutes_90d": None},
         recognition_module.DEFAULT_RECOGNITION_SETTINGS,
     )
     response_check = next(item for item in checks if item["metric"] == "median_response_minutes_90d")
     assert response_check["met"] is False
-    assert "solicitudes de reserva" in response_check["description"]
+    assert response_check["label"] == "Gestión de solicitudes de reserva"
+    assert "pagadas o autorizadas" in response_check["description"]
 
 
 def test_monthly_progression_s_to_ss_to_sss():

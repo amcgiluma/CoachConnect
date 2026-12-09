@@ -176,7 +176,7 @@ def compute_coach_window_metrics(
     bookings: list[dict[str, Any]],
     cancellations: list[dict[str, Any]],
     reviews: list[dict[str, Any]],
-    response_samples: list[dict[str, Any]],
+    response_samples: list[dict[str, Any]] | None = None,
     booking_requests: list[dict[str, Any]] | None = None,
     coach_id: str,
     window_days: int = 90,
@@ -269,18 +269,17 @@ def compute_coach_window_metrics(
     else:
         rating_window = None
 
+    # Measure only paid/authorized booking requests (never free chat messages)
+    # to prevent spam or gaming of commission tiers.
     response_values: list[int] = []
-    for sample in response_samples:
-        sample_at = _parse_dt(sample.get("first_coach_response_at")) or _parse_dt(sample.get("created_at"))
-        if sample_at and sample_at >= window_start and sample.get("response_minutes") is not None:
-            response_values.append(int(sample["response_minutes"]))
     for req in booking_requests or []:
-        if req.get("status") not in {"accepted", "rejected"}:
+        req_status = req.get("status")
+        if req_status not in {"accepted", "rejected", "expired"}:
             continue
         created_at = _parse_dt(req.get("created_at"))
-        decided_at = _parse_dt(req.get("decided_at"))
-        if created_at and decided_at and decided_at >= window_start:
-            req_minutes = max(0, round((decided_at - created_at).total_seconds() / 60))
+        resolved_at = _parse_dt(req.get("decided_at")) if req_status in {"accepted", "rejected"} else _parse_dt(req.get("expires_at"))
+        if created_at and resolved_at and resolved_at >= window_start:
+            req_minutes = max(0, round((resolved_at - created_at).total_seconds() / 60))
             response_values.append(int(req_minutes))
     median_response_window = int(round(median(response_values))) if response_values else None
 
@@ -360,16 +359,16 @@ def evaluate_requirements(metrics: dict[str, Any], settings_row: dict[str, Any])
         },
         {
             "metric": "median_response_minutes_90d",
-            "label": "Tiempo mediano de respuesta",
-            "description": "Mediana al responder el primer mensaje de clientes en el chat y las solicitudes de reserva.",
+            "label": "Gestión de solicitudes de reserva",
+            "description": "Tiempo mediano al aceptar o rechazar solicitudes pagadas o autorizadas.",
             "current": response_minutes,
             "required": cfg["max_median_response_minutes"],
             "unit": "min",
             "met": response_minutes is not None and int(response_minutes) <= cfg["max_median_response_minutes"],
             "tip": (
-                "Se calcula en cuanto respondas a tu primer mensaje de cliente o solicitud de reserva."
+                ""
                 if response_minutes is None
-                else f"Responde a los primeros mensajes y solicitudes de reserva dentro del límite de {cfg['max_median_response_minutes']} min."
+                else f"Gestiona las solicitudes en menos de {cfg['max_median_response_minutes']} min."
             ),
         },
     ]
@@ -884,7 +883,7 @@ async def evaluate_and_persist_coach(
 ) -> dict[str, Any]:
     now_dt = now or datetime.now(timezone.utc)
     cfg = await get_recognition_settings()
-    coach_rows, state_rows, bookings, reviews, samples, booking_requests, has_sanction, savings_cents = await asyncio.gather(
+    coach_rows, state_rows, bookings, reviews, booking_requests, has_sanction, savings_cents = await asyncio.gather(
         db.select("coach_profiles", select="user_id,verification_status,created_at,updated_at", user_id=f"eq.{coach_id}", limit="1"),
         db.select("coach_recognition_states", coach_id=f"eq.{coach_id}", limit="1"),
         db.select("bookings", select="id,consumer_id,status,outcome_status,starts_at", coach_id=f"eq.{coach_id}"),
@@ -894,8 +893,7 @@ async def evaluate_and_persist_coach(
             subject_id=f"eq.{coach_id}",
             target_role="eq.coach",
         ),
-        db.select("coach_response_samples", select="response_minutes,first_coach_response_at,created_at", coach_id=f"eq.{coach_id}"),
-        db.select("booking_requests", select="status,created_at,decided_at", coach_id=f"eq.{coach_id}"),
+        db.select("booking_requests", select="status,created_at,decided_at,expires_at", coach_id=f"eq.{coach_id}"),
         _has_active_severe_sanction(coach_id, now_dt),
         _coach_lifetime_savings_cents(coach_id),
     )
@@ -912,7 +910,6 @@ async def evaluate_and_persist_coach(
         bookings=bookings,
         cancellations=cancellations,
         reviews=reviews,
-        response_samples=samples,
         booking_requests=booking_requests,
         coach_id=coach_id,
         window_days=cfg["evaluation_window_days"],

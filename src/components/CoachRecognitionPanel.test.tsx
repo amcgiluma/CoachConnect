@@ -86,13 +86,13 @@ describe('CoachRecognitionPanel', () => {
         { metric: 'sessions_90d', label: 'Sesiones completadas (90 días)', current: 14, required: 8, unit: 'sesiones', met: true, tip: '' },
         {
           metric: 'median_response_minutes_90d',
-          label: 'Tiempo mediano de respuesta',
-          description: 'Mediana al responder el primer mensaje de clientes en el chat y las solicitudes de reserva.',
+          label: 'Gestión de solicitudes de reserva',
+          description: 'Tiempo mediano al aceptar o rechazar solicitudes pagadas o autorizadas.',
           current: null,
           required: 720,
           unit: 'min',
           met: false,
-          tip: 'Se calcula en cuanto respondas a tu primer mensaje de cliente o solicitud de reserva.',
+          tip: '',
         },
       ],
       grace: {
@@ -142,10 +142,11 @@ describe('CoachRecognitionPanel', () => {
     expect(screen.getByText('6 meses consecutivos.')).toBeInTheDocument()
     expect(screen.getByText('Faltan 2 meses')).toBeInTheDocument()
 
-    // Switch to Requisitos tab: no repeat rate, clear response explanation, Sin datos (not met) & 12 h format
+    // Switch to Requisitos tab: no repeat rate, clear paid/authorized request explanation, Sin datos & 12 h format
     fireEvent.click(screen.getByRole('tab', { name: /Requisitos/i }))
     expect(screen.queryByText(/Tasa de repetición/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/primer mensaje de clientes en el chat y las solicitudes de reserva/i)).toBeInTheDocument()
+    expect(screen.getByText('Gestión de solicitudes de reserva')).toBeInTheDocument()
+    expect(screen.getByText(/solicitudes pagadas o autorizadas/i)).toBeInTheDocument()
     expect(screen.getByText('Sin datos')).toBeInTheDocument()
     expect(screen.getByText(/≤ 12 h/)).toBeInTheDocument()
 
