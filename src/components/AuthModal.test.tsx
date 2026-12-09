@@ -64,7 +64,7 @@ it('lets users request a password recovery link from email sign-in keeping the t
   expect(onClose).not.toHaveBeenCalled()
 
   fireEvent.click(screen.getByRole('button', { name: 'Volver a iniciar sesión' }))
-  expect(screen.getByRole('heading', { name: 'Vuelve a entrenar.' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Inicia sesión.' })).toBeInTheDocument()
   expect(screen.getByLabelText('Email')).toHaveValue('athlete@example.org')
 })
 

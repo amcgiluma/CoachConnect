@@ -103,7 +103,7 @@ export function AdminUserMfaPanel({
       )
       setSummary(next)
       setConfirmResetCodes(false)
-      toast.success('Códigos de seguridad reseteados correctamente.')
+      toast.success('Códigos de seguridad reseteados.')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudieron resetear los códigos de seguridad.')
     } finally {
@@ -126,8 +126,7 @@ export function AdminUserMfaPanel({
               {user.display_name.slice(0, 2).toUpperCase()}
             </span>
             <div>
-              <p className="admin-mfa-kicker">Gestor de MFA de la cuenta</p>
-              <h2 id="admin-mfa-title">{user.display_name}</h2>
+              <h2 id="admin-mfa-title">MFA de {user.display_name}</h2>
               <span className="admin-mfa-email">{user.email || 'Correo no disponible'}</span>
             </div>
           </div>
@@ -169,11 +168,9 @@ export function AdminUserMfaPanel({
                   <small>
                     {summary.mfa_required
                       ? verifiedFactors.length > 0
-                        ? 'MFA obligatorio · Protegido'
-                        : 'MFA obligatorio · Pendiente de activar'
-                      : verifiedFactors.length > 0
-                        ? 'MFA opcional · Activo'
-                        : 'MFA opcional · Sin activar'}
+                        ? 'MFA obligatorio'
+                        : 'MFA obligatorio, pendiente de activar'
+                      : 'MFA opcional'}
                   </small>
                 </div>
 
@@ -187,11 +184,13 @@ export function AdminUserMfaPanel({
                       ? `${summary.recovery_codes.remaining} / ${summary.recovery_codes.total}`
                       : 'Sin generar'}
                   </strong>
-                  <small>
-                    {summary.recovery_codes.total > 0
-                      ? `${summary.recovery_codes.used} utilizados · ${summary.recovery_codes.created_at ? new Date(summary.recovery_codes.created_at).toLocaleDateString('es-ES') : 'sin fecha'}`
-                      : 'Se generan al activar el primer MFA'}
-                  </small>
+                  {summary.recovery_codes.total > 0 ? (
+                    summary.recovery_codes.created_at && (
+                      <small>Generados el {new Date(summary.recovery_codes.created_at).toLocaleDateString('es-ES')}</small>
+                    )
+                  ) : (
+                    <small>Se generan al activar el primer MFA</small>
+                  )}
                 </div>
               </div>
 
@@ -204,13 +203,7 @@ export function AdminUserMfaPanel({
 
               <section className="admin-mfa-section" aria-labelledby="admin-mfa-factors-heading">
                 <div className="admin-mfa-section-head">
-                  <div>
-                    <h3 id="admin-mfa-factors-heading">Apps autenticadoras vinculadas</h3>
-                    <p>Quita un autenticador concreto si la persona perdió el dispositivo o necesita reconfigurarlo.</p>
-                  </div>
-                  <span className={`mfa-pill ${verifiedFactors.length > 0 ? 'mfa-pill-active' : summary.mfa_required ? 'mfa-pill-warn' : ''}`}>
-                    {verifiedFactors.length > 0 ? `${verifiedFactors.length} activos` : 'Ninguno activo'}
-                  </span>
+                  <h3 id="admin-mfa-factors-heading">Apps autenticadoras vinculadas</h3>
                 </div>
 
                 {summary.factors.length === 0 ? (
@@ -232,8 +225,8 @@ export function AdminUserMfaPanel({
                                   {factor.nickname && <span className="mfa-pill mfa-pill-info">Apodo del usuario</span>}
                                 </div>
                                 <small>
-                                  {factor.factor_type.toUpperCase()} · {factor.status === 'verified' ? 'Verificado' : 'Pendiente'}
-                                  {factor.created_at ? ` · Añadido el ${new Date(factor.created_at).toLocaleDateString('es-ES')}` : ''}
+                                  {factor.status === 'verified' ? 'Verificado' : 'Pendiente'}
+                                  {factor.created_at ? `, añadido el ${new Date(factor.created_at).toLocaleDateString('es-ES')}` : ''}
                                 </small>
                               </div>
                             </div>
@@ -255,7 +248,7 @@ export function AdminUserMfaPanel({
                               <p>
                                 ¿Seguro que quieres quitar <strong>{label}</strong>?
                                 {summary.mfa_required && verifiedFactors.length <= 1
-                                  ? ' Al ser una cuenta de administración, tendrá que enrolar un nuevo autenticador al iniciar sesión.'
+                                  ? ' Al ser una cuenta de administración, tendrá que activar un nuevo autenticador al iniciar sesión.'
                                   : ' Este dispositivo dejará de servir para verificar la cuenta.'}
                               </p>
                               <div className="mfa-actions">
@@ -288,8 +281,8 @@ export function AdminUserMfaPanel({
               <section className="admin-mfa-section" aria-labelledby="admin-mfa-codes-heading">
                 <div className="admin-mfa-section-head">
                   <div>
-                    <h3 id="admin-mfa-codes-heading">Códigos de seguridad de respaldo</h3>
-                    <p>Resetear los códigos borra los actuales e invalida cualquier sesión abierta mediante código de respaldo.</p>
+                    <h3 id="admin-mfa-codes-heading">Códigos de seguridad</h3>
+                    <p>Resetear los códigos borra los actuales e invalida cualquier sesión abierta mediante código de seguridad.</p>
                   </div>
                   {summary.can_manage && summary.recovery_codes.total > 0 && !confirmResetCodes && (
                     <button
@@ -315,14 +308,13 @@ export function AdminUserMfaPanel({
                     }`}>
                       {summary.recovery_codes.remaining} disponibles de {summary.recovery_codes.total}
                     </span>
-                    <span className="mfa-pill">{summary.recovery_codes.used} usados</span>
                   </div>
                 )}
 
                 {confirmResetCodes && (
                   <div className="admin-mfa-confirm">
                     <p>
-                      Se borrarán inmediatamente todos los códigos de seguridad actuales de <strong>{user.display_name}</strong>.
+                      Se borrarán todos los códigos de seguridad actuales de <strong>{user.display_name}</strong>.
                       La persona podrá generar un lote nuevo desde Mi cuenta.
                     </p>
                     <div className="mfa-actions">

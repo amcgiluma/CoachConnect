@@ -89,7 +89,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
   })
   const periodLabel = view === 'month'
     ? periodAnchor.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
-    : `${weekStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${addDays(weekStart, 6).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
+    : `${weekStart.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}–${addDays(weekStart, 6).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
   const movePeriod = (direction: number) => {
     const next = new Date(periodAnchor)
     if (view === 'month') next.setMonth(next.getMonth() + direction, 1)
@@ -119,7 +119,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
 
   return <div className="availability-calendar">
     <div className="availability-calendar-head">
-      <span><CalendarDays /> {periodLabel}</span>
+      <span><CalendarDays aria-hidden="true" /> {periodLabel}</span>
       <div className="calendar-view-controls">
         <button type="button" className={view === 'week' ? 'active' : ''} aria-pressed={view === 'week'} onClick={() => changeView('week')}>Semana</button>
         <button type="button" className={view === 'month' ? 'active' : ''} aria-pressed={view === 'month'} onClick={() => changeView('month')}>Mes</button>
@@ -127,7 +127,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
         <button type="button" aria-label="Periodo siguiente" onClick={() => movePeriod(1)}><ChevronRight /></button>
       </div>
     </div>
-    {values && <p className="selection-progress" role="status">Has elegido <strong>{selectedValues.length}</strong> de <strong>{selectionLimit}</strong> sesiones. Puedes combinar días y horas.</p>}
+    {values && <p className="selection-progress" role="status">Has elegido <strong>{selectedValues.length}</strong> de <strong>{selectionLimit}</strong> sesiones.</p>}
     {view === 'week' ? <div className="availability-days" role="list" aria-label="Fechas con disponibilidad">
       {visibleDays.length ? visibleDays.map((day) => <button
         type="button"
@@ -147,7 +147,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
       </button> : <span key={`empty-${index}`} />)}
     </div>}
     {activeDay && <div className="availability-times">
-      <p><Clock3 /> {activeDay.date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <p><Clock3 aria-hidden="true" /> {activeDay.date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <div className="slot-grid" role="group" aria-label="Horas disponibles">
         {activeDay.slots.map((slot) => <button key={slot.starts_at} type="button" className={selectedValues.includes(slot.starts_at) ? 'selected' : ''} aria-pressed={selectedValues.includes(slot.starts_at)} onClick={() => onChange(slot.starts_at)}>
           {new Date(slot.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}

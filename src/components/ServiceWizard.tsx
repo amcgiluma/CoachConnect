@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
-  Clock3,
   Globe2,
   Layers,
   LoaderCircle,
@@ -117,9 +116,9 @@ function Time24Control({
 }
 
 const STEPS = [
-  { id: 1, title: 'Qué ofreces', subtitle: 'Especialidad, detalle y lugar' },
-  { id: 2, title: 'Formato y precio', subtitle: 'Tipo de oferta, tarifa y reserva' },
-  { id: 3, title: 'Horario y reglas', subtitle: 'Días, franja y confirmación' },
+  { id: 1, title: 'Qué ofreces' },
+  { id: 2, title: 'Formato y precio' },
+  { id: 3, title: 'Horario y reglas' },
 ] as const
 
 export function ServiceWizard({
@@ -339,13 +338,12 @@ export function ServiceWizard({
     <form className="service-wizard" onSubmit={handleSubmit} noValidate>
       <header className="service-wizard-head">
         <div>
-          <p className="eyebrow">{isEditing ? 'Editar servicio' : 'Nuevo servicio'}</p>
-          <h3>{isEditing ? editing?.name || 'Ajusta tu oferta' : 'Configura tu oferta paso a paso'}</h3>
-          <p className="service-wizard-intro">
-            {isEditing
-              ? 'Puedes saltar directamente al paso que necesites cambiar. Las compras ya hechas no se modifican.'
-              : 'Completa cada bloque a tu ritmo. Los siguientes ajustes se desbloquean al avanzar.'}
-          </p>
+          <h3>{isEditing ? (editing?.name ? `Editar ${editing.name}` : 'Editar servicio') : 'Nuevo servicio'}</h3>
+          {isEditing && (
+            <p className="service-wizard-intro">
+              Las compras ya hechas no se modifican.
+            </p>
+          )}
         </div>
         {canCancel && (
           <button type="button" className="wizard-close-btn" onClick={onCancel}>
@@ -370,11 +368,10 @@ export function ServiceWizard({
                   onClick={() => jumpToStep(item.id)}
                 >
                   <span className="stepper-index" aria-hidden="true">
-                    {item.id < step ? <Check /> : `0${item.id}`}
+                    {item.id < step ? <Check /> : item.id}
                   </span>
                   <span className="stepper-copy">
                     <strong>{item.title}</strong>
-                    <small>{item.subtitle}</small>
                   </span>
                 </button>
               </li>
@@ -675,7 +672,7 @@ export function ServiceWizard({
               />
               {pricePerSession !== null ? (
                 <small className="wizard-price-breakdown">
-                  Equivale a <strong>{formatEur(pricePerSession)}</strong> por sesión · cobro único total.
+                  Equivale a <strong>{formatEur(pricePerSession)}</strong> por sesión.
                 </small>
               ) : offerType !== 'single' ? (
                 <small>Es un único cobro por todas las sesiones, no un precio semanal ni mensual.</small>
@@ -720,7 +717,6 @@ export function ServiceWizard({
                         clearFieldError('expiry_days')
                       }}
                     />
-                    <small>El cliente compra ahora y reserva cada fecha desde «Mis entrenamientos».</small>
                     {fieldErrors.expiry_days && (
                       <small className="field-error-text">{fieldErrors.expiry_days}</small>
                     )}
@@ -738,8 +734,8 @@ export function ServiceWizard({
                           setRecurringScheduleMode(event.target.value as 'fixed' | 'flexible')
                         }
                       >
-                        <option value="flexible">Flexibles · el cliente elige cada fecha</option>
-                        <option value="fixed">Patrón fijo · mismo día y hora</option>
+                        <option value="flexible">Fechas flexibles</option>
+                        <option value="fixed">Patrón fijo</option>
                       </select>
                       <small>
                         {recurringScheduleMode === 'flexible'
@@ -773,7 +769,7 @@ export function ServiceWizard({
                 {
                   id: 'instant',
                   label: 'Reserva inmediata',
-                  hint: 'El cliente confirma directamente sobre tus huecos libres',
+                  hint: 'El cliente confirma sobre tus huecos libres',
                   icon: Zap,
                 },
                 {
@@ -820,7 +816,6 @@ export function ServiceWizard({
                   clearFieldError('request_notice_hours')
                 }}
               />
-              <small>El cliente solo podrá solicitar sesiones que empiecen después de este plazo.</small>
               {fieldErrors.request_notice_hours && (
                 <small className="field-error-text">{fieldErrors.request_notice_hours}</small>
               )}
@@ -870,7 +865,7 @@ export function ServiceWizard({
                 </button>
               ))}
             </div>
-            <small>Estos días deben estar también activos en tu Agenda general.</small>
+            <small>Estos días deben estar también activos en tu agenda general.</small>
           </fieldset>
 
           <div className="wizard-two-col">
@@ -913,16 +908,12 @@ export function ServiceWizard({
                 <option value={180}>6 meses</option>
                 <option value={365}>1 año</option>
               </select>
-              <small>El calendario del cliente mostrará huecos hasta este límite.</small>
             </label>
           </div>
 
           <section className="wizard-summary-card" aria-label="Resumen de la oferta">
             <div className="wizard-summary-head">
-              <div>
-                <p className="eyebrow">Resumen antes de guardar</p>
-                <h4>{name.trim() || 'Tu nueva oferta'}</h4>
-              </div>
+              <h4>{name.trim() || 'Resumen de la oferta'}</h4>
               <strong className="wizard-summary-price">
                 {Number.isFinite(parsedPrice) && parsedPrice > 0 ? formatEur(parsedPrice) : '—'}
               </strong>
@@ -932,27 +923,27 @@ export function ServiceWizard({
                 <dt>Especialidad</dt>
                 <dd>
                   {resolvedSpecialty
-                    ? `${resolvedSpecialty.parentName} · ${resolvedSpecialty.name}`
+                    ? `${resolvedSpecialty.parentName} / ${resolvedSpecialty.name}`
                     : editing?.categories?.name_es || 'Sin seleccionar'}
                 </dd>
               </div>
               <div>
                 <dt>Formato</dt>
                 <dd>
-                  {offerSummaryLabel} · {durationMinutes} min
+                  {offerSummaryLabel}, {durationMinutes} min
                 </dd>
               </div>
               <div>
                 <dt>Modalidad y reserva</dt>
                 <dd>
-                  {serviceMode === 'hibrido' ? 'Híbrido' : serviceMode === 'presencial' ? 'Presencial' : 'Online'} ·{' '}
-                  {bookingMode === 'request' ? `Con aprobación (${requestNoticeHours} h)` : 'Reserva inmediata'}
+                  {serviceMode === 'hibrido' ? 'Híbrido' : serviceMode === 'presencial' ? 'Presencial' : 'Online'},{' '}
+                  {bookingMode === 'request' ? `con aprobación (${requestNoticeHours} h)` : 'reserva inmediata'}
                 </dd>
               </div>
               <div>
                 <dt>Disponibilidad</dt>
                 <dd>
-                  <Clock3 aria-hidden="true" /> {formatWeekdaysSummary(availableWeekdays)} · {availableStartTime}—{availableEndTime} (hasta {bookingWindowDays} días)
+                  {formatWeekdaysSummary(availableWeekdays)}, {availableStartTime}–{availableEndTime}, hasta {bookingWindowDays} días
                 </dd>
               </div>
             </dl>

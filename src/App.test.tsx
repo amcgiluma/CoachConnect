@@ -143,7 +143,8 @@ describe('CoachConnect', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('No mostramos perfiles de muestra')
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar los entrenadores.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Supabase no disponible')
     expect(screen.queryByText('Inés Martín')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
@@ -291,13 +292,13 @@ describe('CoachConnect', () => {
   it('opens the professional portal', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('link', { name: /eres entrenador/i }))
-    expect(await screen.findByRole('heading', { name: /tu trabajo/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /gestiona tu perfil profesional/i })).toBeInTheDocument()
   })
 
   it('opens the real authentication dialog', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /entrar/i }))
-    expect(screen.getByRole('dialog', { name: /vuelve a entrenar/i })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /inicia sesión/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/contraseña/i)).toBeInTheDocument()
   })
