@@ -1903,6 +1903,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   border-bottom: 1px solid var(--line);
   display: grid;
   gap: 16px;
+  min-width: 0;
 }
 
 .training-profile-hero-top {
@@ -1912,8 +1913,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 .training-hero-icon {
-  width: clamp(28px, 3vw, 38px);
-  height: clamp(28px, 3vw, 38px);
+  width: clamp(28px, 3vw, 36px);
+  height: clamp(28px, 3vw, 36px);
   margin-top: 4px;
   flex: 0 0 auto;
   color: var(--ink);
@@ -1922,7 +1923,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 
 .training-profile-heading h1 {
   margin: 0;
-  font: 700 clamp(28px, 4.4vw, 50px)/1.05 var(--display);
+  font: 700 clamp(28px, 3.6vw, 44px)/1.06 var(--display);
   letter-spacing: -.045em;
   overflow-wrap: anywhere;
   text-wrap: balance;
@@ -2173,6 +2174,30 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   gap: 40px;
 }
 
+/* Training-lead layout: booking panel starts flush alongside the training title */
+.profile-grid.is-training-lead {
+  grid-template-areas:
+    'lead booking'
+    'details booking';
+  grid-template-rows: auto 1fr;
+  row-gap: 32px;
+  column-gap: clamp(24px, 4vw, 48px);
+}
+
+.profile-grid.is-training-lead > .training-profile-heading {
+  grid-area: lead;
+  max-width: none;
+  margin: 0;
+}
+
+.profile-grid.is-training-lead > .training-booking {
+  grid-area: booking;
+}
+
+.profile-grid.is-training-lead > .profile-details {
+  grid-area: details;
+}
+
 .training-booking,
 #coach-reviews {
   scroll-margin-top: 88px;
@@ -2230,63 +2255,210 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   gap: 12px;
 }
 
-.public-reviews article {
-  border: 1px solid var(--line);
-  background: var(--surface);
-  padding: 20px;
-}
-
-.public-reviews article > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.review-cards-list {
+  display: grid;
   gap: 12px;
 }
 
-.public-reviews article strong {
-  font-size: 15px;
+.public-reviews .review-card {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.public-reviews .review-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.public-reviews .review-author {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.public-reviews .review-card .review-author-avatar {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  font: 700 12px/1 var(--display);
+  letter-spacing: -.02em;
+  object-fit: cover;
+  gap: 0;
+}
+
+.public-reviews .review-author-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.public-reviews .review-card strong {
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--ink);
 }
 
-.public-reviews article .review-score-badge {
+.public-reviews .review-author-meta time {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.public-reviews .review-score-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
-.public-reviews article .review-score-badge svg {
-  width: 14px;
-  height: 14px;
+.public-reviews .review-card .review-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
   color: var(--rating);
 }
 
-.public-reviews article > p {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.65;
+.public-reviews .review-card .review-stars svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
 }
 
-.public-reviews blockquote {
+.public-reviews .review-card .review-stars svg.is-filled {
+  color: var(--rating);
+  fill: currentColor;
+}
+
+.public-reviews .review-card .review-stars svg.is-empty {
+  color: color-mix(in srgb, var(--muted) 42%, transparent);
+  fill: none;
+}
+
+.public-reviews .review-card .review-score-value {
+  color: var(--ink);
+  font: 700 13px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.public-reviews .review-card > p.review-comment {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.public-reviews .review-card > p.review-no-comment {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.public-reviews .review-dimensions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.public-reviews .review-dimensions > div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.public-reviews .review-dimensions > div + div {
+  margin-left: 14px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.public-reviews .review-dimensions dt {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.public-reviews .review-dimensions dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.public-reviews .review-card blockquote {
   display: grid;
   gap: 4px;
-  margin: 12px 0 0;
+  margin: 0;
   padding: 12px 16px;
   border: 1px solid var(--line);
   background: var(--surface-muted);
-  color: var(--muted);
+  color: var(--ink);
   font-size: 13px;
   line-height: 1.55;
 }
 
-.public-reviews blockquote b {
-  color: var(--ink);
+.public-reviews .review-card blockquote b {
+  color: var(--muted);
+  font-size: 12px;
   font-weight: 600;
+}
+
+.public-reviews .review-card blockquote span {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.public-reviews .reviews-toggle-button {
+  justify-self: start;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.public-reviews .reviews-toggle-button:hover {
+  border-color: var(--ink);
+  background: var(--surface-muted);
+}
+
+.public-reviews .reviews-toggle-button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  transition: transform .15s ease-out;
+}
+
+.public-reviews .reviews-toggle-button svg.is-open {
+  transform: rotate(180deg);
 }
 
 /* Presentation video */
@@ -2881,6 +3053,29 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     grid-row: auto;
   }
 
+  .profile-grid.is-training-lead {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'lead'
+      'booking'
+      'details';
+    grid-template-rows: auto;
+    row-gap: 24px;
+  }
+
+  .profile-grid.is-training-lead > .training-profile-heading {
+    grid-area: lead;
+  }
+
+  .profile-grid.is-training-lead > .training-booking {
+    grid-area: booking;
+    order: 0;
+  }
+
+  .profile-grid.is-training-lead > .profile-details {
+    grid-area: details;
+  }
+
   .booking-card.training-booking {
     position: static;
   }
@@ -2941,6 +3136,25 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     margin-left: 0;
     padding-left: 0;
     border-left: 0;
+  }
+
+  .public-reviews .review-card {
+    padding: 16px;
+  }
+
+  .public-reviews .review-dimensions {
+    gap: 6px 12px;
+  }
+
+  .public-reviews .review-dimensions > div + div {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .public-reviews .reviews-toggle-button {
+    width: 100%;
+    justify-content: center;
   }
 
   .profile-bio-panel {

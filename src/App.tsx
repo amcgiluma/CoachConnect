@@ -1337,6 +1337,91 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
   )
 }
 
+export type PublicReview = {
+  id: string
+  rating: number
+  comment?: string | null
+  revealed_at?: string | null
+  created_at?: string | null
+  punctuality?: number | null
+  communication?: number | null
+  respect?: number | null
+  quality?: number | null
+  personalization?: number | null
+  safety?: number | null
+  profiles?: { display_name?: string | null; avatar_url?: string | null } | null
+  review_replies?: Array<{ id?: string; body: string; created_at?: string | null }> | null
+}
+
+const reviewDimensionLabels: Array<{ key: keyof PublicReview; label: string }> = [
+  { key: 'quality', label: 'Calidad' },
+  { key: 'personalization', label: 'Adaptación' },
+  { key: 'punctuality', label: 'Puntualidad' },
+  { key: 'communication', label: 'Comunicación' },
+  { key: 'safety', label: 'Seguridad' },
+  { key: 'respect', label: 'Trato' },
+]
+
+const reviewDateFormat = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+
+function formatReviewDate(iso?: string | null) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : reviewDateFormat.format(date)
+}
+
+function reviewerInitials(name?: string | null) {
+  const clean = (name || 'Cliente verificado').trim()
+  const parts = clean.split(/\s+/).filter(Boolean)
+  if (!parts.length) return 'CV'
+  return parts.length === 1 ? parts[0].slice(0, 2).toUpperCase() : `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
+export function selectVariedReviews(reviews: PublicReview[], limit = 3): PublicReview[] {
+  if (reviews.length <= limit) return reviews
+  const richness = (item: PublicReview) => {
+    const commentLen = item.comment?.trim().length || 0
+    const replyBonus = item.review_replies?.[0]?.body ? 120 : 0
+    return (commentLen > 0 ? 1000 : 0) + Math.min(commentLen, 240) + replyBonus
+  }
+
+  const picked: PublicReview[] = []
+  const used = new Set<string>()
+  const take = (candidate?: PublicReview) => {
+    if (!candidate || used.has(candidate.id)) return
+    used.add(candidate.id)
+    picked.push(candidate)
+  }
+
+  // 1. Best representative positive review (highest rating, preferring written comment)
+  const sortedHigh = [...reviews].sort((a, b) => b.rating - a.rating || richness(b) - richness(a))
+  take(sortedHigh[0])
+
+  // 2. Most contrasting rating (lowest rating if spread exists; otherwise richest remaining with reply/detail)
+  const remainingAfterFirst = reviews.filter((item) => !used.has(item.id))
+  const lowest = [...remainingAfterFirst].sort((a, b) => a.rating - b.rating || richness(b) - richness(a))[0]
+  if (lowest && picked[0] && lowest.rating < picked[0].rating) {
+    take(lowest)
+  } else {
+    const withReply = remainingAfterFirst.find((item) => Boolean(item.review_replies?.[0]?.body))
+    take(withReply || [...remainingAfterFirst].sort((a, b) => richness(b) - richness(a))[0])
+  }
+
+  // 3. Mid-range or distinct remaining review
+  while (picked.length < limit) {
+    const remaining = reviews.filter((item) => !used.has(item.id))
+    if (!remaining.length) break
+    const pickedRatings = new Set(picked.map((item) => item.rating))
+    const avg = picked.reduce((sum, item) => sum + item.rating, 0) / picked.length
+    const distinctRating = remaining
+      .filter((item) => !pickedRatings.has(item.rating))
+      .sort((a, b) => Math.abs(a.rating - avg) - Math.abs(b.rating - avg) || richness(b) - richness(a))[0]
+    take(distinctRating || [...remaining].sort((a, b) => richness(b) - richness(a))[0])
+  }
+
+  return picked
+}
+
 function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const { coachId = '' } = useParams()
   const [profileSearch] = useSearchParams()
@@ -1375,7 +1460,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const currentAvailability = availability?.key === slotRequestKey ? availability : null
   const slots = currentAvailability?.items ?? emptySlots
   const slotsLoading = Boolean(slotRequestKey && !currentAvailability)
-  const [publicReviews, setPublicReviews] = useState<any[] | null>(null)
+  const [publicReviews, setPublicReviews] = useState<PublicReview[] | null>(null)
+  const [showAllReviews, setShowAllReviews] = useState(false)
   useEffect(() => {
     if (!isRemoteCoach(coachId)) return
     const controller = new AbortController()
@@ -1398,13 +1484,14 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     return () => controller.abort()
   }, [coachId, initial, requestedServiceId, preview])
   useEffect(() => {
+    setShowAllReviews(false)
     if (!isRemoteCoach(coachId) || preview) {
       setPublicReviews([])
       return
     }
     const controller = new AbortController()
     setPublicReviews(null)
-    api<{ items: any[] }>(`/api/v1/coaches/${coachId}/reviews`, { authenticated: false, signal: controller.signal })
+    api<{ items: PublicReview[] }>(`/api/v1/coaches/${coachId}/reviews`, { authenticated: false, signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) setPublicReviews(data.items)
       })
@@ -1545,6 +1632,12 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const ActiveModeIcon = modeIcon(activeMode)
   const CoachModeIcon = modeIcon(coach.mode)
   const activeCity = activeMode !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
+  const visibleReviews = publicReviews
+    ? (showAllReviews ? publicReviews : selectVariedReviews(publicReviews, 3))
+    : null
+  const hiddenReviewsCount = publicReviews && visibleReviews
+    ? Math.max(0, publicReviews.length - visibleReviews.length)
+    : 0
 
   return (
     <section className={`profile-screen ${preview ? 'is-preview' : ''}`}>
@@ -1560,66 +1653,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           <ArrowLeft aria-hidden="true" /> {preview ? 'Volver al panel' : 'Volver a resultados'}
         </Link>
       </div>
-      {trainingLead ? (
-        <header className="training-profile-heading">
-          <div className="training-profile-hero-top">
-            <TrainingIcon className="training-hero-icon" aria-hidden="true" />
-            <h1>{selectedService?.name}</h1>
-          </div>
-          <div className="training-profile-facts">
-            {format && <OfferLabel format={format} />}
-            <span>
-              <ActiveModeIcon aria-hidden="true" />
-              {modeLabels[activeMode]}{activeCity ? ` · ${activeCity}` : ''}
-            </span>
-            {selectedService?.duration && (
-              <span>
-                <Clock3 aria-hidden="true" />
-                {selectedService.duration} min
-              </span>
-            )}
-            {!profileLoading && (
-              <span>
-                {selectedService?.bookingMode === 'request'
-                  ? <><ShieldCheck aria-hidden="true" /> Con aprobación</>
-                  : <><Check aria-hidden="true" /> Reserva directa</>}
-              </span>
-            )}
-          </div>
-          {selectedService?.description && (
-            <p className="training-profile-description">{selectedService.description}</p>
-          )}
-          <div className="training-coach-strip">
-            <div className="training-coach-identity">
-              <CoachAvatar coach={coach} className="training-coach-avatar" eager />
-              <div className="training-coach-copy">
-                <strong>Con {coach.name}</strong>
-                {(coach.specialty || (coach.city && coach.city !== 'Online')) && (
-                  <span>
-                    {coach.specialty}
-                    {coach.specialty && coach.city && coach.city !== 'Online' ? ' · ' : ''}
-                    {coach.city && coach.city !== 'Online' ? coach.city : ''}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="training-coach-signals">
-              {coach.reviews > 0 && (
-                <a className="training-rating-link" href="#coach-reviews">
-                  <Star aria-hidden="true" />
-                  {coach.reviews >= 3 && <strong>{coach.rating.toLocaleString('es-ES')}</strong>}
-                  <span>{coach.reviews >= 3 ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
-                </a>
-              )}
-              {coach.verified && (
-                <span className="training-verification-badge">
-                  <BadgeCheck aria-hidden="true" /> Identidad y título verificados
-                </span>
-              )}
-            </div>
-          </div>
-        </header>
-      ) : (
+      {!trainingLead && (
         <header className="profile-hero">
           <CoachAvatar coach={coach} className="profile-avatar" eager />
           <div className="profile-title">
@@ -1650,7 +1684,67 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         </header>
       )}
       {trainingId && !selectedService && <p className="training-unavailable" role="status">Este entrenamiento ya no está disponible.</p>}
-      <div className="profile-grid">
+      <div className={`profile-grid ${trainingLead ? 'is-training-lead' : ''}`}>
+        {trainingLead && (
+          <header className="training-profile-heading">
+            <div className="training-profile-hero-top">
+              <TrainingIcon className="training-hero-icon" aria-hidden="true" />
+              <h1>{selectedService?.name}</h1>
+            </div>
+            <div className="training-profile-facts">
+              {format && <OfferLabel format={format} />}
+              <span>
+                <ActiveModeIcon aria-hidden="true" />
+                {modeLabels[activeMode]}{activeCity ? ` · ${activeCity}` : ''}
+              </span>
+              {selectedService?.duration && (
+                <span>
+                  <Clock3 aria-hidden="true" />
+                  {selectedService.duration} min
+                </span>
+              )}
+              {!profileLoading && (
+                <span>
+                  {selectedService?.bookingMode === 'request'
+                    ? <><ShieldCheck aria-hidden="true" /> Con aprobación</>
+                    : <><Check aria-hidden="true" /> Reserva directa</>}
+                </span>
+              )}
+            </div>
+            {selectedService?.description && (
+              <p className="training-profile-description">{selectedService.description}</p>
+            )}
+            <div className="training-coach-strip">
+              <div className="training-coach-identity">
+                <CoachAvatar coach={coach} className="training-coach-avatar" eager />
+                <div className="training-coach-copy">
+                  <strong>Con {coach.name}</strong>
+                  {(coach.specialty || (coach.city && coach.city !== 'Online')) && (
+                    <span>
+                      {coach.specialty}
+                      {coach.specialty && coach.city && coach.city !== 'Online' ? ' · ' : ''}
+                      {coach.city && coach.city !== 'Online' ? coach.city : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="training-coach-signals">
+                {coach.reviews > 0 && (
+                  <a className="training-rating-link" href="#coach-reviews">
+                    <Star aria-hidden="true" />
+                    {coach.reviews >= 3 && <strong>{coach.rating.toLocaleString('es-ES')}</strong>}
+                    <span>{coach.reviews >= 3 ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+                  </a>
+                )}
+                {coach.verified && (
+                  <span className="training-verification-badge">
+                    <BadgeCheck aria-hidden="true" /> Identidad y título verificados
+                  </span>
+                )}
+              </div>
+            </div>
+          </header>
+        )}
         {selectedService && format && (
           <aside className="booking-card training-booking" ref={bookingPanel} tabIndex={-1} aria-label="Reserva">
             <div className="booking-card-top">
@@ -1753,34 +1847,93 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           <section className="profile-block public-reviews" id="coach-reviews">
             <div className="profile-section-head">
               <h2>Reseñas del entrenador</h2>
-              {!trainingLead && coach.reviews >= 3 && (
+              {coach.reviews >= 3 ? (
                 <p className="reviews-summary-pill">
                   <Star fill="currentColor" aria-hidden="true" />
-                  {coach.rating.toLocaleString('es-ES')} de 5 en {coach.reviews} reseñas
+                  <strong>{coach.rating.toLocaleString('es-ES')}</strong> de 5 en {coach.reviews} reseñas
                 </p>
-              )}
+              ) : coach.reviews > 0 ? (
+                <p className="reviews-summary-pill">
+                  <Star fill="currentColor" aria-hidden="true" />
+                  {coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}
+                </p>
+              ) : null}
             </div>
-            {publicReviews === null && <p className="reviews-status-card">Cargando reseñas…</p>}
-            {publicReviews?.length === 0 && (
+            {visibleReviews === null && <p className="reviews-status-card">Cargando reseñas…</p>}
+            {visibleReviews?.length === 0 && (
               <p className="reviews-status-card">{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>
             )}
-            {publicReviews?.map((item) => (
-              <article key={item.id}>
-                <div>
-                  <strong>{item.profiles?.display_name || 'Cliente verificado'}</strong>
-                  <span className="review-score-badge">
-                    <Star fill="currentColor" aria-hidden="true" /> {item.rating}/5
-                  </span>
-                </div>
-                {item.comment && <p>{item.comment}</p>}
-                {item.review_replies?.[0] && (
-                  <blockquote>
-                    <b>Respuesta del entrenador</b>
-                    {item.review_replies[0].body}
-                  </blockquote>
-                )}
-              </article>
-            ))}
+            {visibleReviews && visibleReviews.length > 0 && (
+              <div className="review-cards-list">
+                {visibleReviews.map((item) => {
+                  const authorName = item.profiles?.display_name || 'Cliente verificado'
+                  const reviewDate = formatReviewDate(item.revealed_at || item.created_at)
+                  const dimensions = reviewDimensionLabels
+                    .map(({ key, label }) => ({ label, value: item[key] }))
+                    .filter((entry): entry is { label: string; value: number } => typeof entry.value === 'number' && entry.value > 0)
+                  const commentText = item.comment?.trim()
+                  return (
+                    <article key={item.id} className="review-card">
+                      <header className="review-card-head">
+                        <div className="review-author">
+                          {item.profiles?.avatar_url ? (
+                            <img className="review-author-avatar" src={item.profiles.avatar_url} alt="" width="32" height="32" loading="lazy" />
+                          ) : (
+                            <span className="review-author-avatar" aria-hidden="true">{reviewerInitials(authorName)}</span>
+                          )}
+                          <div className="review-author-meta">
+                            <strong>{authorName}</strong>
+                            {reviewDate && <time>{reviewDate}</time>}
+                          </div>
+                        </div>
+                        <div className="review-score-group" aria-label={`${item.rating} de 5`}>
+                          <span className="review-stars" aria-hidden="true">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <Star key={n} className={n <= Math.round(item.rating) ? 'is-filled' : 'is-empty'} />
+                            ))}
+                          </span>
+                          <span className="review-score-value">{item.rating}/5</span>
+                        </div>
+                      </header>
+                      {commentText ? (
+                        <p className="review-comment">{commentText}</p>
+                      ) : !dimensions.length ? (
+                        <p className="review-no-comment">Valoración verificada sin comentario.</p>
+                      ) : null}
+                      {dimensions.length > 0 && (
+                        <dl className="review-dimensions">
+                          {dimensions.map((entry) => (
+                            <div key={entry.label}>
+                              <dt>{entry.label}</dt>
+                              <dd>{entry.value}/5</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                      {item.review_replies?.[0]?.body && (
+                        <blockquote>
+                          <b>Respuesta del entrenador</b>
+                          <span>{item.review_replies[0].body}</span>
+                        </blockquote>
+                      )}
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+            {publicReviews && publicReviews.length > 3 && (
+              <button
+                type="button"
+                className="reviews-toggle-button"
+                aria-expanded={showAllReviews}
+                onClick={() => setShowAllReviews((current) => !current)}
+              >
+                {showAllReviews
+                  ? 'Ver menos reseñas'
+                  : `Ver más reseñas (${hiddenReviewsCount} más)`}
+                <ChevronDown className={showAllReviews ? 'is-open' : ''} aria-hidden="true" />
+              </button>
+            )}
           </section>
           {coach.presentationVideoUrl && (
             <section className="profile-block presentation-video">

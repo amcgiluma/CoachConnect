@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import App, { AccountIdentity, AccountNavigation, BookingDetailsDialog, SessionCalendar, type Profile } from './App'
+import App, { AccountIdentity, AccountNavigation, BookingDetailsDialog, SessionCalendar, selectVariedReviews, type Profile, type PublicReview } from './App'
 
 afterEach(() => {
   cleanup()
@@ -311,5 +311,22 @@ describe('CoachConnect', () => {
     expect(screen.getByText(/no hay huecos publicados para los próximos días/i)).toBeInTheDocument()
     expect(screen.queryByText(/viernes.*19:00/i)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /reservar clase y pagar/i })).toBeDisabled()
+  })
+
+  it('selects up to 3 varied reviews prioritizing distinct ratings and comments', () => {
+    const sample: PublicReview[] = [
+      { id: 'r1', rating: 5, comment: '', created_at: '2026-08-10T10:00:00Z' },
+      { id: 'r2', rating: 5, comment: 'Sesión muy técnica y clara.', created_at: '2026-08-09T10:00:00Z' },
+      { id: 'r3', rating: 4, comment: 'Buen ritmo, faltó algo de calentamiento.', created_at: '2026-08-08T10:00:00Z' },
+      { id: 'r4', rating: 2, comment: 'Llegó cinco minutos tarde.', created_at: '2026-08-07T10:00:00Z' },
+      { id: 'r5', rating: 5, comment: 'Excelente.', created_at: '2026-08-06T10:00:00Z' },
+    ]
+
+    const picked = selectVariedReviews(sample, 3)
+    expect(picked).toHaveLength(3)
+    // Should include highest with comment (r2), lowest (r4), and middle (r3)
+    expect(picked.map((r) => r.id)).toEqual(['r2', 'r4', 'r3'])
+    // When <= limit, returns all untouched
+    expect(selectVariedReviews(sample.slice(0, 2), 3).map((r) => r.id)).toEqual(['r1', 'r2'])
   })
 })
