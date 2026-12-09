@@ -192,7 +192,8 @@
 
 .admin-rec-assign-select {
   min-height: 32px;
-  max-width: 190px;
+  width: 140px;
+  max-width: 100%;
   padding: 4px 8px;
   border: 1px solid var(--control-border);
   background: var(--control-fill);
@@ -396,6 +397,17 @@
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
+}
+
+.admin-rec-form .admin-dist-condition-fields {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+
+.admin-dist-condition-fields:disabled input {
+  color: var(--muted);
+  background: var(--surface-muted);
 }
 
 .admin-rec-grid {

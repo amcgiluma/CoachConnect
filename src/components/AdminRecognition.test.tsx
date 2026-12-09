@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { AdminRecognition, type AdminRecognitionOverview } from './AdminRecognition'
 
 vi.mock('../lib/api', () => ({ api: vi.fn(), ApiError: class ApiError extends Error {} }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 afterEach(() => {
   cleanup()
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 const overviewFixture: AdminRecognitionOverview = {
@@ -107,6 +109,46 @@ const overviewFixture: AdminRecognitionOverview = {
 }
 
 describe('AdminRecognition', () => {
+  it('updates the row before the server replies and restores it if the change fails', async () => {
+    let rejectChange!: (error: Error) => void
+    const pending = new Promise((_, reject) => { rejectChange = reject })
+    vi.mocked(api).mockResolvedValueOnce(overviewFixture).mockReturnValueOnce(pending)
+    render(<AdminRecognition />)
+
+    const select = await screen.findByLabelText('Asignar distinción a Inés Martín')
+    fireEvent.change(select, { target: { value: 'pionero' } })
+    expect(screen.getByText('Pionero')).toBeInTheDocument()
+    expect(screen.getByText('13 %')).toBeInTheDocument()
+    expect(select).toBeDisabled()
+
+    await act(() => rejectChange(new Error('No se pudo asignar la distinción.')))
+    expect(screen.queryByText('Pionero')).not.toBeInTheDocument()
+    expect(select).toBeEnabled()
+    expect(screen.getByRole('option', { name: /Pionero/ })).toBeInTheDocument()
+    expect(toast.error).toHaveBeenCalledWith('No se pudo asignar la distinción.', expect.anything())
+  })
+
+  it('keeps unsaved edits when the list refreshes after archiving a distinction', async () => {
+    const [pionero, embajador] = overviewFixture.distinction_types!
+    const archived = { ...embajador, active: false }
+    vi.mocked(api)
+      .mockResolvedValueOnce(overviewFixture)
+      .mockResolvedValueOnce(archived)
+      .mockResolvedValueOnce({ ...overviewFixture, distinction_types: [pionero, archived] })
+    render(<AdminRecognition />)
+
+    await screen.findByText('Inés Martín')
+    fireEvent.click(screen.getByRole('tab', { name: /Distinciones/i }))
+    const name = screen.getByLabelText('Nombre')
+    fireEvent.change(name, { target: { value: 'Entrenadores pioneros' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar Embajador' }))
+
+    await waitFor(() => expect(name).toBeEnabled())
+    expect(name).toHaveValue('Entrenadores pioneros')
+    expect(screen.getByRole('button', { name: 'Reactivar Embajador' })).toBeEnabled()
+    expect(api).toHaveBeenCalledTimes(3)
+  })
+
   it('assigns and revokes distinctions inline, creates custom distinction programs, and saves global rules', async () => {
     vi.mocked(api)
       .mockResolvedValueOnce(overviewFixture)
@@ -144,7 +186,6 @@ describe('AdminRecognition', () => {
         sort_order: 100,
         holders_count: 0,
       })
-      .mockResolvedValueOnce(overviewFixture)
       .mockResolvedValueOnce({ ...overviewFixture.settings, destacado_sss_fee_bps: 950 })
 
     render(<AdminRecognition />)
@@ -158,22 +199,38 @@ describe('AdminRecognition', () => {
 
     // Revoke Pionero inline
     fireEvent.click(screen.getByRole('button', { name: /Retirar Pionero a Inés Martín/i }))
-    expect(await screen.findByText(/Distinción retirada/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retirar Pionero a Inés Martín/i })).not.toBeInTheDocument()
+    expect(await screen.findByText(/«Pionero» retirada/i)).toBeInTheDocument()
     expect(screen.getByText('13 %')).toBeInTheDocument()
 
     // Switch to Distinciones tab and create a new distinction with custom fees & progression
     fireEvent.click(screen.getByRole('tab', { name: /Distinciones/i }))
     fireEvent.click(screen.getByRole('button', { name: /Nueva/i }))
     fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Fundador' } })
-    fireEvent.click(screen.getByLabelText(/Aplicar comisiones propias/i))
-    fireEvent.change(screen.getByLabelText('Verificado (%)'), { target: { value: '12' } })
+    const baseFee = screen.getByLabelText('Verificado (%)')
+    const ssMonths = screen.getByLabelText('Meses para SS')
+    const feesToggle = screen.getByLabelText(/Aplicar comisiones propias/i)
+    const monthsToggle = screen.getByLabelText(/Acelerar meses necesarios/i)
+    expect(baseFee).toBeDisabled()
+    expect(ssMonths).toBeDisabled()
+    fireEvent.click(feesToggle)
+    expect(baseFee).toBeEnabled()
+    fireEvent.change(baseFee, { target: { value: '12' } })
+    fireEvent.click(feesToggle)
+    expect(baseFee).toBeDisabled()
+    fireEvent.click(feesToggle)
+    expect(baseFee).toHaveValue(12)
     fireEvent.change(screen.getByLabelText('Destacado S (%)'), { target: { value: '11' } })
     fireEvent.change(screen.getByLabelText('Destacado SS (%)'), { target: { value: '10' } })
     fireEvent.change(screen.getByLabelText('Destacado SSS (%)'), { target: { value: '9' } })
-    fireEvent.click(screen.getByLabelText(/Acelerar meses necesarios/i))
+    fireEvent.click(monthsToggle)
+    expect(ssMonths).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Crear distinción' }))
 
-    expect(await screen.findByText(/«Fundador» creada/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Editar «Fundador»' })).toBeInTheDocument()
+    expect(toast.success).toHaveBeenCalledWith('«Fundador» creada.', expect.anything())
+    expect(screen.queryByText('«Fundador» creada.')).not.toBeInTheDocument()
+    expect(api).toHaveBeenCalledTimes(4)
     expect(api).toHaveBeenCalledWith(
       '/api/v1/admin/recognition/distinction-types',
       expect.objectContaining({ method: 'POST' }),
@@ -184,7 +241,7 @@ describe('AdminRecognition', () => {
     fireEvent.change(screen.getByLabelText('Destacado SSS (%)'), { target: { value: '9.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar configuración' }))
 
-    expect(await screen.findByText(/Reglas generales guardadas/i)).toBeInTheDocument()
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Reglas generales guardadas.', expect.anything()))
     expect(api).toHaveBeenCalledWith(
       '/api/v1/admin/recognition/settings',
       expect.objectContaining({ method: 'PUT' }),

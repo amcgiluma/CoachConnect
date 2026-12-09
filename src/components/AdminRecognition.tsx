@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, Archive, Award, CheckCircle2, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, Award, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { getCatalogIcon } from './icons/iconCatalog'
 import { IconPicker } from './icons/IconPicker'
-import { MilestoneBadge, RankBadge, type CoachRankTier } from './icons/RankEmblem'
+import { COACH_RANK_META, MilestoneBadge, RankBadge, type CoachRankTier } from './icons/RankEmblem'
 import { Button } from './ui/button'
 import './AdminRecognition.css'
 
@@ -105,6 +106,12 @@ export type AdminRecognitionOverview = {
 }
 
 type AdminRecognitionTab = 'coaches' | 'distinctions' | 'rules'
+
+type DistinctionChange = {
+  coachId: string
+  kind: 'grant' | 'revoke'
+  distinction: Pick<AdminCoachDistinction, 'id' | 'code' | 'label' | 'description' | 'icon_key'>
+}
 
 type DistinctionDraft = {
   code: string
@@ -207,47 +214,47 @@ export function AdminRecognition() {
   const [saving, setSaving] = useState(false)
   const [evaluating, setEvaluating] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
 
   const [coachQuery, setCoachQuery] = useState('')
-  const [assignBusyCoachId, setAssignBusyCoachId] = useState<string | null>(null)
+  const [pendingDistinction, setPendingDistinction] = useState<DistinctionChange | null>(null)
+  const [assignmentStatus, setAssignmentStatus] = useState('')
 
   const [editingCode, setEditingCode] = useState<string | null>(null)
   const [draft, setDraft] = useState<DistinctionDraft>(() => makeEmptyDraft(null))
   const [typeBusy, setTypeBusy] = useState(false)
   const [typeError, setTypeError] = useState('')
-  const [typeNotice, setTypeNotice] = useState('')
 
-  const loadOverview = async (silent = false) => {
-    if (!silent) setLoading(true)
-    try {
-      const data = await api<AdminRecognitionOverview>('/api/v1/admin/recognition', { cache: 'no-store' })
-      setOverview(data)
-      setForm(data.settings)
-      const types = data.distinction_types || []
-      setEditingCode((current) => {
-        if (current && types.some((t) => t.code === current)) {
-          const found = types.find((t) => t.code === current)
-          if (found) setDraft(draftFromDistinction(found, data.settings))
-          return current
-        }
-        if (types.length > 0 && !silent) {
-          setDraft(draftFromDistinction(types[0], data.settings))
-          return types[0].code
-        }
-        if (!silent) setDraft(makeEmptyDraft(data.settings))
-        return current
-      })
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo cargar reconocimiento.')
-    } finally {
-      if (!silent) setLoading(false)
-    }
-  }
+  const mutationBusy = saving || evaluating || typeBusy || pendingDistinction !== null
 
   useEffect(() => {
-    void loadOverview(false)
+    let active = true
+    async function loadOverview() {
+      try {
+        const data = await api<AdminRecognitionOverview>('/api/v1/admin/recognition', { cache: 'no-store' })
+        if (!active) return
+        setOverview(data)
+        setForm(data.settings)
+        const firstType = data.distinction_types?.[0]
+        setEditingCode(firstType?.code ?? null)
+        setDraft(firstType ? draftFromDistinction(firstType, data.settings) : makeEmptyDraft(data.settings))
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : 'No se pudo cargar reconocimiento.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    void loadOverview()
+    return () => { active = false }
   }, [])
+
+  const refreshOverview = async () => {
+    try {
+      setOverview(await api<AdminRecognitionOverview>('/api/v1/admin/recognition', { cache: 'no-store' }))
+    } catch {
+      toast.error('Se guardó el cambio. Recarga la página para actualizar la lista de entrenadores.')
+    }
+  }
 
   const distinctionTypes = useMemo(() => overview?.distinction_types || [], [overview])
   const activeDistinctionTypes = useMemo(
@@ -294,9 +301,8 @@ export function AdminRecognition() {
 
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!form || saving) return
+    if (!form || mutationBusy) return
     setError('')
-    setNotice('')
     if (
       !(
         form.min_fee_floor_bps <= form.destacado_sss_fee_bps &&
@@ -320,7 +326,7 @@ export function AdminRecognition() {
       })
       setForm(saved)
       setOverview((current) => (current ? { ...current, settings: saved } : current))
-      setNotice('Reglas generales guardadas.')
+      toast.success('Reglas generales guardadas.', { id: 'admin-recognition' })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo guardar.')
     } finally {
@@ -329,20 +335,20 @@ export function AdminRecognition() {
   }
 
   const runEvaluation = async (forceMonthlyCycle: boolean) => {
-    if (evaluating) return
+    if (mutationBusy) return
     setEvaluating(true)
     setError('')
-    setNotice('')
     try {
       const result = await api<{ evaluated: number; overview: AdminRecognitionOverview }>('/api/v1/admin/recognition/evaluate', {
         method: 'POST',
         body: JSON.stringify({ force_monthly_cycle: forceMonthlyCycle }),
       })
       setOverview(result.overview)
-      setNotice(
+      toast.success(
         forceMonthlyCycle
           ? `Revisión mensual aplicada a ${result.evaluated} entrenadores.`
           : `Métricas recalculadas (${result.evaluated} entrenadores).`,
+        { id: 'admin-recognition' },
       )
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo ejecutar la evaluación.')
@@ -351,97 +357,58 @@ export function AdminRecognition() {
     }
   }
 
-  const quickGrantDistinction = async (coachId: string, code: string) => {
-    if (!code || assignBusyCoachId) return
-    const dtype = distinctionTypes.find((item) => item.code === code)
-    if (!dtype) return
-    setAssignBusyCoachId(coachId)
-    setError('')
-    setNotice('')
+  const changeDistinction = async (change: DistinctionChange) => {
+    if (mutationBusy) return
+    const { coachId, distinction, kind } = change
+    const granting = kind === 'grant'
+    const path = `/api/v1/admin/coaches/${coachId}/distinctions`
+    setPendingDistinction(change)
+    setAssignmentStatus('')
     try {
-      const created = await api<AdminCoachDistinction>(`/api/v1/admin/coaches/${coachId}/distinctions`, {
-        method: 'POST',
-        body: JSON.stringify({ code: dtype.code }),
-      })
+      const saved = granting
+        ? await api<AdminCoachDistinction>(path, { method: 'POST', body: JSON.stringify({ code: distinction.code }) })
+        : await api<AdminCoachDistinction>(`${path}/${distinction.id}`, { method: 'DELETE' })
+      const countChange = granting ? 1 : -1
       setOverview((current) => {
         if (!current) return current
-        const nextTypes = (current.distinction_types || []).map((t) =>
-          t.code === dtype.code ? { ...t, holders_count: (t.holders_count || 0) + 1 } : t,
-        )
         return {
           ...current,
           summary: {
             ...current.summary,
-            active_distinctions_count: current.summary.active_distinctions_count + 1,
+            active_distinctions_count: Math.max(0, current.summary.active_distinctions_count + countChange),
           },
-          distinction_types: nextTypes,
+          distinction_types: current.distinction_types?.map((item) =>
+            item.code === distinction.code
+              ? { ...item, holders_count: Math.max(0, (item.holders_count ?? 0) + countChange) }
+              : item,
+          ),
           coaches: current.coaches.map((coach) => {
             if (coach.coach_id !== coachId) return coach
-            const nextDists = [created, ...coach.distinctions]
-            const nextProgram =
-              dtype.custom_fees_enabled || dtype.custom_progression_enabled
-                ? coach.active_program_label
-                  ? `${coach.active_program_label} · ${dtype.label}`
-                  : dtype.label
-                : coach.active_program_label
+            const distinctions = granting
+              ? [saved, ...coach.distinctions]
+              : coach.distinctions.filter((item) => item.id !== distinction.id)
+            const tier = saved.coach_tier ?? coach.tier
+            const programLabels = distinctions.flatMap((item) => {
+              const type = activeDistinctionTypes.find((candidate) => candidate.code === item.code)
+              return type && (type.custom_fees_enabled || type.custom_progression_enabled) ? [type.label] : []
+            })
             return {
               ...coach,
-              distinctions: nextDists,
-              effective_fee_bps: created.coach_effective_fee_bps ?? coach.effective_fee_bps,
-              tier: created.coach_tier ?? coach.tier,
-              active_program_label: nextProgram,
+              distinctions,
+              effective_fee_bps: saved.coach_effective_fee_bps ?? coach.effective_fee_bps,
+              tier,
+              tier_label: COACH_RANK_META[tier].label,
+              active_program_label: programLabels.join(' · ') || null,
             }
           }),
         }
       })
-      setNotice(`«${created.label}» asignada.`)
+      setAssignmentStatus(granting ? `«${saved.label}» asignada.` : `«${distinction.label}» retirada.`)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo asignar la distinción.')
+      const message = granting ? 'No se pudo asignar la distinción.' : 'No se pudo retirar la distinción.'
+      toast.error(cause instanceof Error ? cause.message : message, { id: 'admin-recognition' })
     } finally {
-      setAssignBusyCoachId(null)
-    }
-  }
-
-  const revokeDistinction = async (coachId: string, distinctionId: string, code: string) => {
-    setError('')
-    setNotice('')
-    try {
-      const revoked = await api<AdminCoachDistinction>(`/api/v1/admin/coaches/${coachId}/distinctions/${distinctionId}`, {
-        method: 'DELETE',
-      })
-      setOverview((current) => {
-        if (!current) return current
-        const typesByCode = new Map((current.distinction_types || []).map((t) => [t.code, t]))
-        const nextTypes = (current.distinction_types || []).map((t) =>
-          t.code === code ? { ...t, holders_count: Math.max(0, (t.holders_count || 0) - 1) } : t,
-        )
-        return {
-          ...current,
-          summary: {
-            ...current.summary,
-            active_distinctions_count: Math.max(0, current.summary.active_distinctions_count - 1),
-          },
-          distinction_types: nextTypes,
-          coaches: current.coaches.map((coach) => {
-            if (coach.coach_id !== coachId) return coach
-            const remaining = coach.distinctions.filter((item) => item.id !== distinctionId)
-            const customLabels = remaining
-              .map((d) => typesByCode.get(d.code))
-              .filter((t): t is DistinctionType => Boolean(t && t.active && (t.custom_fees_enabled || t.custom_progression_enabled)))
-              .map((t) => t.label)
-            return {
-              ...coach,
-              distinctions: remaining,
-              effective_fee_bps: revoked.coach_effective_fee_bps ?? coach.effective_fee_bps,
-              tier: revoked.coach_tier ?? coach.tier,
-              active_program_label: customLabels.length > 0 ? customLabels.join(' · ') : null,
-            }
-          }),
-        }
-      })
-      setNotice('Distinción retirada.')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo retirar la distinción.')
+      setPendingDistinction(null)
     }
   }
 
@@ -449,21 +416,18 @@ export function AdminRecognition() {
     setEditingCode(null)
     setDraft(makeEmptyDraft(form))
     setTypeError('')
-    setTypeNotice('')
   }
 
   const selectDistinctionType = (dtype: DistinctionType) => {
     setEditingCode(dtype.code)
     setDraft(draftFromDistinction(dtype, form))
     setTypeError('')
-    setTypeNotice('')
   }
 
   const saveDistinctionType = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (typeBusy) return
+    if (mutationBusy) return
     setTypeError('')
-    setTypeNotice('')
 
     const code = editingCode || draft.code.trim() || slugifyCode(draft.label)
     if (draft.label.trim().length < 2 || !code) {
@@ -528,12 +492,13 @@ export function AdminRecognition() {
         const nextTypes = exists
           ? existing.map((item) => (item.code === saved.code ? { ...item, ...saved } : item))
           : [...existing, saved]
+        nextTypes.sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label, 'es'))
         return { ...current, distinction_types: nextTypes }
       })
       setEditingCode(saved.code)
       setDraft(draftFromDistinction(saved, form))
-      setTypeNotice(editingCode ? `«${saved.label}» actualizada.` : `«${saved.label}» creada.`)
-      void loadOverview(true)
+      toast.success(editingCode ? `«${saved.label}» actualizada.` : `«${saved.label}» creada.`, { id: 'admin-recognition' })
+      if (editingCode) await refreshOverview()
     } catch (cause) {
       setTypeError(cause instanceof Error ? cause.message : 'No se pudo guardar la distinción.')
     } finally {
@@ -542,8 +507,9 @@ export function AdminRecognition() {
   }
 
   const toggleDistinctionStatus = async (dtype: DistinctionType) => {
+    if (mutationBusy) return
     setTypeError('')
-    setTypeNotice('')
+    setTypeBusy(true)
     try {
       const updated = await api<DistinctionType>(`/api/v1/admin/recognition/distinction-types/${dtype.code}/status`, {
         method: 'PATCH',
@@ -562,10 +528,12 @@ export function AdminRecognition() {
       if (editingCode === dtype.code) {
         setDraft((current) => ({ ...current, active: updated.active }))
       }
-      setTypeNotice(updated.active ? `«${dtype.label}» reactivada.` : `«${dtype.label}» archivada.`)
-      void loadOverview(true)
+      toast.success(updated.active ? `«${dtype.label}» reactivada.` : `«${dtype.label}» archivada.`, { id: 'admin-recognition' })
+      await refreshOverview()
     } catch (cause) {
       setTypeError(cause instanceof Error ? cause.message : 'No se pudo cambiar el estado.')
+    } finally {
+      setTypeBusy(false)
     }
   }
 
@@ -597,7 +565,7 @@ export function AdminRecognition() {
       </nav>
 
       {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {notice}</p>}
+      <p className="sr-only" role="status">{assignmentStatus}</p>
 
       {subTab === 'coaches' && (
         <section className="admin-rec-section" role="tabpanel" aria-label="Entrenadores">
@@ -612,10 +580,10 @@ export function AdminRecognition() {
               />
             </label>
             <div className="admin-rec-actions">
-              <Button type="button" size="sm" variant="outline" disabled={evaluating} onClick={() => void runEvaluation(false)}>
+              <Button type="button" size="sm" variant="outline" disabled={mutationBusy} onClick={() => void runEvaluation(false)}>
                 <RefreshCw aria-hidden="true" /> Recalcular
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={evaluating} onClick={() => void runEvaluation(true)}>
+              <Button type="button" size="sm" variant="outline" disabled={mutationBusy} onClick={() => void runEvaluation(true)}>
                 <Award aria-hidden="true" /> Revisión mensual
               </Button>
             </div>
@@ -623,7 +591,14 @@ export function AdminRecognition() {
 
           <div className="admin-rec-list">
             {filteredCoaches.map((coach) => {
-              const heldCodes = new Set(coach.distinctions.map((d) => d.code))
+              const change = pendingDistinction?.coachId === coach.coach_id ? pendingDistinction : null
+              let distinctions: DistinctionChange['distinction'][] = coach.distinctions
+              if (change) {
+                distinctions = change.kind === 'grant'
+                  ? [change.distinction, ...distinctions]
+                  : distinctions.filter((item) => item.id !== change.distinction.id)
+              }
+              const heldCodes = new Set(distinctions.map((d) => d.code))
               const availableToAssign = activeDistinctionTypes.filter((t) => !heldCodes.has(t.code))
               return (
                 <article className="admin-rec-row" key={coach.coach_id}>
@@ -651,30 +626,36 @@ export function AdminRecognition() {
                     <div><dt>Ahorro</dt><dd>{euroPrice.format(coach.lifetime_fee_savings_cents / 100)}</dd></div>
                   </dl>
 
-                  <div className="admin-rec-distinctions">
-                    {coach.distinctions.map((dist) => (
-                      <span className="admin-rec-chip" key={dist.id}>
+                  <div className="admin-rec-distinctions" aria-busy={Boolean(change)}>
+                    {distinctions.map((dist) => (
+                      <span className="admin-rec-chip" key={dist.code}>
                         <MilestoneBadge label={dist.label} iconKey={dist.icon_key} detail={dist.description} kind="manual" />
                         <button
                           type="button"
                           aria-label={`Retirar ${dist.label} a ${coach.display_name}`}
-                          onClick={() => void revokeDistinction(coach.coach_id, dist.id, dist.code)}
+                          disabled={mutationBusy}
+                          onClick={() => void changeDistinction({ coachId: coach.coach_id, kind: 'revoke', distinction: dist })}
                         >
                           <Trash2 aria-hidden="true" />
                         </button>
                       </span>
                     ))}
-                    {availableToAssign.length > 0 && (
+                    {(availableToAssign.length > 0 || change) && (
                       <select
                         className="admin-rec-assign-select"
                         aria-label={`Asignar distinción a ${coach.display_name}`}
                         value=""
-                        disabled={assignBusyCoachId === coach.coach_id}
+                        disabled={mutationBusy}
                         onChange={(event) => {
-                          if (event.target.value) void quickGrantDistinction(coach.coach_id, event.target.value)
+                          const type = availableToAssign.find((item) => item.code === event.target.value)
+                          if (type) void changeDistinction({
+                            coachId: coach.coach_id,
+                            kind: 'grant',
+                            distinction: { ...type, id: type.code },
+                          })
                         }}
                       >
-                        <option value="">+ Asignar…</option>
+                        <option value="">{change ? 'Guardando…' : '+ Asignar…'}</option>
                         {availableToAssign.map((dtype) => (
                           <option value={dtype.code} key={dtype.code}>
                             {dtype.label} ({formatDistinctionSummary(dtype)})
@@ -694,13 +675,12 @@ export function AdminRecognition() {
       {subTab === 'distinctions' && (
         <section className="admin-rec-section" role="tabpanel" aria-label="Distinciones">
           {typeError && <p className="form-error" role="alert">{typeError}</p>}
-          {typeNotice && <p className="admin-category-created" role="status"><CheckCircle2 aria-hidden="true" /> {typeNotice}</p>}
 
           <div className="admin-dist-layout">
             <aside className="admin-dist-catalog" aria-label="Catálogo de distinciones">
               <div className="admin-dist-catalog-head">
                 <strong>Grupos y distinciones</strong>
-                <Button type="button" size="sm" variant="outline" onClick={startCreateDistinctionType}>
+                <Button type="button" size="sm" variant="outline" disabled={typeBusy} onClick={startCreateDistinctionType}>
                   <Plus aria-hidden="true" /> Nueva
                 </Button>
               </div>
@@ -714,6 +694,7 @@ export function AdminRecognition() {
                       <button
                         type="button"
                         className="admin-dist-select-btn"
+                        disabled={typeBusy}
                         onClick={() => selectDistinctionType(dtype)}
                       >
                         <span className="admin-dist-icon" aria-hidden="true"><Icon /></span>
@@ -729,6 +710,7 @@ export function AdminRecognition() {
                       <button
                         type="button"
                         className="admin-dist-status-btn"
+                        disabled={mutationBusy}
                         title={dtype.active ? 'Archivar distinción' : 'Reactivar distinción'}
                         aria-label={dtype.active ? `Archivar ${dtype.label}` : `Reactivar ${dtype.label}`}
                         onClick={() => void toggleDistinctionStatus(dtype)}
@@ -812,59 +794,55 @@ export function AdminRecognition() {
                   <span>Aplicar comisiones propias a este grupo</span>
                 </label>
 
-                {draft.custom_fees_enabled && (
-                  <>
-                    <div className="admin-rec-grid">
-                      <label>
-                        <span>Verificado (%)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={(form?.min_fee_floor_bps ?? 800) / 100}
-                          max="50"
-                          value={draft.base_fee_bps / 100}
-                          onChange={(e) => updateDraftPctField('base_fee_bps', e.target.value)}
-                        />
-                      </label>
-                      <label>
-                        <span>Destacado S (%)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={(form?.min_fee_floor_bps ?? 800) / 100}
-                          max="50"
-                          value={draft.destacado_s_fee_bps / 100}
-                          onChange={(e) => updateDraftPctField('destacado_s_fee_bps', e.target.value)}
-                        />
-                      </label>
-                      <label>
-                        <span>Destacado SS (%)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={(form?.min_fee_floor_bps ?? 800) / 100}
-                          max="50"
-                          value={draft.destacado_ss_fee_bps / 100}
-                          onChange={(e) => updateDraftPctField('destacado_ss_fee_bps', e.target.value)}
-                        />
-                      </label>
-                      <label>
-                        <span>Destacado SSS (%)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min={(form?.min_fee_floor_bps ?? 800) / 100}
-                          max="50"
-                          value={draft.destacado_sss_fee_bps / 100}
-                          onChange={(e) => updateDraftPctField('destacado_sss_fee_bps', e.target.value)}
-                        />
-                      </label>
-                    </div>
-                    <p className="admin-dist-hint">
-                      Suelo global: {formatPct(form?.min_fee_floor_bps ?? 800)}. Sin acumulación: si un entrenador tiene varias distinciones, se aplica la mejor tarifa.
-                    </p>
-                  </>
-                )}
+                <fieldset className="admin-dist-condition-fields" aria-label="Comisiones propias" disabled={!draft.custom_fees_enabled}>
+                  <div className="admin-rec-grid">
+                    <label>
+                      <span>Verificado (%)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={(form?.min_fee_floor_bps ?? 800) / 100}
+                        max="50"
+                        value={draft.base_fee_bps / 100}
+                        onChange={(e) => updateDraftPctField('base_fee_bps', e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Destacado S (%)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={(form?.min_fee_floor_bps ?? 800) / 100}
+                        max="50"
+                        value={draft.destacado_s_fee_bps / 100}
+                        onChange={(e) => updateDraftPctField('destacado_s_fee_bps', e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Destacado SS (%)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={(form?.min_fee_floor_bps ?? 800) / 100}
+                        max="50"
+                        value={draft.destacado_ss_fee_bps / 100}
+                        onChange={(e) => updateDraftPctField('destacado_ss_fee_bps', e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Destacado SSS (%)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={(form?.min_fee_floor_bps ?? 800) / 100}
+                        max="50"
+                        value={draft.destacado_sss_fee_bps / 100}
+                        onChange={(e) => updateDraftPctField('destacado_sss_fee_bps', e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <p className="admin-dist-hint">La comisión mínima es del {formatPct(form?.min_fee_floor_bps ?? 800)}. Se aplica la mejor tarifa disponible.</p>
+                </fieldset>
 
                 <label className="admin-dist-toggle">
                   <input
@@ -875,7 +853,7 @@ export function AdminRecognition() {
                   <span>Acelerar meses necesarios para subir a SS y SSS</span>
                 </label>
 
-                {draft.custom_progression_enabled && (
+                <fieldset className="admin-dist-condition-fields" aria-label="Meses de ascenso" disabled={!draft.custom_progression_enabled}>
                   <div className="admin-rec-grid">
                     <label>
                       <span>Meses para SS</span>
@@ -898,11 +876,11 @@ export function AdminRecognition() {
                       />
                     </label>
                   </div>
-                )}
+                </fieldset>
               </fieldset>
 
               <div className="admin-rec-actions">
-                <Button type="submit" disabled={typeBusy}>
+                <Button type="submit" disabled={mutationBusy}>
                   {editingCode ? 'Guardar distinción' : 'Crear distinción'}
                 </Button>
               </div>
@@ -1025,7 +1003,7 @@ export function AdminRecognition() {
             </fieldset>
 
             <div className="admin-rec-actions">
-              <Button type="submit" disabled={saving}>Guardar configuración</Button>
+              <Button type="submit" disabled={mutationBusy}>Guardar configuración</Button>
             </div>
           </form>
         </section>
