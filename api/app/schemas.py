@@ -41,6 +41,8 @@ class MatchTraining(BaseModel):
     price_cents: int
     package_size: int = 1
     offer_type: str = "single"
+    recurring_schedule_mode: Literal["fixed", "flexible"] | None = None
+    cadence_weeks: int | None = None
 
 
 class CoachSummary(BaseModel):

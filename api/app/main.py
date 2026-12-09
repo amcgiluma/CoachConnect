@@ -383,6 +383,8 @@ async def remote_coaches() -> list[CoachSummary]:
                 price_cents=service["price_cents"],
                 package_size=package_size,
                 offer_type=service.get("offer_type") or ("flex_pack" if package_size > 1 else "single"),
+                recurring_schedule_mode=service.get("recurring_schedule_mode"),
+                cadence_weeks=service.get("cadence_weeks"),
             )
             result.append(CoachSummary(
                 id=row["user_id"],
@@ -453,20 +455,24 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
     now = datetime.now(timezone.utc)
     anchor_horizon = now + timedelta(days=requested_days)
     horizon = anchor_horizon
-    rules = await db.select("availability_rules", coach_id=f"eq.{coach_id}")
-    coach_profiles = await db.select("coach_profiles", select="min_booking_notice_minutes", user_id=f"eq.{coach_id}")
-    exceptions = await db.select(
-        "availability_exceptions",
-        coach_id=f"eq.{coach_id}",
-        ends_at=f"gte.{now.isoformat()}",
-        starts_at=f"lte.{horizon.isoformat()}",
-    )
-    reservations = await db.select(
-        "bookings",
-        coach_id=f"eq.{coach_id}",
-        ends_at=f"gte.{now.isoformat()}",
-        starts_at=f"lte.{horizon.isoformat()}",
-        status="in.(pending_payment,confirmed)",
+    rules, coach_profiles, exceptions, reservations = await asyncio.gather(
+        db.select("availability_rules", select="weekday,starts_at,ends_at,timezone", coach_id=f"eq.{coach_id}"),
+        db.select("coach_profiles", select="min_booking_notice_minutes", user_id=f"eq.{coach_id}"),
+        db.select(
+            "availability_exceptions",
+            select="starts_at,ends_at,available",
+            coach_id=f"eq.{coach_id}",
+            ends_at=f"gte.{now.isoformat()}",
+            starts_at=f"lte.{horizon.isoformat()}",
+        ),
+        db.select(
+            "bookings",
+            select="starts_at,ends_at",
+            coach_id=f"eq.{coach_id}",
+            ends_at=f"gte.{now.isoformat()}",
+            starts_at=f"lte.{horizon.isoformat()}",
+            status="in.(pending_payment,confirmed)",
+        ),
     )
 
     blocked = [

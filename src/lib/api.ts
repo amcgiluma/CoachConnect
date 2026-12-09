@@ -14,8 +14,15 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, { authenticated = true, ...init }: RequestInit & { authenticated?: boolean } = {}): Promise<T> {
+  if (init.signal) {
+    // Let an effect cancelled during setup exit before it sends a request.
+    await Promise.resolve()
+    init.signal.throwIfAborted()
+  }
   const headers = new Headers(init.headers)
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (!headers.has('Content-Type') && (authenticated || init.body != null)) {
+    headers.set('Content-Type', 'application/json')
+  }
   if (authenticated) {
     const { data } = await supabase.auth.getSession()
     if (data.session?.access_token) headers.set('Authorization', `Bearer ${data.session.access_token}`)

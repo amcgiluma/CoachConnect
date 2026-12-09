@@ -1281,3 +1281,29 @@ button.calendar-event:hover, button.calendar-event:focus-visible { transform: tr
 @media (max-width: 850px) {
   .profile-grid > .training-booking, .profile-grid > .profile-details { grid-column: auto; grid-row: auto; }
 }
+
+.offer-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.offer-format {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.offer-format svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.offer-summary small { color: var(--muted); font-size: 12px; }
+.offer-booking-step { margin: 0; font-size: 14px; }
+.availability-calendar .selection-progress { margin: 8px 0; }
+.calendar-selected-times { display: grid; gap: 5px; list-style: none; margin: 0 0 10px; padding: 0; font-size: 13px; }
+.calendar-selected-times li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.calendar-selected-times button { padding: 4px; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }

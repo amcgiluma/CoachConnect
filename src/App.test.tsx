@@ -309,6 +309,6 @@ describe('CoachConnect', () => {
     expect(screen.getByRole('heading', { name: 'Marcos Sanz' })).toBeInTheDocument()
     expect(screen.getByText(/no hay huecos publicados para los próximos días/i)).toBeInTheDocument()
     expect(screen.queryByText(/viernes.*19:00/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /reservar y pagar/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /reservar clase y pagar/i })).toBeDisabled()
   })
 })
