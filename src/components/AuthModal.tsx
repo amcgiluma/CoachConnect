@@ -3,6 +3,7 @@ import { Apple, Chrome, LoaderCircle, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { hasSupabase, supabase } from '../lib/supabase'
+import { clearAuthReturn } from '../lib/authReturn'
 import { Button } from './ui/button'
 
 export type AuthModalMode = 'sign-in' | 'sign-up' | 'forgot' | 'reset' | 'suspended'
@@ -15,6 +16,7 @@ export function AuthModal({
   initialNotice = '',
   recoveryEmail = '',
   onRecoveryComplete,
+  onOAuthStart,
 }: {
   onClose: () => void
   onHelp: () => void
@@ -23,6 +25,7 @@ export function AuthModal({
   initialNotice?: string
   recoveryEmail?: string
   onRecoveryComplete?: () => void
+  onOAuthStart?: () => void
 }) {
   const { t, i18n } = useTranslation()
   const resolvedInitialMode: AuthModalMode = initialMode ?? (initiallySuspended ? 'suspended' : 'sign-in')
@@ -173,7 +176,9 @@ export function AuthModal({
 
   const oauth = async (provider: 'google' | 'apple') => {
     if (!hasSupabase) return toast.error(t('auth.missingSupabase'))
+    onOAuthStart?.()
     const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: window.location.origin } })
+    if (error) clearAuthReturn()
     if (error?.code === 'user_banned') switchMode('suspended')
     else if (error) toast.error(error.message)
   }

@@ -64,7 +64,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
   const [selectedDay, setSelectedDay] = useState('')
   const [view, setView] = useState<'week' | 'month'>('week')
   const [anchor, setPeriodAnchor] = useState<Date | null>(null)
-  const periodAnchor = anchor ?? days[0]?.date ?? new Date()
+  const periodAnchor = anchor ?? days.find((day) => day.key === selectedValueDay)?.date ?? days[0]?.date ?? new Date()
 
   if (loading) return <div className="availability-state" role="status">Cargando agenda…</div>
   if (!slots.length) return <p className="booking-note">No hay huecos publicados para los próximos días.</p>

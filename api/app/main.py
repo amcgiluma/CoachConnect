@@ -230,7 +230,14 @@ async def assert_admin(user_id: str) -> None:
 
 
 @app.post("/api/v1/product-feedback", tags=["feedback"])
-async def submit_product_feedback(payload: ProductFeedbackCreateRequest) -> dict[str, bool]:
+async def submit_product_feedback(
+    payload: ProductFeedbackCreateRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, bool]:
+    if payload.kind == "suggestion":
+        user = await current_user(authorization)
+        if user.is_anonymous:
+            raise HTTPException(401, "Inicia sesión con una cuenta para enviar sugerencias")
     await db.request(
         "POST",
         "product_feedback",
@@ -2725,6 +2732,17 @@ async def remove_category_image_asset(path: str) -> None:
         await storage_remove(CATEGORY_IMAGE_BUCKET, path)
     except (HTTPException, httpx.HTTPError):
         logger.warning("No se pudo borrar un objeto del catálogo retirado de la base de datos")
+
+
+@app.delete("/api/v1/admin/categories/{category_id}/permanent", tags=["admin"], include_in_schema=False)
+async def admin_delete_category(
+    category_id: UUID, background: BackgroundTasks, user: AuthUser = Depends(current_user),
+) -> dict[str, bool]:
+    await assert_admin(user.id)
+    result = await db.rpc("delete_catalog_category", {"actor_id": user.id, "category_id": str(category_id)})
+    if image_path := result.get("image_path"):
+        background.add_task(remove_category_image_asset, image_path)
+    return {"deleted": True}
 
 
 async def save_category_image(category_id: UUID, actor_id: str, path: str | None, background: BackgroundTasks) -> dict[str, Any]:

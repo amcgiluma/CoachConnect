@@ -2,14 +2,14 @@ from .schemas import Category, CoachSummary, MatchTraining, ServiceMode
 
 
 CATEGORIES = [
-    Category(id="fitness", name="Fitness y fuerza", name_en="Fitness & strength", subcategories=["Musculación", "Pérdida de peso", "Funcional", "Calistenia"]),
-    Category(id="martial", name="Artes marciales", name_en="Martial arts", subcategories=["Muay Thai", "Boxeo", "Karate", "Kung fu", "Judo", "MMA"]),
-    Category(id="running", name="Running y resistencia", name_en="Running & endurance", subcategories=["Running", "Trail", "Ciclismo", "Natación"]),
-    Category(id="mobility", name="Movilidad y cuerpo", name_en="Mobility & body", subcategories=["Yoga", "Pilates", "Flexibilidad", "Movilidad"]),
-    Category(id="sport", name="Preparación deportiva", name_en="Sports performance", subcategories=["Fútbol", "Pádel", "Tenis", "Rendimiento"]),
-    Category(id="dance", name="Danza y movimiento", name_en="Dance & movement", subcategories=["Danza urbana", "Ballet", "Contemporáneo"]),
-    Category(id="outdoor", name="Entrenamiento exterior", name_en="Outdoor training", subcategories=["Parque", "Outdoor", "Entreno en grupo"]),
-    Category(id="wellbeing", name="Bienestar aplicado", name_en="Applied wellbeing", subcategories=["Nutrición", "Hábitos", "Recuperación"]),
+    Category(id="fitness", name="Fitness y fuerza", name_en="Fitness & strength", subcategories=["Musculación", "Pérdida de peso", "Entrenamiento funcional", "Calistenia"], subcategories_en=["Strength training", "Weight loss", "Functional training", "Calisthenics"]),
+    Category(id="martial", name="Artes marciales", name_en="Martial arts", subcategories=["Muay Thai", "Boxeo", "Karate", "Kung fu", "Judo", "MMA"], subcategories_en=["Muay Thai", "Boxing", "Karate", "Kung fu", "Judo", "MMA"]),
+    Category(id="running", name="Running y resistencia", name_en="Running & endurance", subcategories=["Running", "Trail", "Ciclismo", "Natación"], subcategories_en=["Running", "Trail running", "Cycling", "Swimming"]),
+    Category(id="mobility", name="Movilidad y cuerpo", name_en="Mobility & body", subcategories=["Yoga", "Pilates", "Flexibilidad", "Movilidad"], subcategories_en=["Yoga", "Pilates", "Flexibility", "Mobility"]),
+    Category(id="sport", name="Preparación deportiva", name_en="Sports performance", subcategories=["Fútbol", "Pádel", "Tenis", "Rendimiento"], subcategories_en=["Football", "Padel", "Tennis", "Performance"]),
+    Category(id="dance", name="Danza y movimiento", name_en="Dance & movement", subcategories=["Danza urbana", "Ballet", "Contemporáneo"], subcategories_en=["Urban dance", "Ballet", "Contemporary"]),
+    Category(id="outdoor", name="Entrenamiento exterior", name_en="Outdoor training", subcategories=["Entrenamiento en parque", "Entreno en grupo"], subcategories_en=["Park training", "Group training"]),
+    Category(id="wellbeing", name="Bienestar aplicado", name_en="Applied wellbeing", subcategories=["Nutrición deportiva", "Hábitos", "Recuperación"], subcategories_en=["Sports nutrition", "Habits", "Recovery"]),
 ]
 
 COACHES = [

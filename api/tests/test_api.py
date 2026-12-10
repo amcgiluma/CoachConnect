@@ -1136,3 +1136,30 @@ def test_user_can_review_after_confirming_own_attendance(monkeypatch) -> None:
     result = asyncio.run(main_module.create_review("booking-1", payload, AuthUser(id="consumer-1")))
 
     assert result["target_role"] == "coach"
+
+
+def test_product_feedback_requires_a_registered_user_only_for_suggestions(monkeypatch) -> None:
+    submissions = []
+
+    class FeedbackDatabase:
+        async def request(self, method, table, **options):
+            assert (method, table) == ("POST", "product_feedback")
+            submissions.append(options["json"])
+
+    async def authenticate(authorization):
+        if authorization == "Bearer registered":
+            return AuthUser(id="registered-user")
+        if authorization == "Bearer anonymous":
+            return AuthUser(id="anonymous-user", is_anonymous=True)
+        raise HTTPException(401, "Inicia sesión para continuar")
+
+    monkeypatch.setattr(main_module, "db", FeedbackDatabase())
+    monkeypatch.setattr(main_module, "current_user", authenticate)
+    payload = {"submission_id": "509642b0-6ea4-4c64-ac0d-db2ab93e351e", "message": "Mensaje de prueba"}
+    endpoint = "/api/v1/product-feedback"
+    assert client.post(endpoint, json={**payload, "kind": "problem"}).status_code == 200
+    suggestion = {**payload, "kind": "suggestion"}
+    assert client.post(endpoint, json=suggestion).status_code == 401
+    assert client.post(endpoint, json=suggestion, headers={"Authorization": "Bearer anonymous"}).status_code == 401
+    assert client.post(endpoint, json=suggestion, headers={"Authorization": "Bearer registered"}).status_code == 200
+    assert [row["kind"] for row in submissions] == ["problem", "suggestion"]

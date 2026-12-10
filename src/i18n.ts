@@ -32,6 +32,7 @@ const resources = {
         kind: '¿En qué podemos ayudarte?',
         problem: 'Tengo un problema',
         suggestion: 'Quiero sugerir una mejora',
+        suggestionSignIn: 'Inicia sesión para enviar una sugerencia.',
         message: 'Mensaje',
         messageRequired: 'Escribe un mensaje.',
         email: 'Correo electrónico (opcional)',
@@ -48,14 +49,14 @@ const resources = {
         search: 'Buscar entrenadores',
         featured: 'Entrenadores destacados',
         categories: {
-          fitness: { label: 'Fitness & fuerza', examples: ['Musculación', 'Pérdida de peso', 'Funcional', 'Calistenia'] },
-          martial: { label: 'Artes marciales', examples: ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu'] },
-          running: { label: 'Running & resistencia', examples: ['Running', 'Trail', 'Ciclismo', 'Natación'] },
-          mobility: { label: 'Movilidad & cuerpo', examples: ['Yoga', 'Pilates', 'Flexibilidad', 'Movilidad'] },
+          fitness: { label: 'Fitness y fuerza', examples: ['Musculación', 'Pérdida de peso', 'Entrenamiento funcional', 'Calistenia'] },
+          martial: { label: 'Artes marciales', examples: ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu', 'Judo', 'MMA'] },
+          running: { label: 'Running y resistencia', examples: ['Running', 'Trail', 'Ciclismo', 'Natación'] },
+          mobility: { label: 'Movilidad y cuerpo', examples: ['Yoga', 'Pilates', 'Flexibilidad', 'Movilidad'] },
           sport: { label: 'Preparación deportiva', examples: ['Fútbol', 'Pádel', 'Tenis', 'Rendimiento'] },
-          dance: { label: 'Danza & movimiento', examples: ['Danza urbana', 'Ballet', 'Contemporáneo'] },
-          outdoor: { label: 'Entrenamiento exterior', examples: ['Parque', 'Outdoor', 'Entreno en grupo'] },
-          wellbeing: { label: 'Bienestar aplicado', examples: ['Nutrición', 'Hábitos', 'Recuperación'] },
+          dance: { label: 'Danza y movimiento', examples: ['Danza urbana', 'Ballet', 'Contemporáneo'] },
+          outdoor: { label: 'Entrenamiento exterior', examples: ['Entrenamiento en parque', 'Entreno en grupo'] },
+          wellbeing: { label: 'Bienestar aplicado', examples: ['Nutrición deportiva', 'Hábitos', 'Recuperación'] },
         },
       },
       auth: {
@@ -216,6 +217,7 @@ const resources = {
         kind: 'How can we help?',
         problem: 'I have a problem',
         suggestion: 'I have a suggestion',
+        suggestionSignIn: 'Sign in to send a suggestion.',
         message: 'Message',
         messageRequired: 'Write a message.',
         email: 'Email address (optional)',
@@ -232,14 +234,14 @@ const resources = {
         search: 'Find coaches',
         featured: 'Featured coaches',
         categories: {
-          fitness: { label: 'Fitness & strength', examples: ['Strength', 'Weight loss', 'Functional', 'Calisthenics'] },
-          martial: { label: 'Martial arts', examples: ['Muay Thai', 'Boxing', 'Karate', 'Kung fu'] },
-          running: { label: 'Running & endurance', examples: ['Running', 'Trail', 'Cycling', 'Swimming'] },
+          fitness: { label: 'Fitness & strength', examples: ['Strength training', 'Weight loss', 'Functional training', 'Calisthenics'] },
+          martial: { label: 'Martial arts', examples: ['Muay Thai', 'Boxing', 'Karate', 'Kung fu', 'Judo', 'MMA'] },
+          running: { label: 'Running & endurance', examples: ['Running', 'Trail running', 'Cycling', 'Swimming'] },
           mobility: { label: 'Mobility & body', examples: ['Yoga', 'Pilates', 'Flexibility', 'Mobility'] },
           sport: { label: 'Sports performance', examples: ['Football', 'Padel', 'Tennis', 'Performance'] },
           dance: { label: 'Dance & movement', examples: ['Urban dance', 'Ballet', 'Contemporary'] },
-          outdoor: { label: 'Outdoor training', examples: ['Park', 'Outdoor', 'Group training'] },
-          wellbeing: { label: 'Applied wellbeing', examples: ['Nutrition', 'Habits', 'Recovery'] },
+          outdoor: { label: 'Outdoor training', examples: ['Park training', 'Group training'] },
+          wellbeing: { label: 'Applied wellbeing', examples: ['Sports nutrition', 'Habits', 'Recovery'] },
         },
       },
       auth: {
@@ -372,18 +374,25 @@ const resources = {
   },
 } as const
 
-void i18n.use(initReactI18next).init({
+const languageKey = 'coachconnect-language'
+let initialLanguage = 'es'
+try {
+  if (window.localStorage.getItem(languageKey)?.toLowerCase().split('-')[0] === 'en') initialLanguage = 'en'
+} catch { /* Use Spanish when browser storage is unavailable. */ }
+
+export const translationsReady = i18n.use(initReactI18next).init({
   resources,
-  lng: typeof window !== 'undefined' ? window.localStorage?.getItem('coachconnect-language') || 'es' : 'es',
+  lng: initialLanguage,
+  supportedLngs: ['es', 'en'],
   fallbackLng: 'es',
   interpolation: { escapeValue: false },
 })
 
 i18n.on('languageChanged', (language) => {
-  window.localStorage?.setItem('coachconnect-language', language)
   document.documentElement.lang = language
+  try { window.localStorage.setItem(languageKey, language) } catch { /* Language still changes for this page. */ }
 })
 
-document.documentElement.lang = i18n.language
+document.documentElement.lang = initialLanguage
 
 export default i18n
