@@ -43,6 +43,7 @@ import {
   invalidateCoachSlots,
   prefetchCoachProfile,
   prefetchSearch,
+  searchCacheKey,
   type SearchPayload,
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
@@ -89,6 +90,7 @@ type MatchApiCoach = {
 type MatchApiResponse = {
   items: MatchApiCoach[]
   relaxed_filter: string | null
+  scores?: Record<string, number>
 }
 type LocalBooking = {
   id: string
@@ -1098,6 +1100,11 @@ function CityAutocompleteField({ initialValue = '', onValueChange }: { initialVa
 
 function Results() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const workspace = useContext(AccountWorkspaceContext)
+  const adminId = workspace?.profileReady && workspace.profile?.admin_enabled && workspace.profile.id === user?.id
+    ? user.id
+    : undefined
   const [search, setSearch] = useSearchParams()
   const [fallbackSessionId] = useState(newSearchSessionId)
   const sid = search.get('sid')
@@ -1130,8 +1137,13 @@ function Results() {
     },
     [category, search, searchSessionId],
   )
-  const initialSearch = getCachedSearch<MatchApiResponse>(buildSearchPayload(mode))
+  const payload = buildSearchPayload(mode)
+  const currentSearchKey = searchCacheKey(payload)
+  const initialSearch = getCachedSearch<MatchApiResponse>(payload)
   const [items, setItems] = useState<Coach[]>(() => (initialSearch ? initialSearch.items.map(coachFromMatch) : []))
+  const [matchingScores, setMatchingScores] = useState<{
+    adminId: string; searchKey: string; values: Record<string, number>
+  } | null>(null)
   const [loading, setLoading] = useState(!initialSearch)
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -1144,7 +1156,9 @@ function Results() {
 
   useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
     const payload = buildSearchPayload(mode)
+    setMatchingScores(null)
     const prewarmNeighbors = (mapped: Coach[]) => {
       for (const neighbor of (['all', 'online', 'presencial'] as const)) {
         if (neighbor !== mode) prefetchSearch(buildSearchPayload(neighbor))
@@ -1158,7 +1172,7 @@ function Results() {
       }
     }
 
-    if (retryKey === 0) {
+    if (!adminId && retryKey === 0) {
       const cached = getCachedSearch<MatchApiResponse>(payload)
       if (cached) {
         const mapped = cached.items.map(coachFromMatch)
@@ -1181,12 +1195,28 @@ function Results() {
       setRefreshing(false)
     }
 
-    fetchSearchCached<MatchApiResponse>(payload, { force: retryKey > 0 })
+    const fetchPublicResults = () => fetchSearchCached<MatchApiResponse>(payload, { force: retryKey > 0 })
+    const request = adminId
+      ? api<MatchApiResponse>('/api/v1/admin/matching/search', {
+          method: 'POST',
+          cache: 'no-store',
+          signal: controller.signal,
+          body: JSON.stringify(payload),
+        }).catch((error) => {
+          if (controller.signal.aborted) throw error
+          return fetchPublicResults()
+        })
+      : fetchPublicResults()
+
+    request
       .then((data) => {
         if (cancelled) return
         const mapped = data.items.map(coachFromMatch)
         setItems(mapped)
         setRelaxedFilter(data.relaxed_filter)
+        if (adminId && data.scores) {
+          setMatchingScores({ adminId, searchKey: currentSearchKey, values: data.scores })
+        }
         prewarmNeighbors(mapped)
       })
       .catch((error) => {
@@ -1205,8 +1235,12 @@ function Results() {
       })
     return () => {
       cancelled = true
+      controller.abort()
     }
-  }, [buildSearchPayload, mode, retryKey])
+  }, [adminId, buildSearchPayload, currentSearchKey, mode, retryKey])
+  const visibleScores = matchingScores?.adminId === adminId && matchingScores?.searchKey === currentSearchKey
+    ? matchingScores.values
+    : undefined
   const shown = useMemo(() => {
     if (sort === 'match') return items
     return [...items].sort((a, b) => {
@@ -1327,7 +1361,9 @@ function Results() {
               <Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button>
             </div>
           )}
-          {!loading && !loadError && shown.map((coach) => <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} />)}
+          {!loading && !loadError && shown.map((coach) => (
+            <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} score={visibleScores?.[coach.id]} />
+          ))}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
               <h2>No encontramos entrenamientos para esta búsqueda.</h2>
@@ -1374,7 +1410,7 @@ function OfferLabel({ format }: { format: ReturnType<typeof trainingFormat> }) {
   return <span className={`offer-format tone-${tone}`}><Icon aria-hidden="true" /> {label}</span>
 }
 
-function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; resultsPath: string }) {
+function TrainingCard({ coach, to, resultsPath, score }: { coach: Coach; to: string; resultsPath: string; score?: number }) {
   const training = coach.training
   const Icon = getTrainingIcon(training?.discipline || coach.specialty, coach.category, training?.iconKey)
   const modeValue = training?.mode || coach.mode
@@ -1447,6 +1483,11 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
                 <Star aria-hidden="true" />
                 {showRating && <strong>{coach.rating.toLocaleString('es-ES')}</strong>}
                 <span>{showRating ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+              </span>
+            )}
+            {score !== undefined && (
+              <span className="training-match-score">
+                Puntuación de matching <strong>{score.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </span>
             )}
             {coach.verified && (

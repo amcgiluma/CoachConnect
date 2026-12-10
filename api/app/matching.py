@@ -186,4 +186,8 @@ def rank_coaches(
     for offer in eligible:
         best_by_coach.setdefault(offer.coach.id, offer)
     ordered = rotate_ties(list(best_by_coach.values()), request.search_session_id, config.rotation_margin)
-    return MatchResponse(items=[offer.coach for offer in ordered], relaxed_filter=relaxed_filter)
+    return MatchResponse(
+        items=[offer.coach for offer in ordered],
+        relaxed_filter=relaxed_filter,
+        internal_scores={offer.coach.id: offer.score for offer in ordered},
+    )

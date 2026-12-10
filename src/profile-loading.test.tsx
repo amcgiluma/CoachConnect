@@ -209,6 +209,37 @@ describe('profile loading transitions', () => {
     expect(save).toBeDisabled()
   })
 
+  it.each([true, false])('only shows matching scores when admin_enabled is %s', async (admin) => {
+    window.history.replaceState(null, '', '/buscar?category=martial&sid=test')
+    const publicPath = '/api/v1/matching/search'
+    const adminPath = '/api/v1/admin/matching/search'
+    const response = {
+      items: [{
+        id: 'marcos-sanz', name: 'Marcos Sanz', specialty: 'Muay Thai', category: 'martial', mode: 'presencial',
+        city: 'Madrid', rating: 4.8, reviews: 20, price_from: 30, verified: true, specialties: [], languages: [],
+      }],
+      relaxed_filter: null,
+    }
+
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me') return { id: 'coach-1', role: 'coach', admin_enabled: admin }
+      if (path === '/api/v1/feedback/pending') return { items: [] }
+      if (path === adminPath) return { ...response, scores: { 'marcos-sanz': 92.16 } }
+      if (path === publicPath) return response
+      return []
+    })
+    render(<App />)
+
+    expect(await screen.findByText('Marcos Sanz')).toBeInTheDocument()
+    if (admin) {
+      expect(await screen.findByText('92,16')).toBeInTheDocument()
+      expect(apiMock).toHaveBeenCalledWith(adminPath, expect.objectContaining({ method: 'POST', cache: 'no-store' }))
+    } else {
+      expect(screen.queryByText('Puntuación de matching')).not.toBeInTheDocument()
+      expect(apiMock).not.toHaveBeenCalledWith(adminPath, expect.anything())
+    }
+  })
+
   it.each(['owner', 'maximum', 'normal'])('shows role badges and limits permission actions for %s', async (role) => {
     window.history.replaceState(null, '', '/admin?tab=users')
     apiMock.mockImplementation(async (path: string) => {

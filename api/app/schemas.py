@@ -110,6 +110,11 @@ class CoachSummary(BaseModel):
 class MatchResponse(BaseModel):
     items: list[CoachSummary]
     relaxed_filter: str | None = None
+    internal_scores: dict[str, float] = Field(default_factory=dict, exclude=True)
+
+
+class AdminMatchResponse(MatchResponse):
+    scores: dict[str, float]
 
 
 class AuthUser(BaseModel):

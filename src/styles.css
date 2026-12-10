@@ -1829,6 +1829,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 .training-rating,
+.training-match-score,
 .training-verification {
   display: inline-flex;
   align-items: center;
@@ -1837,13 +1838,15 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   line-height: 1.3;
 }
 
-.training-rating strong {
+.training-rating strong,
+.training-match-score strong {
   color: var(--ink);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.training-rating span {
+.training-rating span,
+.training-match-score {
   color: var(--muted);
 }
 

@@ -18,7 +18,7 @@ import httpx
 import stripe
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 
 from .config import settings
 from .dependencies import close_auth_client, current_user, current_user_pending_mfa
@@ -27,6 +27,7 @@ from .schemas import (
     AdminCoachDistinctionCreateRequest,
     AdminDistinctionTypeStatusRequest,
     AdminDistinctionTypeWriteRequest,
+    AdminMatchResponse,
     AdminOutcomeResolutionRequest,
     AdminPermissionRequest,
     AdminRecognitionEvaluateRequest,
@@ -359,6 +360,22 @@ async def get_matching_settings() -> MatchingSettings:
 async def match_coaches(request: MatchRequest) -> MatchResponse:
     coaches, config = await asyncio.gather(remote_coaches(), get_matching_settings())
     return rank_coaches(coaches, request, config)
+
+
+@app.post("/api/v1/admin/matching/search", tags=["admin"], include_in_schema=False)
+async def admin_match_coaches(
+    request: MatchRequest,
+    response: Response,
+    user: AuthUser = Depends(current_user),
+) -> AdminMatchResponse:
+    await assert_admin(user.id)
+    result = await match_coaches(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    return AdminMatchResponse(
+        items=result.items,
+        relaxed_filter=result.relaxed_filter,
+        scores=result.internal_scores,
+    )
 
 
 @app.get("/api/v1/coaches/{coach_id}", tags=["catalog"])

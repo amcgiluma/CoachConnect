@@ -131,11 +131,16 @@ def test_admin_matching_settings_take_effect_in_the_next_search(monkeypatch) -> 
 
     monkeypatch.setattr(main, "db", SettingsDatabase())
     monkeypatch.setattr(main, "remote_coaches", remote_coaches)
-    monkeypatch.setitem(main.app.dependency_overrides, current_user, lambda: AuthUser(id="regular"))
     client = TestClient(main.app)
     path = "/api/v1/admin/matching/settings"
+    admin_search_path = "/api/v1/admin/matching/search"
+    query = QUERY.model_dump(mode="json")
+    assert client.post(admin_search_path, json=query).status_code == 401
+
+    monkeypatch.setitem(main.app.dependency_overrides, current_user, lambda: AuthUser(id="regular"))
     assert client.get(path).status_code == 403
     assert client.put(path, json=MatchingSettings().model_dump()).status_code == 403
+    assert client.post(admin_search_path, json=query).status_code == 403
 
     monkeypatch.setitem(main.app.dependency_overrides, current_user, lambda: AuthUser(id="admin"))
     settings = client.get(path).json()
@@ -143,12 +148,21 @@ def test_admin_matching_settings_take_effect_in_the_next_search(monkeypatch) -> 
     assert client.put(path, json={**settings, "quality_weight": 0}).status_code == 422
 
     def search():
-        result = client.post("/api/v1/matching/search", json=QUERY.model_dump(mode="json"))
+        result = client.post("/api/v1/matching/search", json=query)
         assert result.status_code == 200
+        assert set(result.json()) == {"items", "relaxed_filter"}
         assert all("matching_metrics" not in item for item in result.json()["items"])
         return [item["id"] for item in result.json()["items"]]
 
     assert search() == [recent.id, established.id]
+    admin_response = client.post(admin_search_path, json=query)
+    assert admin_response.status_code == 200
+    assert admin_response.headers["cache-control"] == "private, no-store"
+    ranked = admin_response.json()
+    assert [item["id"] for item in ranked["items"]] == search()
+    assert set(ranked["scores"]) == {recent.id, established.id}
+    assert ranked["scores"][recent.id] > ranked["scores"][established.id]
+
     response = client.put(path, json={**settings, "boost_points": 0})
     assert response.status_code == 200
     assert response.json()["boost_points"] == 0
