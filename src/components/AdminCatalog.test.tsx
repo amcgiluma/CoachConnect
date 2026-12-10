@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { AdminCatalog, type AdminCategory } from './AdminCatalog'
 
 vi.mock('../lib/api', () => ({ api: vi.fn(), ApiError: class ApiError extends Error {} }))
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers() })
 
 it('groups subcategories and submits a new one with its parent, generated identifier and chosen icon', async () => {
   const parent: AdminCategory = { id: 'martial', parent_id: null, slug: 'martial', name_es: 'Artes marciales', name_en: 'Martial arts', sort_order: 10, active: true, image_hidden: false }
@@ -14,8 +14,13 @@ it('groups subcategories and submits a new one with its parent, generated identi
   vi.mocked(api).mockResolvedValue({ ...child, id: 'new', name_es: 'Esgrima histórica' })
   render(<AdminCatalog categories={[parent, child]} onSaved={created} onDeleted={vi.fn()} />)
 
+  const disclosure = screen.getByText('Subcategorías (1)')
+  expect(disclosure.closest('details')).not.toHaveAttribute('open')
+  fireEvent.click(disclosure)
   const children = screen.getByRole('list', { name: 'Subcategorías de Artes marciales' })
-  expect(within(children).getByText('muay-thai')).toBeInTheDocument()
+  expect(within(children).getByText('muay-thai')).toBeVisible()
+  fireEvent.click(disclosure)
+  expect(disclosure.closest('details')).not.toHaveAttribute('open')
   fireEvent.change(screen.getByRole('combobox', { name: /^Tipo/ }), { target: { value: 'subcategory' } })
   fireEvent.change(screen.getByRole('combobox', { name: 'Categoría principal' }), { target: { value: parent.id } })
   fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: 'Esgrima histórica' } })
@@ -86,9 +91,12 @@ it('edits, archives and restores a category from the same directory', async () =
   fireEvent.click(await screen.findByRole('button', { name: 'Archivar Artes marciales y defensa' }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar archivo' }))
   expect(await screen.findByText('No hay categorías principales en esta vista.')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar archivadas' }))
+  const archivedOnly = screen.getByRole('button', { name: 'Solo archivadas' })
+  fireEvent.click(archivedOnly)
   fireEvent.click(screen.getByRole('button', { name: 'Restaurar Artes marciales y defensa' }))
-  expect(await screen.findByRole('button', { name: 'Archivar Artes marciales y defensa' })).toBeInTheDocument()
+  expect(await screen.findByText('No hay categorías ni subcategorías archivadas.')).toBeInTheDocument()
+  fireEvent.click(archivedOnly)
+  expect(screen.getByRole('button', { name: 'Archivar Artes marciales y defensa' })).toBeInTheDocument()
   expect(api).toHaveBeenNthCalledWith(2, '/api/v1/admin/categories/martial', { method: 'DELETE' })
   expect(api).toHaveBeenNthCalledWith(3, '/api/v1/admin/categories/martial/restore', { method: 'PATCH' })
 })
@@ -101,7 +109,7 @@ it('asks before permanently deleting an archived category and removes it from th
     return <AdminCatalog categories={items} onSaved={vi.fn()} onDeleted={(id) => setItems(items.filter((item) => item.id !== id))} />
   }
   render(<Directory />)
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar archivadas' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Solo archivadas' }))
   const deleteButton = screen.getByRole('button', { name: 'Eliminar Exterior' })
   fireEvent.click(deleteButton)
   fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
@@ -111,4 +119,39 @@ it('asks before permanently deleting an archived category and removes it from th
   expect(await screen.findByRole('status')).toHaveTextContent('Se ha eliminado «Exterior».')
   expect(screen.queryByRole('button', { name: 'Restaurar Exterior' })).not.toBeInTheDocument()
   expect(api).toHaveBeenCalledWith('/api/v1/admin/categories/outdoor/permanent', { method: 'DELETE' })
+})
+
+it('shows only archived entries and keeps an active parent as context for its archived children', () => {
+  const parent: AdminCategory = { id: 'martial', parent_id: null, slug: 'martial', name_es: 'Artes marciales', name_en: 'Martial arts', sort_order: 10, active: true }
+  const activeChild = { ...parent, id: 'boxing', slug: 'boxeo', parent_id: parent.id, name_es: 'Boxeo' }
+  const archivedChild = { ...parent, id: 'judo', slug: 'judo', parent_id: parent.id, name_es: 'Judo', active: false }
+  const archivedRoot = { ...parent, id: 'outdoor', slug: 'outdoor', name_es: 'Exterior', active: false }
+  render(<AdminCatalog categories={[parent, activeChild, archivedChild, archivedRoot]} onSaved={vi.fn()} onDeleted={vi.fn()} />)
+
+  const filter = screen.getByRole('button', { name: 'Solo archivadas' })
+  expect(screen.getByRole('button', { name: 'Archivar Artes marciales' })).toBeVisible()
+  fireEvent.click(filter)
+  expect(filter).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByRole('button', { name: 'Editar Artes marciales' })).not.toBeInTheDocument()
+  const archivedChildren = screen.getByRole('list', { name: 'Subcategorías de Artes marciales' })
+  expect(within(archivedChildren).getByRole('button', { name: 'Restaurar Judo' })).toBeVisible()
+  expect(within(archivedChildren).queryByText('Boxeo')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Restaurar Exterior' })).toBeVisible()
+  fireEvent.click(filter)
+  expect(filter).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.queryByRole('button', { name: 'Restaurar Exterior' })).not.toBeInTheDocument()
+})
+
+it('clears the success message four seconds after restoring a category', async () => {
+  vi.useFakeTimers()
+  const category: AdminCategory = { id: 'outdoor', parent_id: null, slug: 'outdoor', name_es: 'Exterior', name_en: 'Outdoors', sort_order: 10, active: false }
+  vi.mocked(api).mockResolvedValue({ ...category, active: true })
+  render(<AdminCatalog categories={[category]} onSaved={vi.fn()} onDeleted={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Solo archivadas' }))
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Restaurar Exterior' })))
+  expect(screen.getByRole('status')).toHaveTextContent('Se ha restaurado «Exterior».')
+  act(() => vi.advanceTimersByTime(3999))
+  expect(screen.getByRole('status')).toBeVisible()
+  act(() => vi.advanceTimersByTime(1))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })

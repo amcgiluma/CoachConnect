@@ -91,9 +91,15 @@ export function AdminCatalog({ categories, onSaved, onDeleted }: {
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [showArchived, setShowArchived] = useState(false)
+  const [archivedOnly, setArchivedOnly] = useState(false)
   const [statusScope, setStatusScope] = useState<'editor' | 'catalog'>('editor')
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (!notice) return
+    const timeout = window.setTimeout(() => setNotice(''), 4000)
+    return () => window.clearTimeout(timeout)
+  }, [notice])
 
   const mediaAvailable = categories.length === 0 || categories.some((item) => item.image_hidden !== undefined)
   const currentImage = editing ? getCategoryVisual(editing.slug, editing.image_url, editing.image_hidden) : null
@@ -118,8 +124,13 @@ export function AdminCatalog({ categories, onSaved, onDeleted }: {
   const proposedOrder = Math.min(10000, Math.max(0, ...siblings.map((item) => item.sort_order)) + 10)
   const ordered = (items: AdminCategory[]) => [...items].sort((a, b) => a.sort_order - b.sort_order || a.name_es.localeCompare(b.name_es, 'es'))
   const rootIds = new Set(roots.map((item) => item.id))
-  const visible = (item: AdminCategory) => showArchived || item.active
-  const visibleRoots = roots.filter(visible)
+  const visible = (item: AdminCategory) => item.active !== archivedOnly
+  const groups = ordered(roots).flatMap((root) => {
+    const children = ordered((childrenByParent.get(root.id) ?? []).filter(visible))
+    const showRoot = visible(root)
+    if (!showRoot && !(archivedOnly && children.length)) return []
+    return [{ root, children, showRoot }]
+  })
   const ungrouped = categories.filter((item) => item.parent_id && !rootIds.has(item.parent_id) && visible(item))
 
   const setEditor = (item: AdminCategory | null, preserveParent = false) => {
@@ -515,10 +526,14 @@ export function AdminCatalog({ categories, onSaved, onDeleted }: {
       <section className="admin-catalog-list" aria-labelledby="catalog-title">
         <div className="admin-catalog-section-head">
           <h2 id="catalog-title" ref={catalogHeading} tabIndex={-1}>Categorías de inicio</h2>
-          <label className="admin-category-archive-filter">
-            <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
-            <span>Mostrar archivadas</span>
-          </label>
+          <Button type="button" size="sm" variant={archivedOnly ? 'primary' : 'outline'} aria-pressed={archivedOnly} disabled={busy}
+            onClick={() => {
+              setArchivedOnly((current) => !current)
+              setConfirmation(null)
+            }}
+          >
+            Solo archivadas
+          </Button>
         </div>
 
         {statusScope === 'catalog' && error && <p className="form-error" role="alert">{error}</p>}
@@ -528,25 +543,31 @@ export function AdminCatalog({ categories, onSaved, onDeleted }: {
           </p>
         )}
 
-        {!visibleRoots.length && <p className="admin-category-empty">No hay categorías principales en esta vista.</p>}
+        {!groups.length && !ungrouped.length && (
+          <p className="admin-category-empty">
+            {archivedOnly ? 'No hay categorías ni subcategorías archivadas.' : 'No hay categorías principales en esta vista.'}
+          </p>
+        )}
 
-        <ul className="admin-category-groups">
-          {ordered(visibleRoots).map((item) => {
-            const children = ordered((childrenByParent.get(item.id) ?? []).filter(visible))
-            return (
-              <li key={item.id}>
-                {renderCategory(item)}
+        {groups.length > 0 && (
+          <ul className="admin-category-groups">
+            {groups.map(({ root, children, showRoot }) => (
+              <li key={root.id}>
+                {showRoot ? renderCategory(root) : <strong>{root.name_es}</strong>}
                 {children.length > 0 && (
-                  <ul className="admin-category-children" aria-label={`Subcategorías de ${item.name_es}`}>
-                    {children.map((child) => (
-                      <li key={child.id}>{renderCategory(child, item)}</li>
-                    ))}
-                  </ul>
+                  <details className="admin-category-disclosure" open={archivedOnly}>
+                    <summary aria-label={`Subcategorías de ${root.name_es}`}>Subcategorías ({children.length})</summary>
+                    <ul className="admin-category-children" aria-label={`Subcategorías de ${root.name_es}`}>
+                      {children.map((child) => (
+                        <li key={child.id}>{renderCategory(child, root)}</li>
+                      ))}
+                    </ul>
+                  </details>
                 )}
               </li>
-            )
-          })}
-        </ul>
+            ))}
+          </ul>
+        )}
 
         {ungrouped.length > 0 && (
           <>
