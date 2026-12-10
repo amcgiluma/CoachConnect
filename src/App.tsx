@@ -12,6 +12,7 @@ import {
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminMatching } from './components/AdminMatching'
 import { AdminRecognition } from './components/AdminRecognition'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
@@ -808,6 +809,10 @@ type PublicCategory = {
   image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
 }
 
+function newSearchSessionId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16).padStart(8, '0')).join('')
+}
+
 function Home({ resetVersion = 0 }: { resetVersion?: number }) {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
@@ -836,6 +841,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
   }
   const finish = (completedAnswers: Record<string, string>) => {
     const search = new URLSearchParams(completedAnswers)
+    search.set('sid', newSearchSessionId())
     navigate(`/buscar?${search}`)
   }
   const answer = (key: string, value: string) => {
@@ -1093,6 +1099,16 @@ function CityAutocompleteField({ initialValue = '', onValueChange }: { initialVa
 function Results() {
   const navigate = useNavigate()
   const [search, setSearch] = useSearchParams()
+  const [fallbackSessionId] = useState(newSearchSessionId)
+  const sid = search.get('sid')
+  const searchSessionId = sid && /^[a-zA-Z0-9_-]{1,64}$/.test(sid) ? sid : fallbackSessionId
+  useEffect(() => {
+    if (sid !== searchSessionId) {
+      const withSession = new URLSearchParams(search)
+      withSession.set('sid', searchSessionId)
+      setSearch(withSession, { replace: true })
+    }
+  }, [search, searchSessionId, setSearch, sid])
   const requestedMode = search.get('mode')
   const mode = requestedMode === 'Online' || (!requestedMode && search.get('city')?.startsWith('Cualquier'))
     ? 'online'
@@ -1109,9 +1125,10 @@ function Results() {
         mode: targetMode === 'all' ? undefined : targetMode,
         max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
         languages: language === 'Español' ? ['es'] : language === 'Inglés' ? ['en'] : [],
+        search_session_id: searchSessionId,
       }
     },
-    [category, search],
+    [category, search, searchSessionId],
   )
   const initialSearch = getCachedSearch<MatchApiResponse>(buildSearchPayload(mode))
   const [items, setItems] = useState<Coach[]>(() => (initialSearch ? initialSearch.items.map(coachFromMatch) : []))
@@ -1207,7 +1224,9 @@ function Results() {
   const activeBudget = rawBudget && rawBudget.startsWith('Hasta') ? rawBudget : ''
   const activeLanguage = rawLanguage && rawLanguage !== 'Me da igual' ? rawLanguage : ''
   const HeaderIcon = getTrainingIcon(discipline || label, category)
-  const resultsPath = `/buscar?${search}`
+  const resultsParams = new URLSearchParams(search)
+  resultsParams.set('sid', searchSessionId)
+  const resultsPath = `/buscar?${resultsParams}`
   const trainingPath = (coach: Coach) => `/entrenadores/${coach.id}${coach.training?.id ? `?training=${encodeURIComponent(coach.training.id)}` : ''}`
   return (
     <section className="results-screen">
@@ -1264,6 +1283,7 @@ function Results() {
               onFocus={() => prefetchSearch(buildSearchPayload(value))}
               onClick={() => setSearch((current) => {
                 const next = new URLSearchParams(current)
+                next.set('sid', searchSessionId)
                 next.set('mode', text)
                 return next
               })}
@@ -6544,18 +6564,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'recognition' && <AdminRecognition />}
-      {tab === 'matching' && (
-        <>
-          <h2>Orden de matching</h2>
-          <div className="compact-list">
-            {['1. Especialidad', '2. Zona indicada', '3. Valoraciones', '4. Rapidez de respuesta'].map((criterion) => (
-              <div key={criterion}>
-                <strong>{criterion}</strong>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      {tab === 'matching' && <AdminMatching />}
       {tab === 'business' && (
         <div className="metric-grid">
           <div>

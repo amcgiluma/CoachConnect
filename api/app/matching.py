@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from .schemas import CoachSummary, MatchRequest, MatchResponse, MatchingSettings, ServiceMode
+
+
+RATING_PRIOR = 4.2
+PRIOR_REVIEWS = 8
+MAX_RATING_REVIEWS = 40
+RESPONSE_REFERENCE_MINUTES = 240
+
+
+def normalize_matching_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    without_accents = "".join(character for character in decomposed if not unicodedata.combining(character))
+    return re.sub(r"[^a-z0-9]+", " ", without_accents).strip()
+
+
+MATCHING_LANGUAGE_CODES = {
+    "espanol": "es",
+    "castellano": "es",
+    "spanish": "es",
+    "ingles": "en",
+    "english": "en",
+}
+
+
+def normalize_matching_language(value: str) -> str:
+    normalized = normalize_matching_text(value)
+    return MATCHING_LANGUAGE_CODES.get(normalized, normalized)
+
+
+@dataclass(frozen=True)
+class RankedOffer:
+    coach: CoachSummary
+    fit: float
+    score: float
+    failed_filters: set[str]
+
+
+def score_offer(
+    coach: CoachSummary,
+    fit: float,
+    config: MatchingSettings,
+    now: datetime,
+) -> float:
+    metrics = coach.matching_metrics
+    review_count = min(max(coach.reviews, 0), MAX_RATING_REVIEWS)
+    rating = min(max(coach.rating, 1), 5)
+    quality = (rating * review_count + RATING_PRIOR * PRIOR_REVIEWS) / (review_count + PRIOR_REVIEWS) / 5
+    reliability = 0.5 if metrics.reliability_percent is None else min(max(metrics.reliability_percent / 100, 0), 1)
+    response = (
+        0.5 if metrics.median_response_minutes is None
+        else 1 / (1 + max(metrics.median_response_minutes, 0) / RESPONSE_REFERENCE_MINUTES)
+    )
+
+    boost = 0.0
+    verified_at = metrics.first_verified_at
+    if (
+        coach.verified
+        and verified_at is not None
+        and timedelta(0) <= now - verified_at < timedelta(days=config.boost_days)
+        and metrics.completed_sessions < config.boost_sessions
+    ):
+        boost = config.boost_points
+
+    return (
+        config.fit_weight * fit
+        + config.quality_weight * quality
+        + config.reliability_weight * reliability
+        + config.response_weight * response
+        + boost
+    )
+
+
+def rotate_ties(offers: list[RankedOffer], session_id: str | None, margin: float) -> list[RankedOffer]:
+    if not session_id or margin == 0:
+        return offers
+
+    rotated: list[RankedOffer] = []
+    start = 0
+    while start < len(offers):
+        leader = offers[start]
+        end = start + 1
+        # Compare with the first offer so adjacent ties cannot widen the group.
+        while end < len(offers) and offers[end].fit == leader.fit and leader.score - offers[end].score <= margin:
+            end += 1
+        group = offers[start:end]
+        if len(group) > 1:
+            group.sort(key=lambda offer: hashlib.sha256(f"{session_id}:{offer.coach.id}".encode()).digest())
+        rotated.extend(group)
+        start = end
+    return rotated
+
+
+def rank_coaches(
+    items: list[CoachSummary],
+    request: MatchRequest,
+    config: MatchingSettings | None = None,
+    *,
+    now: datetime | None = None,
+) -> MatchResponse:
+    config = config or MatchingSettings()
+    now = now or datetime.now(timezone.utc)
+    ranked: list[RankedOffer] = []
+    requested_subcategory = normalize_matching_text(request.subcategory or "")
+    requested_languages = {normalize_matching_language(item) for item in request.languages}
+    city_applies = bool(request.city and request.mode != ServiceMode.online)
+    criteria_count = (
+        1 + bool(requested_subcategory) + bool(request.mode) + city_applies
+        + (request.max_price is not None) + bool(requested_languages)
+    )
+    for coach in items:
+        reasons: list[str] = []
+        failed_filters: set[str] = set()
+        if coach.category == request.category:
+            reasons.append("Coincide con tu especialidad")
+        else:
+            failed_filters.add("especialidad")
+
+        discipline_discount = 0
+        if requested_subcategory:
+            specialties = coach.specialties if coach.training else [coach.specialty, *coach.specialties]
+            searchable_specialties = {normalize_matching_text(value) for value in specialties}
+            if any(
+                value and (requested_subcategory in value or value in requested_subcategory)
+                for value in searchable_specialties
+            ):
+                reasons.append("Especialidad específica compatible")
+                if coach.training and requested_subcategory not in {
+                    normalize_matching_text(coach.training.discipline or ""),
+                    normalize_matching_text(coach.training.name),
+                }:
+                    discipline_discount = 0.25
+            else:
+                failed_filters.add("disciplina")
+
+        if request.mode:
+            if coach.mode == request.mode or coach.mode == ServiceMode.hybrid:
+                reasons.append("Modalidad compatible")
+            else:
+                failed_filters.add("modalidad")
+
+        if city_applies:
+            if coach.city.casefold() == (request.city or "").casefold():
+                reasons.append("En tu zona")
+            else:
+                failed_filters.add("zona")
+
+        if request.max_price is not None:
+            if coach.price_from <= request.max_price:
+                reasons.append("Dentro de tu presupuesto")
+            else:
+                failed_filters.add("presupuesto")
+
+        if requested_languages:
+            if requested_languages.intersection(normalize_matching_language(language) for language in coach.languages):
+                reasons.append("Habla tu idioma")
+            else:
+                failed_filters.add("idioma")
+
+        fit = (len(reasons) - discipline_discount) / criteria_count
+        ranked.append(RankedOffer(
+            coach.model_copy(update={"match_reasons": reasons}),
+            fit,
+            score_offer(coach, fit, config, now),
+            failed_filters,
+        ))
+
+    eligible = [offer for offer in ranked if not offer.failed_filters]
+    relaxed_filter = None
+    if not eligible:
+        for criterion in ("zona", "modalidad", "presupuesto", "disciplina"):
+            eligible = [offer for offer in ranked if offer.failed_filters == {criterion}]
+            if eligible:
+                relaxed_filter = criterion
+                break
+
+    eligible.sort(key=lambda offer: (-offer.score, -offer.fit, offer.coach.id, offer.coach.price_from))
+    best_by_coach: dict[str, RankedOffer] = {}
+    for offer in eligible:
+        best_by_coach.setdefault(offer.coach.id, offer)
+    ordered = rotate_ties(list(best_by_coach.values()), request.search_session_id, config.rotation_margin)
+    return MatchResponse(items=[offer.coach for offer in ordered], relaxed_filter=relaxed_filter)

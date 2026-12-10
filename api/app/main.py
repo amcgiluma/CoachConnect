@@ -10,7 +10,6 @@ import hmac
 import json
 import logging
 import re
-import unicodedata
 from typing import Any, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -58,6 +57,8 @@ from .schemas import (
     MatchRequest,
     MatchResponse,
     MatchTraining,
+    MatchingMetrics,
+    MatchingSettings,
     MessageCreateRequest,
     MfaNicknameRequest,
     NotificationPreferenceUpdateRequest,
@@ -81,6 +82,7 @@ from .schemas import (
     VideoReviewRequest,
     UserAccessRequest,
 )
+from .matching import rank_coaches
 from .communications import process_communication_queue, publish_event, schedule_due_communications
 from .recognition import (
     evaluate_and_persist_coach,
@@ -269,76 +271,6 @@ async def list_categories() -> list[Category]:
     ]
 
 
-def rank_coaches(
-    items: list[CoachSummary],
-    request: MatchRequest,
-) -> MatchResponse:
-    ranked: list[tuple[tuple[int, int, int, float, int, int], CoachSummary, set[str]]] = []
-    requested_subcategory = normalize_matching_text(request.subcategory or "")
-    requested_languages = {normalize_matching_language(item) for item in request.languages}
-    for coach in items:
-        reasons: list[str] = []
-        failed_filters: set[str] = set()
-        specialty_match = coach.category == request.category
-        if specialty_match:
-            reasons.append("Coincide con tu especialidad")
-        else:
-            failed_filters.add("especialidad")
-
-        searchable_specialties = coach.specialties if coach.training else [coach.specialty, *coach.specialties]
-        subcategory_match = bool(requested_subcategory and any(
-            requested_subcategory in normalize_matching_text(value)
-            or normalize_matching_text(value) in requested_subcategory
-            for value in searchable_specialties if value
-        ))
-        if subcategory_match:
-            reasons.append("Especialidad específica compatible")
-        elif requested_subcategory:
-            failed_filters.add("disciplina")
-
-        mode_match = not request.mode or coach.mode == request.mode or coach.mode.value == "hibrido"
-        if request.mode and mode_match:
-            reasons.append("Modalidad compatible")
-        elif not mode_match:
-            failed_filters.add("modalidad")
-
-        city_match = not request.city or request.mode == ServiceMode.online or coach.city.casefold() == request.city.casefold()
-        if request.city and city_match:
-            reasons.append("En tu zona")
-        elif not city_match:
-            failed_filters.add("zona")
-
-        if request.max_price and coach.price_from <= request.max_price:
-            reasons.append("Dentro de tu presupuesto")
-        elif request.max_price:
-            failed_filters.add("presupuesto")
-
-        if requested_languages and not requested_languages.intersection(normalize_matching_language(language) for language in coach.languages):
-            failed_filters.add("idioma")
-        elif requested_languages:
-            reasons.append("Habla tu idioma")
-
-        ranking = (int(specialty_match), int(subcategory_match), int(city_match), coach.rating, coach.reviews, int(coach.responds_now))
-        ranked.append((ranking, coach.model_copy(update={"match_reasons": reasons}), failed_filters))
-
-    exact = [item for item in ranked if not item[2]]
-    relaxed_filter: str | None = None
-    eligible = exact
-    if not eligible:
-        relaxable = ("zona", "modalidad", "presupuesto", "disciplina")
-        for criterion in relaxable:
-            candidates = [item for item in ranked if item[2] == {criterion}]
-            if candidates:
-                eligible = candidates
-                relaxed_filter = criterion
-                break
-    eligible.sort(key=lambda item: item[0], reverse=True)
-    best_by_coach: dict[str, CoachSummary] = {}
-    for _, coach, _ in eligible:
-        best_by_coach.setdefault(coach.id, coach)
-    return MatchResponse(items=list(best_by_coach.values()), relaxed_filter=relaxed_filter)
-
-
 PUBLIC_COACH_SELECT = (
     "user_id,headline,bio,city,mode,verification_status,responds_now,rating,review_count,min_booking_notice_minutes,"
     "languages,preferred_video_provider,profiles(display_name,avatar_url),"
@@ -349,26 +281,6 @@ PUBLIC_COACH_SELECT = (
 )
 
 
-def normalize_matching_text(value: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", value.casefold())
-    without_accents = "".join(character for character in decomposed if not unicodedata.combining(character))
-    return re.sub(r"[^a-z0-9]+", " ", without_accents).strip()
-
-
-MATCHING_LANGUAGE_CODES = {
-    "espanol": "es",
-    "castellano": "es",
-    "spanish": "es",
-    "ingles": "en",
-    "english": "en",
-}
-
-
-def normalize_matching_language(value: str) -> str:
-    normalized = normalize_matching_text(value)
-    return MATCHING_LANGUAGE_CODES.get(normalized, normalized)
-
-
 async def remote_coaches() -> list[CoachSummary]:
     if not db.ready:
         if settings.demo_mode and settings.environment in {"development", "test", "testing"}:
@@ -377,7 +289,8 @@ async def remote_coaches() -> list[CoachSummary]:
     rows, category_rows = await asyncio.gather(
         db.select(
             "coach_profiles",
-            select=PUBLIC_COACH_SELECT,
+            select=(f"{PUBLIC_COACH_SELECT},matching_metrics_for_coach("
+                    "first_verified_at,completed_sessions,reliability_percent,median_response_minutes)"),
             verification_status="eq.verified",
         ),
         db.select("categories", select="id,slug,parent_id", active="eq.true"),
@@ -388,6 +301,7 @@ async def remote_coaches() -> list[CoachSummary]:
     result: list[CoachSummary] = []
     for row in rows:
         rec = recognition_by_coach.get(row["user_id"]) or {}
+        metrics = MatchingMetrics.model_validate(row.get("matching_metrics_for_coach") or {})
         services = [item for item in row.get("coach_services", []) if item.get("active")]
         # Keep the cheapest offer first when several offers from this coach fit equally well.
         services.sort(key=lambda item: (item["price_cents"] / (item.get("package_size") or 1), item["price_cents"], item["id"]))
@@ -429,13 +343,22 @@ async def remote_coaches() -> list[CoachSummary]:
                 languages=row.get("languages") or ["es"],
                 specialties=[value for value in (training.name, service.get("description"), training.discipline, category.get("slug")) if value],
                 training=training,
+                matching_metrics=metrics,
             ))
     return result
 
 
+async def get_matching_settings() -> MatchingSettings:
+    if not db.ready:
+        return MatchingSettings()
+    rows = await db.select("matching_settings", select=",".join(MatchingSettings.model_fields), id="eq.1")
+    return MatchingSettings.model_validate(rows[0]) if rows else MatchingSettings()
+
+
 @app.post("/api/v1/matching/search", response_model=MatchResponse, tags=["matching"])
 async def match_coaches(request: MatchRequest) -> MatchResponse:
-    return rank_coaches(await remote_coaches(), request)
+    coaches, config = await asyncio.gather(remote_coaches(), get_matching_settings())
+    return rank_coaches(coaches, request, config)
 
 
 @app.get("/api/v1/coaches/{coach_id}", tags=["catalog"])
@@ -3133,6 +3056,22 @@ async def admin_resolve_report(
         raise HTTPException(404, "Denuncia no encontrada")
     await db.insert("audit_logs", {"actor_id": user.id, "action": "report.updated", "entity_type": "report", "entity_id": report_id, "metadata": {"status": payload.status}})
     return rows[0]
+
+
+@app.get("/api/v1/admin/matching/settings", tags=["admin"], include_in_schema=False)
+async def admin_matching_settings(user: AuthUser = Depends(current_user)) -> MatchingSettings:
+    await assert_admin(user.id)
+    return await get_matching_settings()
+
+
+@app.put("/api/v1/admin/matching/settings", tags=["admin"], include_in_schema=False)
+async def admin_update_matching_settings(
+    payload: MatchingSettings,
+    user: AuthUser = Depends(current_user),
+) -> MatchingSettings:
+    await assert_admin(user.id)
+    saved = await db.rpc("update_matching_settings", {"actor_id": user.id, "config": payload.model_dump(mode="json")})
+    return MatchingSettings.model_validate(saved)
 
 
 @app.get("/api/v1/admin/recognition", tags=["admin"], include_in_schema=False)

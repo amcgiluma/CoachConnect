@@ -70,6 +70,7 @@ export type SearchPayload = {
   mode?: string
   max_price?: number
   languages: string[]
+  search_session_id?: string
 }
 
 const searchCache = new TimedCache<unknown>(45_000)
@@ -85,6 +86,7 @@ export function searchCacheKey(payload: SearchPayload) {
     mode: payload.mode || null,
     max_price: payload.max_price ?? null,
     languages: payload.languages,
+    search_session_id: payload.search_session_id ?? null,
   })
 }
 

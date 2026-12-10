@@ -357,7 +357,7 @@ def test_public_recognition_unifies_s_ss_sss_without_matching_monopoly():
     assert "tier" not in pub_s
     assert "effective_fee_bps" not in pub_s
 
-    # Matching ranking keeps specialty/rating/reviews priority without hidden boost for featured coaches
+    # Featured recognition does not add points to matching.
     coach_regular = CoachSummary(
         id="c-reg", name="Ana", specialty="Fuerza", category="fitness", mode=ServiceMode.online,
         city="Madrid", rating=4.9, reviews=20, price_from=30, next_slot="Hoy", responds_now=True,
