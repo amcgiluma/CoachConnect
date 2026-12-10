@@ -163,6 +163,7 @@ class ServiceCreateRequest(BaseModel):
     mode: ServiceMode
     duration_minutes: int = Field(ge=20, le=240)
     price_cents: int = Field(ge=500, le=100000)
+    regular_price_cents: int | None = Field(default=None, ge=500, le=100000)
     package_size: int = Field(default=1, ge=1, le=24)
     offer_type: str = "single"
     booking_mode: str = "instant"
@@ -184,6 +185,8 @@ class ServiceCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_offer(self):
+        if self.regular_price_cents is not None and self.regular_price_cents <= self.price_cents:
+            raise ValueError("El precio en oferta debe ser menor que el habitual")
         if any(day < 0 or day > 6 for day in self.available_weekdays):
             raise ValueError("Los días disponibles no son válidos")
         self.available_weekdays = sorted(set(self.available_weekdays))
@@ -262,7 +265,36 @@ class RespondsNowRequest(BaseModel):
     enabled: bool
 
 
-class CheckoutRequest(BaseModel):
+class ShowcaseEvent(BaseModel):
+    session_key: UUID
+    coach_id: UUID
+    kind: Literal["featured", "rising"]
+    event: Literal["impression", "profile_click"]
+
+
+class ShowcaseSettings(BaseModel):
+    featured_count: int = Field(ge=0, le=12)
+    rising_count: int = Field(ge=0, le=12)
+    rotation_days: int = Field(ge=1, le=90)
+    exposure_days: int = Field(ge=1, le=365)
+    relevance_percent: int = Field(ge=0, le=100)
+    broaden: bool
+
+
+class LoyaltySettings(BaseModel):
+    sessions_10: int = Field(ge=0, le=100000)
+    sessions_25: int = Field(ge=0, le=100000)
+    sessions_50: int = Field(ge=0, le=100000)
+    sessions_100: int = Field(ge=0, le=100000)
+
+
+class CheckoutOptions(BaseModel):
+    credit_cents: int = Field(default=0, ge=0, le=100000)
+    showcase_session: UUID | None = None
+    showcase_kind: Literal["featured", "rising"] | None = None
+
+
+class CheckoutRequest(CheckoutOptions):
     service_id: str
     starts_at: datetime
     notes: str = Field(default="", max_length=500)
@@ -281,7 +313,7 @@ class CheckoutResponse(BaseModel):
     status: str
 
 
-class PackageCheckoutRequest(BaseModel):
+class PackageCheckoutRequest(CheckoutOptions):
     service_id: str
     starts_at: datetime | None = None
     occurrences: list[datetime] | None = Field(default=None, min_length=2, max_length=24)

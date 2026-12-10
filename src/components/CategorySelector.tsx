@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import type { Category } from '../data'
 import { categoryImageSize, getCategoryVisual } from '../lib/media'
 import { getCategoryIcon } from './icons/trainingIcons'
+import { HomeShowcases, useHomeShowcases } from './HomeShowcases'
+import { useAuth } from '../auth'
 import { Button } from './ui/button'
 import './CategorySelector.css'
 
@@ -46,7 +48,9 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const activeIndex = Math.min(preview.index, Math.max(0, categories.length - 1))
   const active = categories[activeIndex]
   const rotating = playing && !reducedMotion && visible && inView
-  const showFeaturedPreview = import.meta.env.DEV
+  const { user, loading } = useAuth()
+  const showcases = useHomeShowcases(user?.id, loading)
+  const hasShowcases = showcases.items.length > 0
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -378,26 +382,20 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
           </div>
         </div>
 
-        {showFeaturedPreview && (
+        {hasShowcases && (
           <a
             ref={featuredCue}
             className={`home-featured-cue${cueLit ? ' is-lit' : ''}`}
             href="#home-featured"
           >
             <span className="home-featured-cue-line" aria-hidden="true" />
-            <span>{t('home.featured')}</span>
+            <span>{t(showcases.items.some(item => item.kind === 'featured') ? 'home.featured' : 'home.rising')}</span>
             <ArrowDown aria-hidden="true" />
           </a>
         )}
       </div>
 
-      {showFeaturedPreview && (
-        <section className="home-featured" id="home-featured" aria-labelledby="home-featured-title">
-          <div className="home-featured-inner">
-            <h2 id="home-featured-title">{t('home.featured')}</h2>
-          </div>
-        </section>
-      )}
+      {hasShowcases && <HomeShowcases {...showcases} />}
     </section>
   )
 }

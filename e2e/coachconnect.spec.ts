@@ -160,6 +160,10 @@ test('abre el entrenamiento del resultado con su precio y agenda', async ({ page
 })
 
 test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', async ({ page }) => {
+  // The scroll check needs content below the selector, which only exists when a showcase has coaches.
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [featuredCoach] } }))
+  await page.reload()
+  await expect(page.locator('#home-featured')).toBeVisible()
   const header = page.getByRole('banner')
   const language = header.getByRole('combobox', { name: /^(Idioma|Language)$/ })
   await expect(language).toBeInViewport({ ratio: 1 })
@@ -343,8 +347,48 @@ test('respeta movimiento reducido y ampliación de texto', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
 })
 
+const featuredCoach = {
+  coach_id: 'c829a70b-80f8-44c8-be4a-9b82f89dba83', name: 'Marta Ruiz', avatar_url: '/images/coaches/ines-martin.webp',
+  kind: 'featured', mode: 'presencial', city: 'Madrid', service_id: 'boxeo', service_name: 'Boxeo técnico', discipline: 'martial',
+}
+
+test('muestra los escaparates bajo el selector y enlaza el servicio con su origen', async ({ page }) => {
+  const events: string[] = []
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [
+    featuredCoach, { ...featuredCoach, kind: 'rising', coach_id: 'a829a70b-80f8-44c8-be4a-9b82f89dba83',
+      name: 'Leo Martín', avatar_url: '/images/coaches/marcos-sanz.webp', mode: 'online', service_name: 'Iniciación al boxeo' },
+  ] } }))
+  await page.route('**/api/v1/home/showcases/events', route => {
+    events.push(route.request().postDataJSON().event)
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
+  const group = page.getByRole('region', { name: 'Entrenadores destacados' })
+  await group.scrollIntoViewIfNeeded()
+  await expect(page.getByRole('heading', { name: 'Nuevas promesas' })).toBeVisible()
+  await expect.poll(() => events.includes('impression')).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
+  await group.getByRole('link', { name: /Marta Ruiz/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/entrenadores\/c829a70b.*training=boxeo&source=home_featured&session=/)
+  await expect.poll(() => events.includes('profile_click')).toBe(true)
+})
+
+test('oculta los escaparates vacíos y el enlace que lleva a ellos', async ({ page }) => {
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [] } }))
+  const loaded = page.waitForResponse(response => response.url().includes('/home/showcases?'))
+  await page.reload()
+  await loaded
+  await expect(page.locator('#home-featured, .home-featured-cue')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
+  await expect(page.locator('.question-screen')).toBeVisible()
+})
+
 test('la rueda funciona en la foto y deja desplazarse al llegar al extremo', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1280', 'Se prueba con ratón de escritorio')
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [featuredCoach] } }))
+  await page.reload()
   const scene = page.locator('.home-category-scene')
   await scene.hover()
   await page.mouse.wheel(0, 100)

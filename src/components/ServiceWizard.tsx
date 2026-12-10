@@ -28,6 +28,7 @@ export type ServiceWizardRecord = {
   description: string
   mode: Mode
   duration_minutes: number
+  regular_price_cents?: number | null
   price_cents: number
   package_size: number
   offer_type: 'single' | 'flex_pack' | 'recurring_plan'
@@ -155,7 +156,8 @@ export function ServiceWizard({
     editing?.offer_type || (editing && editing.package_size > 1 ? 'flex_pack' : 'single'),
   )
   const [durationMinutes, setDurationMinutes] = useState(editing?.duration_minutes || 60)
-  const [priceText, setPriceText] = useState(editing ? String(editing.price_cents / 100) : '')
+  const [offerText, setOfferText] = useState(editing?.regular_price_cents ? String(editing.price_cents / 100) : '')
+  const [priceText, setPriceText] = useState(editing ? String((editing.regular_price_cents ?? editing.price_cents) / 100) : '')
   const [packageSize, setPackageSize] = useState(editing?.package_size && editing.package_size > 1 ? editing.package_size : 4)
   const [expiryDays, setExpiryDays] = useState(editing?.expiry_days || 90)
   const [recurringScheduleMode, setRecurringScheduleMode] = useState<'fixed' | 'flexible'>(
@@ -188,7 +190,8 @@ export function ServiceWizard({
     return null
   }, [groups, categoryId, selectedSpecialty])
 
-  const parsedPrice = Number(priceText.replace(',', '.'))
+  const regularPrice = Number(priceText.replace(',', '.'))
+  const parsedPrice = offerText ? Number(offerText.replace(',', '.')) : regularPrice
   const pricePerSession =
     offerType !== 'single' && Number.isFinite(parsedPrice) && parsedPrice > 0 && packageSize > 0
       ? parsedPrice / packageSize
@@ -225,6 +228,9 @@ export function ServiceWizard({
       }
       if (!Number.isFinite(parsedPrice) || parsedPrice < 5 || parsedPrice > 1000) {
         errors.price = 'Indica un precio entre 5 € y 1.000 €.'
+      }
+      if (offerText && (regularPrice > 1000 || regularPrice <= parsedPrice || !Number.isFinite(regularPrice))) {
+        errors.price = 'El precio en oferta debe ser menor que el habitual (máximo 1.000 €).'
       }
       if (offerType !== 'single' && (!Number.isFinite(packageSize) || packageSize < 2 || packageSize > 24)) {
         errors.package_size = 'Indica entre 2 y 24 sesiones.'
@@ -291,6 +297,7 @@ export function ServiceWizard({
       mode: serviceMode,
       duration_minutes: Number(durationMinutes),
       price_cents: Math.round(parsedPrice * 100),
+      ...(offerText ? { regular_price_cents: Math.round(regularPrice * 100) } : {}),
       offer_type: offerType,
       booking_mode: bookingMode,
       acceptance_window_hours: editing?.acceptance_window_hours || 12,
@@ -678,6 +685,10 @@ export function ServiceWizard({
                 <small>Es un único cobro por todas las sesiones, no un precio semanal ni mensual.</small>
               ) : null}
               {fieldErrors.price && <small className="field-error-text">{fieldErrors.price}</small>}
+            </label>
+            <label className="wizard-field"><span>Precio en oferta (€), opcional</span>
+              <input type="number" step="0.01" min={5} max={1000} value={offerText}
+                onChange={event => { setOfferText(event.target.value); clearFieldError('price') }} />
             </label>
           </div>
 

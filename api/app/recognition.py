@@ -997,17 +997,16 @@ async def effective_platform_fee_terms(consumer_id: str, coach_id: str, amount_c
         terms = compute_effective_platform_fee(amount_cents, coach_tier="verified", client_discount_bps=0, settings_row=global_cfg)
         return {**terms, "client_reward_tier": "standard", "qualifying_review_count": 0}
     reward_rows, coach_tier, (_, coach_dtypes) = await asyncio.gather(
-        db.select("client_rewards", select="qualifying_review_count,tier,commission_discount_bps", consumer_id=f"eq.{consumer_id}", limit="1"),
+        db.select("client_rewards", select="qualifying_review_count,tier", consumer_id=f"eq.{consumer_id}", limit="1"),
         get_coach_fee_tier(coach_id),
         get_coach_active_distinction_types(coach_id),
     )
     effective_cfg, _ = resolve_effective_coach_settings(global_cfg, coach_dtypes)
     reward = reward_rows[0] if reward_rows else {}
-    client_discount_bps = int(reward.get("commission_discount_bps") or 0)
     terms = compute_effective_platform_fee(
         amount_cents,
         coach_tier=coach_tier,
-        client_discount_bps=client_discount_bps,
+        client_discount_bps=0,
         settings_row=global_cfg,
         effective_settings_row=effective_cfg,
     )

@@ -61,10 +61,12 @@ describe('profile loading transitions', () => {
 
     await resolveRequest('/api/v1/feedback/pending?perspective=consumer', {
       items: [],
-      reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 },
+      reward: { qualifying_review_count: 0, tier: 'standard', attended_sessions: 3, review_milestone: 0, balance_cents: 500, next_tier_at: 10 },
     })
 
-    expect(await screen.findByRole('heading', { name: /nivel estándar/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Saldo promocional' })).toBeInTheDocument()
+    expect(screen.getByText('3 sesiones asistidas')).toBeInTheDocument()
+    expect(screen.getByText(/^5,00\s*€$/)).toBeInTheDocument()
   })
 
   it('shows bookings and pending session feedback in the dedicated trainings tab', async () => {
@@ -89,7 +91,7 @@ describe('profile loading transitions', () => {
         perspective: 'consumer', needs_outcome: true, needs_review: true,
         review_deadline: '2026-08-27T15:00:00Z', action_url: '/reservas?booking=booking-feedback-1',
       }],
-      reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 },
+      reward: { qualifying_review_count: 0, tier: 'standard', attended_sessions: 3, review_milestone: 0, balance_cents: 500, next_tier_at: 10 },
     })
 
     expect(await screen.findByRole('heading', { name: /1 sesión pendiente de cerrar/i })).toBeInTheDocument()
@@ -104,7 +106,7 @@ describe('profile loading transitions', () => {
       if (path === '/api/v1/feedback/pending' || path === '/api/v1/feedback/pending?perspective=consumer') {
         return {
           items: [],
-          reward: { qualifying_review_count: 2, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 },
+          reward: { qualifying_review_count: 2, tier: 'standard', attended_sessions: 3, review_milestone: 0, balance_cents: 500, next_tier_at: 10 },
         }
       }
       if (path === '/api/v1/bookings?perspective=consumer') return []
@@ -304,12 +306,12 @@ describe('profile loading transitions', () => {
       if (path === '/api/v1/bookings?perspective=coach') return []
       if (path === '/api/v1/coach/booking-requests') return [{ id: 'req-1', status: 'awaiting_coach', expires_at: '2026-12-10T10:00:00Z', created_at: '2026-12-08T10:00:00Z', client: { display_name: 'Carlos Ruiz' }, bookings: { starts_at: '2026-12-12T10:00:00Z', coach_services: { name: 'Sesión de fuerza' } }, client_reputation: { unique_reviewers: 4, star_rating: 4.8, reliability_percent: 96, completed_sessions: 8 } }]
       if (path === '/api/v1/coach/reviews') return { summary: { unique_reviewers: 4, star_rating: 4.9, reliability_percent: 98, median_response_minutes: 12 }, items: [{ id: 'rev-1', rating: 5, revealed_at: '2026-12-01T10:00:00Z', punctuality: 5, communication: 5, comment: 'Gran sesión', profiles: { display_name: 'Laura Pérez' }, review_replies: [] }] }
-      if (path === '/api/v1/feedback/pending?perspective=coach') return { items: [], reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 } }
+      if (path === '/api/v1/feedback/pending?perspective=coach') return { items: [], reward: { qualifying_review_count: 0, tier: 'standard', attended_sessions: 3, review_milestone: 0, balance_cents: 500, next_tier_at: 10 } }
       if (path === '/api/v1/coach/availability') return { rules: [{ weekday: 0, starts_at: '09:00', ends_at: '19:00' }], exceptions: [] }
       if (path.startsWith('/api/v1/coach/calendar')) return { bookings: [], exceptions: [] }
       if (path === '/api/v1/coach/credentials/status') return { verification_status: 'verified', video_status: 'none', updated_at: '2026-12-01T10:00:00Z', credential: { id: 'cred-1', title: 'CAFyD.pdf', status: 'approved', created_at: '2026-11-01T10:00:00Z' } }
       if (path === '/api/v1/coach/integrations') return { stripe: true, stripe_status: 'active', providers: ['google'], connections: [] }
-      if (path === '/api/v1/feedback/pending' || path === '/api/v1/feedback/pending?perspective=consumer') return { items: [], reward: { qualifying_review_count: 0, tier: 'standard', commission_discount_bps: 0, effective_platform_fee_percent: 15, next_tier_at: 10 } }
+      if (path === '/api/v1/feedback/pending' || path === '/api/v1/feedback/pending?perspective=consumer') return { items: [], reward: { qualifying_review_count: 0, tier: 'standard', attended_sessions: 3, review_milestone: 0, balance_cents: 500, next_tier_at: 10 } }
       return []
     })
 

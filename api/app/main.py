@@ -5,6 +5,8 @@ import base64
 import binascii
 from contextlib import asynccontextmanager
 from datetime import datetime, time as datetime_time, timedelta, timezone
+from functools import lru_cache
+from time import monotonic
 import hashlib
 import hmac
 import json
@@ -24,6 +26,7 @@ from .config import settings
 from .dependencies import close_auth_client, current_user, current_user_pending_mfa
 from .schemas import (
     AuthUser,
+    ShowcaseEvent, ShowcaseSettings, LoyaltySettings,
     AdminCoachDistinctionCreateRequest,
     AdminDistinctionTypeStatusRequest,
     AdminDistinctionTypeWriteRequest,
@@ -118,6 +121,7 @@ from .services import (
     oauth_url,
     provision_meeting,
     refund_destination_payment,
+    reconcile_checkout_holds,
     snapshot_service_location,
     storage_signed_url,
     storage_public_url,
@@ -282,7 +286,7 @@ async def list_categories() -> list[Category]:
 PUBLIC_COACH_SELECT = (
     "user_id,headline,bio,city,mode,verification_status,responds_now,rating,review_count,min_booking_notice_minutes,"
     "languages,preferred_video_provider,profiles(display_name,avatar_url),"
-    "coach_services(id,category_id,name,description,mode,duration_minutes,price_cents,package_size,active,"
+    "coach_services(id,category_id,name,description,mode,duration_minutes,price_cents,regular_price_cents,package_size,active,"
     "offer_type,booking_mode,expiry_days,cadence_weeks,acceptance_window_hours,request_booking_notice_minutes,"
     "booking_window_days,available_weekdays,available_start_time,available_end_time,recurring_schedule_mode,"
     "categories(id,slug,name_es,parent_id,icon_key))"
@@ -383,6 +387,93 @@ async def admin_match_coaches(
         relaxed_filter=result.relaxed_filter,
         scores=result.internal_scores,
     )
+
+
+@lru_cache(maxsize=512)
+def showcase_connect_ready(account_id: str, interval: int) -> bool:
+    # Each account is checked at most once per five-minute interval.
+    return stripe_account_status(account_id)["ready"]
+
+
+@app.get("/api/v1/home/showcases", tags=["catalog"])
+async def home_showcases(session_seed: UUID, city: str = Query("", max_length=120),
+                         category: str = Query("", max_length=100)) -> dict[str, Any]:
+    if not db.ready:
+        return {"items": []}
+    skip_services: set[str] = set()
+    skip_coaches: set[str] = set()
+    checked: set[str] = set()
+    while True:
+        selection = await db.rpc("home_showcases", {
+            "p_session": str(session_seed), "p_city": city.strip(), "p_category": category.strip(),
+            "p_skip_services": list(skip_services), "p_skip_coaches": list(skip_coaches),
+        })
+        items = selection["items"]
+        candidates = {item["service_id"]: item for item in items if item["service_id"] not in checked}
+
+        async def check(item: dict[str, Any]) -> None:
+            ready = await asyncio.to_thread(showcase_connect_ready, item["stripe_account_id"], int(monotonic() // 300))
+            if not ready:
+                skip_coaches.add(item["coach_id"])
+            elif item["offer_type"] != "flex_pack":
+                slots = await coach_slots(item["coach_id"], item["service_id"], days=None)
+                minimum = item["package_size"] if item.get("flexible_plan") else 1
+                if len(slots["items"]) < minimum:
+                    skip_services.add(item["service_id"])
+            checked.add(item["service_id"])
+
+        await asyncio.gather(*(check(item) for item in candidates.values()))
+        if all(item["coach_id"] not in skip_coaches and item["service_id"] not in skip_services for item in items):
+            private_keys = {"stripe_account_id", "offer_type", "package_size", "flexible_plan"}
+            return {"items": [{key: value for key, value in item.items() if key not in private_keys} for item in items]}
+
+
+@app.post("/api/v1/home/showcases/events", tags=["catalog"])
+async def showcase_event(payload: ShowcaseEvent) -> dict[str, bool]:
+    column = "impression_at" if payload.event == "impression" else "profile_at"
+    await db.update("showcase_placements", {column: datetime.now(timezone.utc).isoformat()},
+                    session_key=f"eq.{payload.session_key}", kind=f"eq.{payload.kind}",
+                    coach_id=f"eq.{payload.coach_id}", **{column: "is.null"})
+    return {"ok": True}
+
+
+@app.get("/api/v1/admin/showcases", tags=["admin"], include_in_schema=False)
+async def admin_showcases(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    config, metrics = await asyncio.gather(db.select("showcase_settings", id="eq.1"), db.select("showcase_metrics"))
+    return {"settings": config[0], "metrics": metrics}
+
+
+@app.put("/api/v1/admin/showcases", tags=["admin"], include_in_schema=False)
+async def save_showcases(payload: ShowcaseSettings, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return (await db.update("showcase_settings", {**payload.model_dump(), "updated_by": user.id}, id="eq.1"))[0]
+
+
+@app.get("/api/v1/admin/loyalty", tags=["admin"], include_in_schema=False)
+async def admin_loyalty(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    config, metrics = await asyncio.gather(db.select("loyalty_settings", id="eq.1"), db.select("loyalty_retention"))
+    return {"settings": config[0], "metrics": metrics}
+
+
+@app.put("/api/v1/admin/loyalty", tags=["admin"], include_in_schema=False)
+async def save_loyalty(payload: LoyaltySettings, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return (await db.update("loyalty_settings", {**payload.model_dump(), "updated_by": user.id}, id="eq.1"))[0]
+
+
+@app.get("/api/v1/loyalty/quote/{service_id}", tags=["payments"])
+async def loyalty_quote(service_id: UUID, user: AuthUser = Depends(current_user)) -> dict[str, int]:
+    from .recognition import effective_platform_fee_terms
+    services = await db.select("coach_services", select="coach_id,price_cents", id=f"eq.{service_id}", active="eq.true")
+    if not services:
+        raise HTTPException(404, "Servicio no disponible")
+    service = services[0]
+    price = service["price_cents"]
+    wallet, terms = await asyncio.gather(client_reward_terms(user.id), effective_platform_fee_terms(user.id, service["coach_id"], price))
+    floor = (price * terms["min_fee_floor_bps"] + 9999) // 10000
+    return {"credit_cents": max(0, min(wallet["balance_cents"], terms["platform_fee_cents"] - floor)), "price_cents": price}
 
 
 @app.get("/api/v1/coaches/{coach_id}", tags=["catalog"])
@@ -978,6 +1069,7 @@ async def checkout(payload: CheckoutRequest, request: Request, user: AuthUser = 
             payload.notes,
             payload.meeting_provider,
             frontend_url_for_request(request),
+            options=payload,
         )
     )
 
@@ -996,6 +1088,7 @@ async def package_checkout(
             payload.starts_at,
             payload.occurrences,
             payload.timezone,
+            options=payload,
         )
     )
 
@@ -1004,7 +1097,7 @@ async def package_checkout(
 async def packages(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     return await db.select(
         "booking_packages",
-        select="*,coach_services(name,duration_minutes,offer_type),coach_profiles(profiles(display_name)),session_credits(id,status,expires_at,booking_id)",
+        select="*,payments(promo_credit_cents),coach_services(name,duration_minutes,offer_type),coach_profiles(profiles(display_name)),session_credits(id,status,expires_at,booking_id)",
         consumer_id=f"eq.{user.id}",
         order="created_at.desc",
     )
@@ -1080,6 +1173,7 @@ async def run_lifecycle(x_cron_secret: str = Header(default="")) -> dict[str, An
     if not settings.internal_cron_secret or x_cron_secret != settings.internal_cron_secret:
         raise HTTPException(401, "Credencial interna no válida")
     lifecycle = await advance_training_lifecycle()
+    await reconcile_checkout_holds()
     recognition = await evaluate_due_coaches(force_monthly_cycle=False)
     scheduled = await schedule_due_communications()
     communication = await process_communication_queue()
@@ -1154,7 +1248,7 @@ async def bookings(
     )
     rows = await db.select(
         "bookings",
-        select="*,coach_services(name,description,duration_minutes,mode,location_policy,public_area_label),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)",
+        select="*,payments(promo_credit_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)",
         **role_filter,
         order="starts_at.desc",
     )
@@ -1223,10 +1317,6 @@ async def pending_feedback(
         })
 
     reward = await client_reward_terms(user.id)
-    review_count = int(reward["qualifying_review_count"])
-    next_tier_at = 10 if review_count < 10 else 25 if review_count < 25 else 50 if review_count < 50 else None
-    reward["next_tier_at"] = next_tier_at
-    reward["effective_platform_fee_percent"] = reward.pop("platform_fee_rate_bps") / 100
     return {"items": items, "reward": reward}
 
 
@@ -1277,9 +1367,9 @@ async def cancel_booking(booking_id: str, payload: CancellationRequest, user: Au
         if payment_intent_id:
             refund = refund_destination_payment(payment_intent_id, f"booking-cancel:{booking_id}")
             refund_id = refund.get("id")
-            refund_cents = int(booking["amount_cents"])
+            refund_cents = int((payments[0] if payments else booking)["amount_cents"])
             if payments:
-                await db.update("payments", {"status": "refunded", "stripe_refund_id": refund_id}, id=f"eq.{payments[0]['id']}")
+                await db.update("payments", {**({"status": "refunded"} if refund.get("status") == "succeeded" else {}), "stripe_refund_id": refund_id}, id=f"eq.{payments[0]['id']}")
     await db.update("bookings", {"status": "cancelled", "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
     cancellation = await db.insert("cancellations", {"booking_id": booking_id, "cancelled_by": user.id, "reason": payload.reason, "refund_cents": refund_cents})
     await publish_event(
@@ -2207,10 +2297,15 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                 await db.update("bookings", {"status": "cancelled"}, series_id=f"eq.{series_found[0]['id']}")
         if metadata.get("request_id"):
             await db.update("booking_requests", {"status": "cancelled"}, id=f"eq.{metadata['request_id']}")
-    elif event["type"] in {"charge.refunded", "refund.updated"}:
+    elif event["type"] == "charge.refunded":
         payment_intent = obj.get("payment_intent")
         if payment_intent:
-            changed_payments = await db.update("payments", {"status": "refunded"}, stripe_payment_intent_id=f"eq.{payment_intent}")
+            full = obj.get("refunded") is True
+            refund_state = "refunded" if full else "partially_refunded"
+            changed_payments = await db.update(
+                "payments", {"status": refund_state}, stripe_payment_intent_id=f"eq.{payment_intent}",
+                status="in.(paid,partially_refunded)",
+            )
             for payment in changed_payments:
                 if payment.get("booking_id"):
                     await publish_event(
@@ -3018,7 +3113,7 @@ async def admin_resolve_session_dispute(
             refund = refund_destination_payment(payment_intent_id, f"dispute-resolution:{booking_id}")
             refund_id = refund.get("id")
             if payment:
-                await db.update("payments", {"status": "refunded", "stripe_refund_id": refund_id, "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{payment['id']}")
+                await db.update("payments", {**({"status": "refunded"} if refund.get("status") == "succeeded" else {}), "stripe_refund_id": refund_id, "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{payment['id']}")
     if credits:
         credit = credits[0]
         credit_status = "available" if restore_credit else "consumed"

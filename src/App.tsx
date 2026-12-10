@@ -13,6 +13,9 @@ import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminMatching } from './components/AdminMatching'
+import { LoyaltyWallet, type ClientReward } from './components/LoyaltyWallet'
+import { rememberShowcaseContext } from './components/HomeShowcases'
+import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
@@ -162,6 +165,7 @@ type CoachServiceRecord = {
   mode: Mode
   duration_minutes: number
   price_cents: number
+  regular_price_cents?: number | null
   package_size: number
   active: boolean
   offer_type: 'single' | 'flex_pack' | 'recurring_plan'
@@ -215,6 +219,8 @@ type BookingRecord = {
   starts_at: string
   ends_at: string
   status: string
+  payments?: { promo_credit_cents?: number } | null
+  platform_fee_cents?: number
   amount_cents: number
   video_url?: string | null
   notes?: string | null
@@ -247,13 +253,6 @@ type BookingRecord = {
     status: 'pending' | 'accepted' | 'rejected' | 'expired' | 'cancelled'
     expires_at: string
   }>
-}
-type ClientReward = {
-  qualifying_review_count: number
-  tier: 'standard' | 'bronze' | 'silver' | 'gold'
-  commission_discount_bps: number
-  effective_platform_fee_percent: number
-  next_tier_at: number | null
 }
 type PendingFeedbackItem = {
   booking: BookingRecord
@@ -370,6 +369,7 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
       iconKey: item.categories?.icon_key ?? undefined,
       detail: `${item.duration_minutes} min · ${modeLabels[item.mode] || modeLabels[row.mode]}`,
       price: item.price_cents / 100,
+      regularPrice: item.regular_price_cents ? item.regular_price_cents / 100 : undefined,
       duration: item.duration_minutes,
       packageSize: item.package_size,
       offerType: item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single'),
@@ -840,6 +840,7 @@ function newSearchSessionId() {
 }
 
 function Home() {
+  const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const { t, i18n } = useTranslation()
@@ -860,6 +861,7 @@ function Home() {
     saveDraft({ step: 1, category: item, answers: { category: item.id } })
   }
   const finish = (completedAnswers: Record<string, string>) => {
+    rememberShowcaseContext(completedAnswers, user?.id)
     const search = new URLSearchParams(completedAnswers)
     search.set('sid', newSearchSessionId())
     navigate(`/buscar?${search}`)
@@ -1639,6 +1641,22 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     ? initial.training
     : undefined
   const selectedService = coach?.services[service] ?? (profileLoading ? summaryTraining : undefined)
+  const [quoted, setQuoted] = useState<{ serviceId: string; userId: string; cents: number } | null>(null)
+  const [useCredit, setUseCredit] = useState(false)
+  const [quoteRevision, refreshQuote] = useState(0)
+  const quoteServiceId = selectedService?.id
+  useEffect(() => {
+    const controller = new AbortController()
+    setUseCredit(false)
+    setQuoted(null)
+    if (user?.id && quoteServiceId && !packageId && !preview && !ownProfile && isRemoteCoach(coachId)) {
+      api<{ credit_cents: number }>('/api/v1/loyalty/quote/' + quoteServiceId, { signal: controller.signal, cache: 'no-store' })
+        .then(data => { if (!controller.signal.aborted) setQuoted({ serviceId: quoteServiceId, userId: user.id, cents: data.credit_cents }) })
+        .catch(() => undefined)
+    }
+    return () => controller.abort()
+  }, [user?.id, quoteServiceId, packageId, preview, ownProfile, coachId, quoteRevision])
+  const availableCredit = quoted && quoted.serviceId === quoteServiceId && quoted.userId === user?.id ? quoted.cents : 0
   const slotServiceId = !preview && isRemoteCoach(coachId) && (packageId || selectedService?.offerType !== 'flex_pack')
     ? selectedService?.id
     : undefined
@@ -1852,7 +1870,12 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
               }
         const result = await api<{ checkout_url: string | null }>(endpoint, {
           method: 'POST',
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            ...payload, credit_cents: useCredit ? availableCredit : 0,
+            ...(profileSearch.get('source')?.match(/^home_(featured|rising)$/) && profileSearch.get('session') ? {
+              showcase_kind: profileSearch.get('source')!.slice(5), showcase_session: profileSearch.get('session'),
+            } : {}),
+          }),
         })
         invalidateCoachSlots(coach.id, selected.id)
         if (result.checkout_url) window.location.assign(result.checkout_url)
@@ -1873,6 +1896,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         navigate('/reservas')
       }
     } catch (error) {
+      if (useCredit) refreshQuote(value => value + 1)
       toast.error(error instanceof Error ? error.message : 'No se pudo reservar')
     } finally {
       setBusy(false)
@@ -2036,7 +2060,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             <div className="booking-card-top">
               <h2>{packageId ? 'Sesión incluida en tu bono' : trainingLead ? 'Reserva' : format.label}</h2>
               <div className="booking-price-block">
-                <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price)}</strong>
+                {'regularPrice' in selectedService && selectedService.regularPrice && !packageId ? <del>{euroPrice.format(selectedService.regularPrice)}</del> : null}
+                <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price - (useCredit ? availableCredit / 100 : 0))}</strong>
                 {!packageId && (
                   <span className="price-explanation">
                     {(selectedService.packageSize || 1) > 1
@@ -2115,6 +2140,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
               </div>
             )}
             <div className="booking-actions-stack">
+              {availableCredit > 0 && <label className="loyalty-redeem"><input type="checkbox" checked={useCredit} disabled={busy}
+                onChange={event => setUseCredit(event.target.checked)} />Usar {euroPrice.format(availableCredit / 100)} de mi saldo</label>}
               <Button className="full-button" onClick={reserve} disabled={profileLoading || preview || ownProfile || busy || !coach.verified || (requiresSchedule && (slotsLoading || (flexibleRecurring ? !slots.length : !selectedSlot))) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize)}>
                 {busy && <LoaderCircle className="spin" aria-hidden="true" />}
                 {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? 'Reservar plan y pagar' : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar clase y pagar') : 'Pendiente de verificación'}
@@ -2720,6 +2747,7 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
         <div><dt><UserRound aria-hidden="true" /> {perspective === 'coach' ? 'Cliente' : 'Entrenador'}</dt><dd>{counterpart}</dd></div>
         <div><dt><Clock3 aria-hidden="true" /> Duración</dt><dd>{duration} minutos</dd></div>
         <div><dt><CreditCard aria-hidden="true" /> Importe</dt><dd>{booking.amount_cents ? `${(booking.amount_cents / 100).toLocaleString('es-ES', { minimumFractionDigits: 2 })} €` : 'Incluida en bono o plan'}</dd></div>
+        {perspective === 'consumer' && Boolean(booking.payments?.promo_credit_cents) && <div><dt>Saldo aplicado</dt><dd>{euroPrice.format((booking.payments?.promo_credit_cents || 0) / 100)}</dd></div>}
         <div><dt><Video aria-hidden="true" /> Modalidad</dt><dd>{booking.coach_services?.mode || booking.meeting_provider || 'Según el servicio'}</dd></div>
       </dl>
       <div className="booking-training-detail">
@@ -3353,15 +3381,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       </div>
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
       {profile && <MfaSettings />}
-      {reward && <section className={`client-reward-card tier-${reward.tier}`} id="cliente-rewards">
-        <div className="client-reward-badge"><BadgeCheck aria-hidden="true" /><span>{rewardLabels[reward.tier]}</span></div>
-        <div>
-          <h2>Nivel {rewardLabels[reward.tier]}</h2>
-          <p>Comisión para el entrenador en tus próximas compras: {reward.effective_platform_fee_percent}%.</p>
-          {reward.next_tier_at && <progress value={reward.qualifying_review_count} max={reward.next_tier_at} aria-label={`Progreso al siguiente nivel: ${reward.qualifying_review_count} de ${reward.next_tier_at}`} />}
-          <small>{reward.next_tier_at ? `${reward.qualifying_review_count} de ${reward.next_tier_at} valoraciones para el siguiente nivel.` : 'Nivel máximo alcanzado.'}</small>
-        </div>
-      </section>}
+      {reward && <LoyaltyWallet reward={reward} tier={rewardLabels[reward.tier]} />}
     </>
   )
 
@@ -4560,7 +4580,7 @@ function ProOverview({
   const netRevenue =
     bookings
       .filter((item) => ['confirmed', 'completed'].includes(item.status))
-      .reduce((sum, item) => sum + item.amount_cents * 0.85, 0) / 100
+      .reduce((sum, item) => sum + item.amount_cents - (item.platform_fee_cents ?? Math.round(item.amount_cents * 0.15)), 0) / 100
   const checks = [
     {
       label: 'Completa tu perfil y especialidad',
@@ -6418,6 +6438,8 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
           ['catalog', 'Categorías'],
           ['recognition', 'Reconocimiento'],
           ['matching', 'Matching'],
+          ['showcases', 'Escaparates'],
+          ['loyalty', 'Fidelización'],
           ['business', 'Reservas y pagos'],
         ].map(([key, label]) => (
           <Link to={key === 'validation' ? '/admin' : `/admin?tab=${key}`} aria-current={tab === key ? 'page' : undefined} key={key}>
@@ -6637,6 +6659,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'recognition' && <AdminRecognition />}
+      {(tab === 'showcases' || tab === 'loyalty') && <AdminPilotSettings key={tab} panel={tab} />}
       {tab === 'matching' && <AdminMatching />}
       {tab === 'business' && (
         <div className="metric-grid">

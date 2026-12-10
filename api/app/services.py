@@ -19,6 +19,7 @@ from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
 from .config import settings
+from .schemas import CheckoutOptions
 
 
 logger = logging.getLogger(__name__)
@@ -30,20 +31,24 @@ def platform_fee(amount_cents: int, rate_bps: int | None = None) -> int:
 
 
 async def client_reward_terms(user_id: str) -> dict[str, Any]:
-    rows = await db.select(
-        "client_rewards",
-        select="qualifying_review_count,tier,commission_discount_bps",
-        consumer_id=f"eq.{user_id}",
-        limit="1",
-    )
+    rows = await db.select("loyalty_wallets", consumer_id=f"eq.{user_id}", limit="1")
     reward = rows[0] if rows else {}
-    discount_bps = int(reward.get("commission_discount_bps") or 0)
-    base_rate_bps = int(settings.platform_fee_percent) * 100
+    sessions = int(reward.get("attended_sessions") or 0)
+    threshold = next((n for n in (10, 25, 50, 100) if n > sessions), None)
+    milestone = int(reward.get("review_milestone") or 0)
     return {
+        "attended_sessions": sessions,
         "qualifying_review_count": int(reward.get("qualifying_review_count") or 0),
+        "review_milestone": milestone,
+        "entitlements": {
+            "advanced_statistics": milestone >= 1, "expanded_wrapped": milestone >= 15,
+            "vote_weight": 2 if milestone >= 25 else 1.5 if milestone >= 15 else 1 if milestone >= 5 else 0,
+            "can_propose": milestone >= 75, "permanent_recognition": milestone >= 100,
+        },
         "tier": reward.get("tier") or "standard",
-        "commission_discount_bps": discount_bps,
-        "platform_fee_rate_bps": max(0, base_rate_bps - discount_bps),
+        "balance_cents": int(reward.get("balance_cents") or 0),
+        "next_tier_at": threshold,
+        "next_session_credit_cents": int(reward.get("next_session_credit_cents") or 0),
     }
 
 
@@ -583,6 +588,54 @@ async def snapshot_service_location(booking_id: str, service_id: str, coach_id: 
     )
 
 
+async def reconcile_checkout_holds() -> None:
+    """Recover a wallet hold if the process stopped between reserving it and saving the Stripe ID."""
+    if not settings.stripe_secret_key:
+        return
+    stripe.api_key = settings.stripe_secret_key
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    pending = await db.select(
+        "payments", select="id,created_at", status="eq.pending", promo_credit_cents="gt.0",
+        stripe_checkout_session_id="is.null", created_at=f"lt.{cutoff.isoformat()}", order="created_at.asc", limit="50",
+    )
+    for payment in pending:
+        created = int(datetime.fromisoformat(payment["created_at"].replace("Z", "+00:00")).timestamp())
+
+        def find_session():
+            sessions = stripe.checkout.Session.list(created={"gte": created - 60, "lte": created + 3600}, limit=100)
+            return next((row for row in sessions.auto_paging_iter() if row.client_reference_id == payment["id"]), None)
+
+        session = await asyncio.to_thread(find_session)
+        if session is None or session.status == "expired":
+            await db.rpc("release_checkout_hold", {"p_payment_id": payment["id"]})
+        else:
+            await db.update("payments", {"stripe_checkout_session_id": session.id}, id=f"eq.{payment['id']}")
+
+
+async def prepare_checkout_payment(
+    user_id: str, service: dict[str, Any], terms: dict[str, Any], kind: str, entity_id: str,
+    request: dict[str, Any] | None, options: CheckoutOptions | None,
+) -> dict[str, Any]:
+    options = options or CheckoutOptions()
+    snapshot = {key: terms[key] for key in (
+        "platform_fee_cents", "platform_fee_rate_bps", "base_platform_fee_rate_bps",
+        "coach_recognition_tier", "coach_fee_savings_cents", "fee_funding_source", "client_reward_tier",
+    )}
+    payment = await db.rpc("prepare_loyalty_payment", {
+        "p_payment": {
+            **snapshot, f"{kind}_id": entity_id, "consumer_id": user_id, "coach_id": service["coach_id"],
+            "amount_cents": service["price_cents"], "capture_method": "manual" if request else "automatic",
+            "authorization_expires_at": request.get("expires_at") if request else None,
+            "idempotency_key": f"checkout:{entity_id}", "showcase_kind": options.showcase_kind,
+            "showcase_session": str(options.showcase_session) if options.showcase_session else None,
+        },
+        "p_requested_credit": options.credit_cents, "p_floor_bps": terms["min_fee_floor_bps"],
+    })
+    if payment.get("credit_changed"):
+        raise HTTPException(409, "El saldo disponible ha cambiado. Revisa el importe y vuelve a reservar.")
+    return payment
+
+
 async def create_checkout(
     user_id: str,
     service_id: str,
@@ -590,6 +643,7 @@ async def create_checkout(
     notes: str,
     provider: str,
     frontend_url: str | None = None,
+    options: CheckoutOptions | None = None,
 ) -> dict[str, Any]:
     services = await db.select("coach_services", id=f"eq.{service_id}", active="eq.true")
     if not services:
@@ -646,10 +700,16 @@ async def create_checkout(
             raise HTTPException(503, "Stripe no está configurado")
         return {"booking_id": booking["id"], "checkout_url": None, "status": "pending_payment"}
 
+    payment = await prepare_checkout_payment(
+        user_id, service, fee_terms, "booking", booking["id"], request_row, options,
+    )
+    amount = payment["amount_cents"]
+    fee_cents = payment["platform_fee_cents"]
     stripe.api_key = settings.stripe_secret_key
     return_url = (frontend_url or settings.frontend_url).rstrip("/")
     checkout_args: dict[str, Any] = {
         "mode": "payment",
+        "client_reference_id": payment["id"],
         "line_items": [{
             "quantity": 1,
             "price_data": {
@@ -673,30 +733,14 @@ async def create_checkout(
     if request_row:
         checkout_args["payment_method_types"] = ["card"]
     try:
-        session = stripe.checkout.Session.create(**checkout_args)
+        session = stripe.checkout.Session.create(**checkout_args, idempotency_key=payment["idempotency_key"])
+    except (stripe.APIConnectionError, stripe.APIError) as exc:
+        # The webhook reconciles a session created before the connection failed.
+        raise HTTPException(503, "Stripe no ha confirmado el inicio del pago") from exc
     except stripe.StripeError as exc:
-        await db.update("bookings", {"status": "cancelled"}, id=f"eq.{booking['id']}")
+        await db.rpc("release_checkout_hold", {"p_payment_id": payment["id"]})
         raise HTTPException(502, "Stripe no pudo iniciar el pago") from exc
-    await db.insert(
-        "payments",
-        {
-            "booking_id": booking["id"],
-            "consumer_id": user_id,
-            "coach_id": service["coach_id"],
-            "stripe_checkout_session_id": session.id,
-            "amount_cents": amount,
-            "platform_fee_cents": fee_cents,
-            "platform_fee_rate_bps": fee_rate_bps,
-            "base_platform_fee_rate_bps": fee_terms["base_platform_fee_rate_bps"],
-            "coach_recognition_tier": fee_terms["coach_recognition_tier"],
-            "coach_fee_savings_cents": fee_terms["coach_fee_savings_cents"],
-            "fee_funding_source": fee_terms["fee_funding_source"],
-            "client_reward_tier": fee_terms["client_reward_tier"],
-            "capture_method": "manual" if request_row else "automatic",
-            "authorization_expires_at": request_row.get("expires_at") if request_row else None,
-            "idempotency_key": f"checkout:{booking['id']}",
-        },
-    )
+    await db.update("payments", {"stripe_checkout_session_id": session.id}, id=f"eq.{payment['id']}")
     return {"booking_id": booking["id"], "checkout_url": session.url, "status": "pending_payment"}
 
 
@@ -707,6 +751,7 @@ async def create_package_checkout(
     starts_at: datetime | None = None,
     occurrences: list[datetime] | None = None,
     client_timezone: str = "Europe/Madrid",
+    options: CheckoutOptions | None = None,
 ) -> dict[str, Any]:
     services = await db.select("coach_services", id=f"eq.{service_id}", active="eq.true")
     if not services:
@@ -821,16 +866,23 @@ async def create_package_checkout(
             return {"package_id": package["id"], "checkout_url": None, "status": "pending"}
         raise HTTPException(503, "Stripe no está configurado")
 
+    payment = await prepare_checkout_payment(
+        user_id, service, fee_terms, "package", package["id"], request_row, options,
+    )
+    amount = payment["amount_cents"]
+    fee_cents = payment["platform_fee_cents"]
     stripe.api_key = settings.stripe_secret_key
     return_url = (frontend_url or settings.frontend_url).rstrip("/")
     try:
         session = stripe.checkout.Session.create(
+            idempotency_key=payment["idempotency_key"],
             mode="payment",
+            client_reference_id=payment["id"],
             line_items=[{
                 "quantity": 1,
                 "price_data": {
                     "currency": "eur",
-                    "unit_amount": service["price_cents"],
+                    "unit_amount": amount,
                     "product_data": {
                         "name": service["name"],
                         "description": f"Bono de {service['package_size']} sesiones CoachConnect",
@@ -848,30 +900,14 @@ async def create_package_checkout(
                 **({"capture_method": "manual"} if request_row else {}),
             },
         )
+    except (stripe.APIConnectionError, stripe.APIError) as exc:
+        # The webhook reconciles a session created before the connection failed.
+        raise HTTPException(503, "Stripe no ha confirmado el inicio del pago") from exc
     except stripe.StripeError as exc:
-        await db.update("booking_packages", {"status": "expired"}, id=f"eq.{package['id']}")
+        await db.rpc("release_checkout_hold", {"p_payment_id": payment["id"]})
         raise HTTPException(502, "Stripe no pudo iniciar el pago") from exc
 
-    await db.insert(
-        "payments",
-        {
-            "package_id": package["id"],
-            "consumer_id": user_id,
-            "coach_id": service["coach_id"],
-            "stripe_checkout_session_id": session.id,
-            "amount_cents": service["price_cents"],
-            "platform_fee_cents": fee_cents,
-            "platform_fee_rate_bps": fee_rate_bps,
-            "base_platform_fee_rate_bps": fee_terms["base_platform_fee_rate_bps"],
-            "coach_recognition_tier": fee_terms["coach_recognition_tier"],
-            "coach_fee_savings_cents": fee_terms["coach_fee_savings_cents"],
-            "fee_funding_source": fee_terms["fee_funding_source"],
-            "client_reward_tier": fee_terms["client_reward_tier"],
-            "capture_method": "manual" if request_row else "automatic",
-            "authorization_expires_at": request_row.get("expires_at") if request_row else None,
-            "idempotency_key": f"checkout:{package['id']}",
-        },
-    )
+    await db.update("payments", {"stripe_checkout_session_id": session.id}, id=f"eq.{payment['id']}")
     return {
         "package_id": package["id"],
         "checkout_url": session.url,

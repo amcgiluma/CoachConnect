@@ -71,18 +71,19 @@ def test_request_service_notice_is_configurable_and_covers_response_window() -> 
         )
 
 
-def test_client_reward_reduces_the_platform_fee_snapshot(monkeypatch) -> None:
+def test_loyalty_uses_attendance_and_keeps_review_unlocks_separate(monkeypatch) -> None:
     class RewardDatabase:
         async def select(self, table: str, select: str = "*", **filters):
-            assert table == "client_rewards"
-            return [{"qualifying_review_count": 25, "tier": "silver", "commission_discount_bps": 200}]
+            assert table == "loyalty_wallets"
+            return [{"qualifying_review_count": 10, "review_milestone": 10, "attended_sessions": 25, "balance_cents": 500, "tier": "silver"}]
 
     monkeypatch.setattr(services_module, "db", RewardDatabase())
     reward = asyncio.run(services_module.client_reward_terms("consumer-1"))
 
     assert reward["tier"] == "silver"
-    assert reward["platform_fee_rate_bps"] == 1300
-    assert services_module.platform_fee(10_000, reward["platform_fee_rate_bps"]) == 1300
+    assert reward["next_tier_at"] == 50
+    assert reward["balance_cents"] == 500
+    assert reward["entitlements"]["vote_weight"] == 1
 
 
 def test_booking_schedule_enforces_notice_horizon_and_weekday() -> None:

@@ -982,17 +982,23 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 .booking-detail-actions { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
 .booking-detail-actions .text-button { display: inline-flex; align-items: center; gap: 6px; }
 .booking-detail-actions svg { width: 15px; }
-.client-reward-card { margin: 0 0 24px; padding: 20px; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 16px; border: 1px solid var(--line); background: var(--surface); }
-.client-reward-badge { width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 4px; background: var(--surface-muted); font: 700 10px var(--display); }
-.client-reward-badge svg { width: 24px; }
-.client-reward-card > div { display: grid; gap: 8px; }
-.client-reward-card.tier-bronze .client-reward-badge, .client-tier.tier-bronze { background: var(--tier-bronze); color: var(--on-acid); }
-.client-reward-card.tier-silver .client-reward-badge, .client-tier.tier-silver { background: var(--tier-silver); color: var(--on-acid); }
-.client-reward-card.tier-gold .client-reward-badge, .client-tier.tier-gold { background: var(--tier-gold); color: var(--on-acid); }
-.client-reward-card h2 { font: 700 20px var(--display); letter-spacing: -.05em; margin: 0; }
-.client-reward-card p { color: var(--muted); font-size: 12px; margin: 0; }
-.client-reward-card progress { display: block; width: min(420px, 100%); height: 8px; accent-color: var(--acid-deep); }
-.client-reward-card small { display: block; color: var(--muted); font-size: 11px; }
+
+.loyalty-wallet { margin-block-end: 24px; padding: clamp(20px, 4vw, 32px); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; }
+.loyalty-balance, .loyalty-progress { display: grid; align-content: center; gap: 8px; }
+.loyalty-balance h2, .loyalty-tier { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 1rem var(--display); }
+.loyalty-balance svg, .loyalty-tier svg { width: 20px; height: 20px; }
+.loyalty-balance strong { font: 600 clamp(2.25rem, 5vw, 3.75rem)/1.1 var(--display); letter-spacing: -.05em; }
+.loyalty-progress small, .loyalty-reviews p { color: var(--muted); }
+.loyalty-progress progress { display: block; width: min(100%, 280px); height: 6px; accent-color: var(--acid-deep); }
+.loyalty-reviews { grid-column: 1/-1; border-top: 1px solid var(--line); padding-block-start: 12px; }
+.loyalty-reviews summary { width: fit-content; cursor: pointer; padding-block: 4px; }
+.loyalty-reviews p { margin: 8px 0; }
+.loyalty-redeem { display: flex; align-items: center; gap: 8px; padding-block: 8px; }
+.loyalty-redeem input { width: 18px; height: 18px; accent-color: var(--acid-deep); }
+.client-tier.tier-bronze { background: var(--tier-bronze); color: var(--on-acid); }
+.client-tier.tier-silver { background: var(--tier-silver); color: var(--on-acid); }
+.client-tier.tier-gold { background: var(--tier-gold); color: var(--on-acid); }
+
 .client-tier { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; font-size: 8px; font-weight: 600; }
 .client-tier svg { width: 12px; }
 .request-fee-note { color: var(--muted); font-size: 9px; }

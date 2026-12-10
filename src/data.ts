@@ -8,7 +8,7 @@ export type PublicMilestone = {
   id: string; code: string; label: string; description?: string; icon_key: string; kind: 'manual' | 'sessions' | 'seniority' | 'community'; achieved_at?: string | null
 }
 export type CoachService = {
-  id?: string; name: string; detail: string; price: number; duration?: number; packageSize?: number
+  id?: string; name: string; detail: string; price: number; regularPrice?: number; duration?: number; packageSize?: number
   description?: string; mode?: Mode; discipline?: string; iconKey?: string
   offerType?: 'single' | 'flex_pack' | 'recurring_plan'; bookingMode?: 'instant' | 'request'; recurringScheduleMode?: 'fixed' | 'flexible'
   expiryDays?: number | null; cadenceWeeks?: number | null; bookingWindowDays?: number; availableWeekdays?: number[]
