@@ -29,6 +29,7 @@ import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components
 import { getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
+import { clearAuthReturn, pendingAuthReturn, rememberAuthReturn } from './lib/authReturn'
 import { categoryImageSize, getCategoryVisual } from './lib/media'
 import {
   fetchCoachProfileCached,
@@ -527,15 +528,15 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   const location = useLocation()
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const { user, passwordRecovery, clearPasswordRecovery } = useAuth()
+  const { user, loading, passwordRecovery, clearPasswordRecovery } = useAuth()
   const [authDialog, setAuthDialog] = useState<'sign-in' | 'forgot' | 'suspended' | null>(null)
   const [authNotice, setAuthNotice] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
-  const [homeResetVersion, setHomeResetVersion] = useState(0)
+  const [authReturn, setAuthReturn] = useState(pendingAuthReturn)
   const handleGoHome = useCallback(() => {
     setAuthDialog(null)
     setHelpOpen(false)
-    setHomeResetVersion((value) => value + 1)
+    if (window.scrollY > 0) window.scrollTo({ top: 0 })
   }, [])
   useEffect(() => {
     const query = new URLSearchParams(location.search)
@@ -556,8 +557,16 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
     }
     const search = query.size ? `?${query}` : ''
     const hash = authParams.includes(fragment) ? (fragment.size ? `#${fragment}` : '') : location.hash
-    navigate({ pathname: location.pathname, search, hash }, { replace: true })
-  }, [location.search, location.hash, location.pathname, navigate, t])
+    navigate({ pathname: location.pathname, search, hash }, { replace: true, state: location.state })
+  }, [location.search, location.hash, location.pathname, location.state, navigate, t])
+  useEffect(() => {
+    if (!authReturn || loading) return
+    clearAuthReturn()
+    setAuthReturn(null)
+    if (user && !passwordRecovery) {
+      navigate(authReturn.path, { replace: true, state: authReturn.state })
+    }
+  }, [authReturn, loading, navigate, passwordRecovery, user])
   const openSignIn = () => {
     setAuthNotice('')
     setAuthDialog('sign-in')
@@ -568,6 +577,7 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
     setAuthNotice('')
     if (passwordRecovery) clearPasswordRecovery?.()
   }
+  if (authReturn) return <LoadingPage />
   const isHomeRoute = location.pathname === '/'
   return (
     <AccountWorkspaceProvider>
@@ -582,7 +592,7 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
         <FeedbackReminderBanner />
         <main>
           <Routes>
-            <Route path="/" element={<Home resetVersion={homeResetVersion} />} />
+            <Route path="/" element={<Home />} />
             <Route path="/buscar" element={<Results />} />
             <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={openSignIn} />} />
             <Route element={<AccountLayout />}>
@@ -592,7 +602,7 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
               <Route path="/profesional" element={<ProPortal onAuth={openSignIn} />} />
             </Route>
-            <Route path="/admin" element={<AdminRoute />} />
+            <Route path="/admin" element={<AdminRoute onAuth={openSignIn} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
@@ -604,9 +614,13 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
           recoveryEmail={activeAuthDialog === 'reset' ? (user?.email ?? '') : ''}
           onRecoveryComplete={() => clearPasswordRecovery?.()}
           onClose={closeAuthDialog}
+          onOAuthStart={() => {
+            const { questionnaire, bookingDraft, resumeBooking, resultsPath } = (location.state ?? {}) as AppRouteState
+            rememberAuthReturn(`${location.pathname}${location.search}${location.hash}`, { questionnaire, bookingDraft, resumeBooking, resultsPath })
+          }}
           onHelp={() => { closeAuthDialog(); setHelpOpen(true) }}
         />}
-        {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} />}
+        {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} onSignIn={() => { setHelpOpen(false); openSignIn() }} />}
         <Toaster position="bottom-center" theme={theme} richColors closeButton />
       </div>
     </AccountWorkspaceProvider>
@@ -808,20 +822,26 @@ type PublicCategory = {
   image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
 }
 
-function Home({ resetVersion = 0 }: { resetVersion?: number }) {
+type QuestionnaireDraft = { step: number; category: Category; answers: Record<string, string> }
+type BookingDraft = { serviceId?: string; serviceIndex: number; slot: string; recurringSlots: string[] }
+type AppRouteState = {
+  questionnaire?: QuestionnaireDraft
+  bookingDraft?: BookingDraft
+  resumeBooking?: boolean
+  coach?: Coach
+  resultsPath?: string
+}
+
+function Home() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { t, i18n } = useTranslation()
   const [publicCatalog, setPublicCatalog] = useState<PublicCategory[] | null>(null)
-  const [step, setStep] = useState(0)
-  const [category, setCategory] = useState<Category | null>(null)
-  const [answers, setAnswers] = useState<Record<string, string>>({})
-  useEffect(() => {
-    if (resetVersion === 0) return
-    setStep(0)
-    setCategory(null)
-    setAnswers({})
-    if (window.scrollY > 0) window.scrollTo({ top: 0 })
-  }, [resetVersion])
+  const draft = (location.state as AppRouteState | null)?.questionnaire
+  const { step = 0, category, answers = {} } = draft ?? {}
+  const saveDraft = (questionnaire: QuestionnaireDraft) => {
+    navigate(location, { replace: true, state: { questionnaire } })
+  }
   useEffect(() => {
     const controller = new AbortController()
     api<PublicCategory[]>('/api/v1/categories', { authenticated: false, cache: 'no-store', signal: controller.signal })
@@ -830,9 +850,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
     return () => controller.abort()
   }, [])
   const begin = (item: Category) => {
-    setCategory(item)
-    setAnswers({ category: item.id })
-    setStep(1)
+    saveDraft({ step: 1, category: item, answers: { category: item.id } })
   }
   const finish = (completedAnswers: Record<string, string>) => {
     const search = new URLSearchParams(completedAnswers)
@@ -842,10 +860,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
     const completedAnswers = { ...answers, [key]: value }
     const completedSteps = category ? getQuestionnaireSteps(category, completedAnswers) : []
     if (step >= completedSteps.length) finish(completedAnswers)
-    else {
-      setAnswers(completedAnswers)
-      setStep((current) => current + 1)
-    }
+    else if (category) saveDraft({ step: step + 1, category, answers: completedAnswers })
   }
   const currentCategories = publicCatalog?.map((row, index) => {
     const existing = categories.find((item) => item.id === row.id)
@@ -890,9 +905,9 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
         </b>
       </div>
       <div className="question-layout">
-        <QuestionnaireContext category={category} answers={answers} onChange={() => setStep(0)} />
+        <QuestionnaireContext category={category} answers={answers} onChange={() => saveDraft({ step: 0, category, answers })} />
         <div className="question-wrap">
-          <button type="button" className="back-link" onClick={() => setStep(Math.max(0, step - 1))}>
+          <button type="button" className="back-link" onClick={() => saveDraft({ step: step - 1, category, answers })}>
             <ArrowLeft aria-hidden="true" /> Atrás
           </button>
           {current?.kind === 'location' ? <LocationQuestion title={current.title} initialValue={answers.city} onSelect={(value) => answer(current.key, value)} /> : current ? <Question title={current.title} options={current.options} onSelect={(value) => answer(current.key, value)} /> : null}
@@ -1120,7 +1135,7 @@ function Results() {
   const [loadError, setLoadError] = useState('')
   const [retryKey, setRetryKey] = useState(0)
   const [relaxedFilter, setRelaxedFilter] = useState<string | null>(() => initialSearch?.relaxed_filter ?? null)
-  const [sort, setSort] = useState('match')
+  const sort = search.get('sort') || 'match'
   const [mapOpen, setMapOpen] = useState(false)
   const hasItemsRef = useRef(items.length > 0)
   hasItemsRef.current = items.length > 0
@@ -1276,7 +1291,12 @@ function Results() {
         <div className="toolbar-right">
           <label className="select-wrap">
             <span>Ordenar</span>
-            <select value={sort} onChange={(event) => setSort(event.target.value)}>
+            <select value={sort} onChange={(event) => setSearch((current) => {
+              const next = new URLSearchParams(current)
+              if (event.target.value === 'match') next.delete('sort')
+              else next.set('sort', event.target.value)
+              return next
+            }, { replace: true })}>
               <option value="match">Mejor coincidencia</option>
               <option value="availability">Respuesta</option>
               <option value="rating">Reputación</option>
@@ -1539,7 +1559,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const { user } = useAuth()
   const preview = profileSearch.get('preview') === '1' && user?.id === coachId
   const ownProfile = user?.id === coachId
-  const origin = location.state as { coach?: Coach; resultsPath?: string } | null
+  const origin = location.state as AppRouteState | null
+  const bookingDraft = origin?.bookingDraft
   const resultsPath = origin?.resultsPath || '/buscar'
   const initial = origin?.coach || coaches.find((item) => item.id === coachId)
   const cachedProfileRow = !preview && isRemoteCoach(coachId)
@@ -1549,10 +1570,11 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const [coach, setCoach] = useState<Coach | undefined>(hydratedInitial)
   const [profileLoading, setProfileLoading] = useState(isRemoteCoach(coachId) && !cachedProfileRow)
   const [profileError, setProfileError] = useState('')
-  const [service, setService] = useState(() => requestedServiceId
-    ? hydratedInitial?.services.findIndex((item) => item.id === requestedServiceId) ?? -1
-    : 0)
-  const summaryTraining = trainingId && !packageId && !preview && initial?.training?.id === trainingId
+  const selectionId = bookingDraft?.serviceId ?? requestedServiceId
+  const service = selectionId
+    ? coach?.services.findIndex((item) => item.id === selectionId) ?? -1
+    : bookingDraft?.serviceIndex ?? 0
+  const summaryTraining = trainingId && selectionId === trainingId && !packageId && !preview && initial?.training?.id === trainingId
     ? initial.training
     : undefined
   const selectedService = coach?.services[service] ?? (profileLoading ? summaryTraining : undefined)
@@ -1561,8 +1583,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     : undefined
   const slotRequestKey = slotServiceId && `${coachId}/${slotServiceId}`
   const bookingPanel = useRef<HTMLElement>(null)
-  const [slot, setSlot] = useState('')
-  const [recurringSlots, setRecurringSlots] = useState<string[]>([])
+  const slot = bookingDraft?.slot ?? ''
   const [busy, setBusy] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [availability, setAvailability] = useState<{ key: string; items: AvailableSlot[]; failed?: boolean } | null>(null)
@@ -1576,6 +1597,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       ? { key: slotRequestKey, items: cachedSlots.items }
       : null
   const slots = currentAvailability?.items ?? emptySlots
+  const recurringSlots = bookingDraft?.recurringSlots.filter((time) => slots.some((item) => item.starts_at === time)) ?? []
   const slotsLoading = Boolean(slotRequestKey && !currentAvailability)
   const [publicReviews, setPublicReviews] = useState<PublicReview[] | null>(() => {
     if (!isRemoteCoach(coachId) || preview) return []
@@ -1594,7 +1616,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           if (controller.signal.aborted) return
           const mapped = coachFromProfile(row, initial)
           setCoach(mapped)
-          setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
         })
         .catch((error) => {
           if (!controller.signal.aborted) setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil')
@@ -1609,7 +1630,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     if (cached) {
       const mapped = coachFromProfile(cached, initial)
       setCoach(mapped)
-      setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
       setProfileLoading(false)
       return
     }
@@ -1620,7 +1640,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         if (cancelled) return
         const mapped = coachFromProfile(row, initial)
         setCoach(mapped)
-        setService(requestedServiceId ? mapped.services.findIndex((item) => item.id === requestedServiceId) : 0)
       })
       .catch((error) => {
         if (!cancelled) setProfileError(error instanceof Error ? error.message : 'No se pudo abrir el perfil')
@@ -1631,7 +1650,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     return () => {
       cancelled = true
     }
-  }, [coachId, initial, requestedServiceId, preview])
+  }, [coachId, initial, preview])
   useEffect(() => {
     setShowAllReviews(false)
     if (!isRemoteCoach(coachId) || preview) {
@@ -1677,6 +1696,11 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       cancelled = true
     }
   }, [coachId, slotServiceId, slotRequestKey, slotRetry])
+  useEffect(() => {
+    if (!user || !origin?.resumeBooking || profileLoading || !bookingPanel.current) return
+    bookingPanel.current.focus()
+    navigate(location, { replace: true, state: { ...origin, resumeBooking: false } })
+  }, [location, navigate, origin, profileLoading, selectedService, user])
   if (profileLoading && !coach) return <LoadingPage />
   if (profileError && isRemoteCoach(coachId))
     return (
@@ -1705,18 +1729,25 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   )
   const serviceOptions = coach.services.map((item, index) => ({ item, index }))
     .filter(({ index }) => !trainingLead || index !== service)
+  const saveBookingDraft = (index: number, startsAt: string, occurrences: string[]) => {
+    navigate(location, { replace: true, state: {
+      ...origin,
+      bookingDraft: { serviceId: coach.services[index]?.id, serviceIndex: index, slot: startsAt, recurringSlots: occurrences },
+    } })
+  }
   const chooseService = (index: number) => {
     if (index === service) return
-    setSlot('')
-    setRecurringSlots([])
     setAvailability(null)
-    setService(index)
+    saveBookingDraft(index, '', [])
     if (trainingId) requestAnimationFrame(() => bookingPanel.current?.focus())
   }
 
   const reserve = async () => {
     if (profileLoading) return
-    if (!user) return onAuth()
+    if (!user) {
+      navigate(location, { replace: true, state: { ...origin, resumeBooking: true } })
+      return onAuth()
+    }
     if (ownProfile) return toast.error('No puedes reservar un entrenamiento contigo mismo.')
     const selected = selectedService
     if (!selected) return toast.error('Este entrenador aún no tiene servicios disponibles.')
@@ -1992,16 +2023,16 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 ) : <AvailabilityCalendar
                   key={slotRequestKey}
                   slots={slots}
-                  value={slot}
+                  value={selectedSlot?.starts_at ?? ''}
                   values={flexibleRecurring ? recurringSlots : undefined}
                   selectionLimit={flexibleRecurring ? selectedService?.packageSize : undefined}
                   onChange={(startsAt) => {
-                    if (!flexibleRecurring) return setSlot(startsAt)
-                    setRecurringSlots((current) => current.includes(startsAt)
-                      ? current.filter((item) => item !== startsAt)
-                      : current.length < (selectedService?.packageSize || 0)
-                        ? [...current, startsAt].sort()
-                        : current)
+                    if (!flexibleRecurring) return saveBookingDraft(service, startsAt, [])
+                    if (recurringSlots.includes(startsAt)) {
+                      saveBookingDraft(service, '', recurringSlots.filter((item) => item !== startsAt))
+                    } else if (recurringSlots.length < (selectedService.packageSize || 0)) {
+                      saveBookingDraft(service, '', [...recurringSlots, startsAt].sort())
+                    }
                   }}
                   loading={slotsLoading}
                 />}
@@ -6087,7 +6118,7 @@ function ProForm({ title, intro, onSubmit, children }: { title: string; intro: s
   )
 }
 
-function AdminRoute() {
+function AdminRoute({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   const { search } = useLocation()
   const workspace = useContext(AccountWorkspaceContext)
@@ -6121,7 +6152,8 @@ function AdminRoute() {
   const profileReady = workspace ? workspace.profileReady : access?.userId === userId
   const activeProfile = workspace ? workspace.profile : access?.profile
   if (loading || (userId && !profileReady)) return <LoadingPage />
-  if (!userId || !activeProfile?.admin_enabled) return <Navigate to="/" replace />
+  if (!userId) return <AuthRequired title="Inicia sesión para acceder a Administración." onAuth={onAuth} />
+  if (!activeProfile?.admin_enabled) return <Navigate to="/" replace />
   return <Admin key={userId} userId={userId} profile={activeProfile} />
 }
 
@@ -6540,7 +6572,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       {tab === 'catalog' && (catalog
         ? <AdminCatalog categories={catalog} onSaved={(item) => setCatalog((items) => items?.some((existing) => existing.id === item.id)
           ? items.map((existing) => existing.id === item.id ? item : existing)
-          : [...(items ?? []), item])} />
+          : [...(items ?? []), item])} onDeleted={(id) => setCatalog((items) => items?.filter((item) => item.id !== id) ?? null)} />
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'recognition' && <AdminRecognition />}

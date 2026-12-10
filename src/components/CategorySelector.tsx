@@ -335,7 +335,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
             >
               {categories.map((item, index) => {
                 const Icon = getCategoryIcon(item.id, item.iconKey)
-                const selected = index === preview.index
+                const selected = index === activeIndex
                 return (
                   <button
                     className="home-category-option"
@@ -372,7 +372,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
             </div>
             <div className="home-mobile-dots" aria-hidden="true">
               {categories.map((item, index) => (
-                <span key={item.id} className={index === preview.index ? 'is-active' : ''} />
+                <span key={item.id} className={index === activeIndex ? 'is-active' : ''} />
               ))}
             </div>
           </div>

@@ -94,7 +94,7 @@ describe('CoachConnect', () => {
   it('always returns to the initial home screen when clicking the CoachConnect brand icon', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /fitness y fuerza/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
 
@@ -132,7 +132,7 @@ describe('CoachConnect', () => {
   it('starts the matching questionnaire from a category', () => {
     render(<App />)
     expect(screen.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Fitness y fuerza', checked: true })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
@@ -153,7 +153,7 @@ describe('CoachConnect', () => {
 
   it('moves directly from specialty to mode without asking for a goal', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('radio', { name: /danza & movimiento/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /danza y movimiento/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /danza urbana/i }))
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
@@ -170,7 +170,7 @@ describe('CoachConnect', () => {
       }],
     } as Response)
     render(<App />)
-    await waitFor(() => expect(screen.queryByRole('radio', { name: /running & resistencia/i })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('radio', { name: /running y resistencia/i })).not.toBeInTheDocument())
     expect(document.querySelector('.home-category-photo.is-selected img')).toHaveAttribute('src', 'https://example.org/catalogue.jpg')
     fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
@@ -200,7 +200,7 @@ describe('CoachConnect', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
     render(<App />)
 
-    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /fitness y fuerza/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
 
@@ -239,7 +239,7 @@ describe('CoachConnect', () => {
 
   it('shows contextual symbols in the questionnaire options', () => {
     render(<App />)
-    fireEvent.click(screen.getByRole('radio', { name: /fitness & fuerza/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /fitness y fuerza/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
 
@@ -251,7 +251,7 @@ describe('CoachConnect', () => {
 
   it('changes the selected category and photo with the keyboard', () => {
     render(<App />)
-    const fitness = screen.getByRole('radio', { name: 'Fitness & fuerza' })
+    const fitness = screen.getByRole('radio', { name: 'Fitness y fuerza' })
     fireEvent.keyDown(fitness, { key: 'ArrowDown' })
 
     const martial = screen.getByRole('radio', { name: 'Artes marciales', checked: true })
@@ -268,7 +268,7 @@ describe('CoachConnect', () => {
   it('rotates after six idle seconds and stops when the user selects a category', () => {
     vi.useFakeTimers()
     render(<App />)
-    expect(screen.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Fitness y fuerza', checked: true })).toBeInTheDocument()
 
     act(() => vi.advanceTimersByTime(6000))
     expect(screen.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeInTheDocument()

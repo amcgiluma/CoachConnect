@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
+import { useAuth } from '../auth'
 import { Button } from './ui/button'
 
-export function HelpDialog({ onClose }: { onClose: () => void }) {
+export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
   const { t } = useTranslation()
+  const { user, loading } = useAuth()
+  const canSuggest = Boolean(user && !user.is_anonymous)
   const dialog = useRef<HTMLDialogElement>(null)
   const confirmation = useRef<HTMLParagraphElement>(null)
   const submissionId = useRef<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState<'help.sendError' | 'help.suggestionSignIn' | null>(null)
 
   useEffect(() => {
     const element = dialog.current
@@ -26,6 +29,11 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
     event.preventDefault()
     if (sending) return
     const form = new FormData(event.currentTarget)
+    const kind = (event.currentTarget.elements.namedItem('kind') as HTMLSelectElement).value
+    if (kind === 'suggestion' && !canSuggest) {
+      setError('help.suggestionSignIn')
+      return
+    }
     const message = String(form.get('message')).trim()
     const email = String(form.get('contact_email')).trim()
     const textarea = event.currentTarget.elements.namedItem('message') as HTMLTextAreaElement
@@ -35,22 +43,23 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
       return
     }
     setSending(true)
-    setFailed(false)
+    setError(null)
     try {
       submissionId.current ??= crypto.randomUUID()
       await api('/api/v1/product-feedback', {
         method: 'POST',
-        authenticated: false,
+        authenticated: kind === 'suggestion',
         body: JSON.stringify({
           submission_id: submissionId.current,
-          kind: form.get('kind'),
+          kind,
           message,
           contact_email: email || null,
         }),
       })
       setSent(true)
-    } catch {
-      setFailed(true)
+    } catch (cause) {
+      setError(kind === 'suggestion' && cause instanceof ApiError && cause.status === 401
+        ? 'help.suggestionSignIn' : 'help.sendError')
     } finally {
       setSending(false)
     }
@@ -91,11 +100,12 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
           <fieldset disabled={sending}>
             <label>
               {t('help.kind')}
-              <select name="kind" defaultValue="problem">
+              <select name="kind" defaultValue="problem" aria-describedby={!loading && !canSuggest ? "help-suggestion-access" : undefined}>
                 <option value="problem">{t('help.problem')}</option>
-                <option value="suggestion">{t('help.suggestion')}</option>
+                <option value="suggestion" disabled={!canSuggest}>{t('help.suggestion')}</option>
               </select>
             </label>
+            {!loading && !canSuggest && <p id="help-suggestion-access">{t('help.suggestionSignIn')}</p>}
             <label>
               {t('help.message')}
               <textarea
@@ -111,10 +121,11 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
               <input name="contact_email" type="email" autoComplete="email" maxLength={254} />
             </label>
           </fieldset>
-          {failed && <p className="form-error" role="alert">{t('help.sendError')}</p>}
+          {error && <p className="form-error" role="alert">{t(error)}</p>}
           <Button type="submit" disabled={sending}>
-            {t(sending ? 'help.sending' : failed ? 'help.retry' : 'help.send')}
+            {t(sending ? 'help.sending' : error === 'help.sendError' ? 'help.retry' : 'help.send')}
           </Button>
+          {error === 'help.suggestionSignIn' && <Button type="button" variant="outline" onClick={onSignIn}>{t('nav.login')}</Button>}
         </form>
       )}
     </dialog>

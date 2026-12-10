@@ -26,14 +26,14 @@ export type Coach = {
 }
 
 export const categories: Category[] = [
-  { id: 'fitness', label: 'Fitness & fuerza', examples: ['Musculación', 'Pérdida de peso', 'Funcional', 'Calistenia'], accent: 'lime' },
-  { id: 'martial', label: 'Artes marciales', examples: ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu'], accent: 'coral' },
-  { id: 'running', label: 'Running & resistencia', examples: ['Running', 'Trail', 'Ciclismo', 'Natación'], accent: 'blue' },
-  { id: 'mobility', label: 'Movilidad & cuerpo', examples: ['Yoga', 'Pilates', 'Flexibilidad', 'Movilidad'], accent: 'gold' },
+  { id: 'fitness', label: 'Fitness y fuerza', examples: ['Musculación', 'Pérdida de peso', 'Entrenamiento funcional', 'Calistenia'], accent: 'lime' },
+  { id: 'martial', label: 'Artes marciales', examples: ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu', 'Judo', 'MMA'], accent: 'coral' },
+  { id: 'running', label: 'Running y resistencia', examples: ['Running', 'Trail', 'Ciclismo', 'Natación'], accent: 'blue' },
+  { id: 'mobility', label: 'Movilidad y cuerpo', examples: ['Yoga', 'Pilates', 'Flexibilidad', 'Movilidad'], accent: 'gold' },
   { id: 'sport', label: 'Preparación deportiva', examples: ['Fútbol', 'Pádel', 'Tenis', 'Rendimiento'], accent: 'violet' },
-  { id: 'dance', label: 'Danza & movimiento', examples: ['Danza urbana', 'Ballet', 'Contemporáneo'], accent: 'pink' },
-  { id: 'outdoor', label: 'Entrenamiento exterior', examples: ['Parque', 'Outdoor', 'Entreno en grupo'], accent: 'mint' },
-  { id: 'wellbeing', label: 'Bienestar aplicado', examples: ['Nutrición', 'Hábitos', 'Recuperación'], accent: 'sand' },
+  { id: 'dance', label: 'Danza y movimiento', examples: ['Danza urbana', 'Ballet', 'Contemporáneo'], accent: 'pink' },
+  { id: 'outdoor', label: 'Entrenamiento exterior', examples: ['Entrenamiento en parque', 'Entreno en grupo'], accent: 'mint' },
+  { id: 'wellbeing', label: 'Bienestar aplicado', examples: ['Nutrición deportiva', 'Hábitos', 'Recuperación'], accent: 'sand' },
 ]
 
 export const coaches: Coach[] = [

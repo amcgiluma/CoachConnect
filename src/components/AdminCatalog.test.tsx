@@ -12,7 +12,7 @@ it('groups subcategories and submits a new one with its parent, generated identi
   const child = { ...parent, id: 'thai', parent_id: parent.id, slug: 'muay-thai', name_es: 'Muay Thai', name_en: 'Muay Thai', sort_order: 7 }
   const created = vi.fn()
   vi.mocked(api).mockResolvedValue({ ...child, id: 'new', name_es: 'Esgrima histórica' })
-  render(<AdminCatalog categories={[parent, child]} onSaved={created} />)
+  render(<AdminCatalog categories={[parent, child]} onSaved={created} onDeleted={vi.fn()} />)
 
   const children = screen.getByRole('list', { name: 'Subcategorías de Artes marciales' })
   expect(within(children).getByText('muay-thai')).toBeInTheDocument()
@@ -36,7 +36,7 @@ it('filters icons by search and group and allows choosing an icon for a main cat
   const existing: AdminCategory = { id: 'sport', parent_id: null, slug: 'sport', name_es: 'Preparación deportiva', name_en: 'Sports performance', sort_order: 50, active: true, image_hidden: false }
   const created = vi.fn()
   vi.mocked(api).mockResolvedValue({ ...existing, id: 'climb', slug: 'escalada', name_es: 'Escalada', name_en: 'Climbing', sort_order: 60, icon_key: 'climbing' })
-  render(<AdminCatalog categories={[existing]} onSaved={created} />)
+  render(<AdminCatalog categories={[existing]} onSaved={created} onDeleted={vi.fn()} />)
 
   fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: 'Escalada' } })
   fireEvent.change(screen.getByLabelText('Nombre en inglés'), { target: { value: 'Climbing' } })
@@ -75,7 +75,7 @@ it('edits, archives and restores a category from the same directory', async () =
 
   function Directory() {
     const [item, setItem] = useState(parent)
-    return <AdminCatalog categories={[item]} onSaved={setItem} />
+    return <AdminCatalog categories={[item]} onSaved={setItem} onDeleted={vi.fn()} />
   }
 
   render(<Directory />)
@@ -83,12 +83,32 @@ it('edits, archives and restores a category from the same directory', async () =
   expect(screen.getByLabelText('Nombre en español')).toHaveValue(parent.name_es)
   fireEvent.change(screen.getByLabelText('Nombre en español'), { target: { value: edited.name_es } })
   fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Retirar Artes marciales y defensa del catálogo' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Confirmar retirada' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Archivar Artes marciales y defensa' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar archivo' }))
   expect(await screen.findByText('No hay categorías principales en esta vista.')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar archivadas' }))
   fireEvent.click(screen.getByRole('button', { name: 'Restaurar Artes marciales y defensa' }))
-  expect(await screen.findByRole('button', { name: 'Retirar Artes marciales y defensa del catálogo' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Archivar Artes marciales y defensa' })).toBeInTheDocument()
   expect(api).toHaveBeenNthCalledWith(2, '/api/v1/admin/categories/martial', { method: 'DELETE' })
   expect(api).toHaveBeenNthCalledWith(3, '/api/v1/admin/categories/martial/restore', { method: 'PATCH' })
+})
+
+it('asks before permanently deleting an archived category and removes it from the list', async () => {
+  const archived: AdminCategory = { id: 'outdoor', parent_id: null, slug: 'outdoor', name_es: 'Exterior', name_en: 'Outdoors', sort_order: 10, active: false }
+  vi.mocked(api).mockResolvedValue({ deleted: true })
+  function Directory() {
+    const [items, setItems] = useState([archived])
+    return <AdminCatalog categories={items} onSaved={vi.fn()} onDeleted={(id) => setItems(items.filter((item) => item.id !== id))} />
+  }
+  render(<Directory />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar archivadas' }))
+  const deleteButton = screen.getByRole('button', { name: 'Eliminar Exterior' })
+  fireEvent.click(deleteButton)
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+  expect(api).not.toHaveBeenCalled()
+  fireEvent.click(deleteButton)
+  fireEvent.click(screen.getByRole('button', { name: 'Eliminar definitivamente' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Se ha eliminado «Exterior».')
+  expect(screen.queryByRole('button', { name: 'Restaurar Exterior' })).not.toBeInTheDocument()
+  expect(api).toHaveBeenCalledWith('/api/v1/admin/categories/outdoor/permanent', { method: 'DELETE' })
 })

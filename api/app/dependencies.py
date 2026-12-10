@@ -127,7 +127,7 @@ async def _run_authentication(token: str, *, require_mfa_ready: bool) -> tuple[A
         await assert_user_capability(verified_user_id, "account")
 
     session_id = str(claims["session_id"]) if claims.get("session_id") else None
-    return AuthUser(id=verified_user_id, email=payload.get("email")), session_id
+    return AuthUser(id=verified_user_id, email=payload.get("email"), is_anonymous=payload.get("is_anonymous", False)), session_id
 
 
 async def _authenticate_token(authorization: str | None, *, require_mfa_ready: bool) -> tuple[AuthUser, str | None]:

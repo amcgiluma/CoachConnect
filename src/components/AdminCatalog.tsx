@@ -59,13 +59,15 @@ function CategoryRowDetails({
   )
 }
 
-export function AdminCatalog({ categories, onSaved }: {
+export function AdminCatalog({ categories, onSaved, onDeleted }: {
   categories: AdminCategory[]
   onSaved: (category: AdminCategory) => void
+  onDeleted: (id: string) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
+  const catalogHeading = useRef<HTMLHeadingElement>(null)
   const [editing, setEditing] = useState<AdminCategory | null>(null)
-  const [archiveTarget, setArchiveTarget] = useState<string | null>(null)
+  const [confirmation, setConfirmation] = useState<{ id: string; action: 'archive' | 'delete' } | null>(null)
   const [subcategory, setSubcategory] = useState(false)
   const [parentId, setParentId] = useState('')
   const [name, setName] = useState('')
@@ -206,10 +208,29 @@ export function AdminCatalog({ categories, onSaved }: {
       })
       onSaved(row)
       if (editing?.id === item.id) setEditing(row)
-      setArchiveTarget(null)
-      setNotice(item.active ? `Se ha retirado «${row.name_es}» del catálogo.` : `Se ha restaurado «${row.name_es}».`)
+      setConfirmation(null)
+      setNotice(item.active ? `Se ha archivado «${row.name_es}».` : `Se ha restaurado «${row.name_es}».`)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo cambiar el estado de la categoría.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deleteCategory = async (item: AdminCategory) => {
+    setStatusScope('catalog')
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      await api(`/api/v1/admin/categories/${item.id}/permanent`, { method: 'DELETE' })
+      onDeleted(item.id)
+      if (editing?.id === item.id) setEditor(null)
+      setConfirmation(null)
+      setNotice(`Se ha eliminado «${item.name_es}».`)
+      catalogHeading.current?.focus()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo eliminar la categoría.')
     } finally {
       setBusy(false)
     }
@@ -218,6 +239,8 @@ export function AdminCatalog({ categories, onSaved }: {
   const renderCategory = (item: AdminCategory, parent?: AdminCategory) => {
     const parentRequired = Boolean(item.parent_id && !parents.some((parent) => parent.id === item.parent_id))
     const isEditingRow = editing?.id === item.id
+    const action = confirmation?.id === item.id ? confirmation.action : null
+    const hasChildren = childrenByParent.has(item.id)
 
     return (
       <div className={`admin-category-row${isEditingRow ? ' is-editing' : ''}`}>
@@ -231,7 +254,7 @@ export function AdminCatalog({ categories, onSaved }: {
             disabled={busy}
             onClick={() => {
               setEditor(item)
-              setArchiveTarget(null)
+              setConfirmation(null)
               heading.current?.focus()
             }}
           >
@@ -242,12 +265,12 @@ export function AdminCatalog({ categories, onSaved }: {
               type="button"
               size="sm"
               variant="outline"
-              aria-label={`Retirar ${item.name_es} del catálogo`}
+              aria-label={`Archivar ${item.name_es}`}
               disabled={busy}
-              aria-expanded={archiveTarget === item.id}
-              onClick={() => setArchiveTarget(archiveTarget === item.id ? null : item.id)}
+              aria-expanded={action === 'archive'}
+              onClick={() => setConfirmation(action === 'archive' ? null : { id: item.id, action: 'archive' })}
             >
-              Retirar
+              Archivar
             </Button>
           ) : (
             <Button
@@ -262,20 +285,40 @@ export function AdminCatalog({ categories, onSaved }: {
               Restaurar
             </Button>
           )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            aria-label={`Eliminar ${item.name_es}`}
+            aria-expanded={action === 'delete'}
+            onClick={() => setConfirmation(action === 'delete' ? null : { id: item.id, action: 'delete' })}
+          >
+            Eliminar
+          </Button>
         </div>
-        {archiveTarget === item.id && (
-          <div className="admin-category-confirm" role="group" aria-label={`Retirar ${item.name_es}`}>
+        {action && (
+          <div className="admin-category-confirm" role="group" aria-label={`${action === 'archive' ? 'Archivar' : 'Eliminar'} ${item.name_es}`}>
             <p>
-              «{item.name_es}» dejará de aparecer en el catálogo público
-              {childrenByParent.has(item.id) ? ', junto con sus subcategorías' : ''}. Podrás restaurarla.
+              {action === 'archive'
+                ? `«${item.name_es}» se ocultará del catálogo${hasChildren ? ' junto con sus subcategorías' : ''}. Podrás restaurarla.`
+                : hasChildren
+                  ? `«${item.name_es}» tiene subcategorías. Muévelas o elimínalas antes de borrar la categoría principal.`
+                  : `Se eliminará «${item.name_es}» de forma definitiva.`}
             </p>
             <div className="admin-category-actions">
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setArchiveTarget(null)}>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>
                 Cancelar
               </Button>
-              <Button type="button" size="sm" disabled={busy} onClick={() => void changeVisibility(item)}>
-                Confirmar retirada
-              </Button>
+              {action === 'archive' ? (
+                <Button type="button" size="sm" disabled={busy} onClick={() => void changeVisibility(item)}>
+                  Confirmar archivo
+                </Button>
+              ) : !hasChildren && (
+                <Button type="button" size="sm" variant="outline" className="category-delete-confirm" disabled={busy} onClick={() => void deleteCategory(item)}>
+                  Eliminar definitivamente
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -471,7 +514,7 @@ export function AdminCatalog({ categories, onSaved }: {
 
       <section className="admin-catalog-list" aria-labelledby="catalog-title">
         <div className="admin-catalog-section-head">
-          <h2 id="catalog-title">Categorías de inicio</h2>
+          <h2 id="catalog-title" ref={catalogHeading} tabIndex={-1}>Categorías de inicio</h2>
           <label className="admin-category-archive-filter">
             <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
             <span>Mostrar archivadas</span>

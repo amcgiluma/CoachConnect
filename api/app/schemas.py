@@ -89,6 +89,7 @@ class MatchResponse(BaseModel):
 class AuthUser(BaseModel):
     id: str
     email: str | None = None
+    is_anonymous: bool = False
 
 
 ProductFeedbackStatus = Literal["new", "reviewing", "closed"]

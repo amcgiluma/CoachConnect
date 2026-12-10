@@ -29,6 +29,8 @@ test('envía feedback desde la cabecera sin sesión y conserva el mensaje si fal
   await help.press('Enter')
 
   const message = 'No puedo entrar en mi cuenta.'
+  await expect(dialog.getByRole('option', { name: 'Quiero sugerir una mejora' })).toHaveAttribute('disabled', '')
+  await expect(dialog.getByText('Inicia sesión para enviar una sugerencia.')).toBeVisible()
   await dialog.getByLabel('Mensaje', { exact: true }).fill(message)
   await dialog.getByRole('button', { name: 'Enviar mensaje' }).click()
   await expect(dialog.getByRole('alert')).toContainText('No se pudo enviar')
@@ -43,11 +45,12 @@ test('envía feedback desde la cabecera sin sesión y conserva el mensaje si fal
   await expect(dialog).toBeHidden()
 })
 
-test('completa el cuestionario y llega a resultados', async ({ page }) => {
+test('conserva el cuestionario y los resultados al recargar', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeVisible()
   await page.getByRole('radio', { name: /fitness (?:&|y) fuerza/i }).click()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await page.getByRole('button', { name: /musculación/i }).click()
+  await page.reload()
   await expect(page.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeVisible()
   await page.getByRole('button', { name: /online/i }).click()
   await page.getByRole('button', { name: /flexible/i }).click()
@@ -56,6 +59,12 @@ test('completa el cuestionario y llega a resultados', async ({ page }) => {
   await expect(page).toHaveURL(/\/buscar\?/)
   await expect(page).not.toHaveURL(/(?:goal|availability|priority)=/)
   await expect(page.getByRole('heading', { name: 'Musculación', exact: true })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Ordenar' }).selectOption('price')
+  const resultsUrl = page.url()
+  await page.reload()
+  await expect(page).toHaveURL(resultsUrl)
+  await expect(page.getByRole('heading', { name: 'Musculación', exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Ordenar' })).toHaveValue('price')
 })
 
 test('abre el entrenamiento del resultado con su precio y agenda', async ({ page }) => {
@@ -141,6 +150,10 @@ test('abre el entrenamiento del resultado con su precio y agenda', async ({ page
   await expect(booking.getByRole('status')).toContainText('1 de 2 sesiones')
   await times.nth(1).click()
   await expect(reservePlan).toBeEnabled()
+  await page.reload()
+  await expect(booking.getByRole('status')).toContainText('2 de 2 sesiones')
+  await expect(reservePlan).toBeEnabled()
+  await expect(page.getByRole('link', { name: 'Volver a resultados' })).toHaveAttribute('href', '/buscar?category=martial&subcategory=Boxeo&mode=Presencial')
 })
 
 test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', async ({ page }) => {
@@ -178,6 +191,37 @@ test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', a
   await expect(page.getByRole('button', { name: /continue with apple/i })).toBeVisible()
 })
 
+test('muestra la portada en español mientras carga el catálogo al recargar', async ({ page }) => {
+  let releaseCatalog!: () => void
+  const pendingCatalog = new Promise<void>((resolve) => { releaseCatalog = resolve })
+  await page.route('**/api/v1/categories', async (route) => {
+    await pendingCatalog
+    await route.fulfill({ json: [{
+      id: 'outdoor', name: 'Entrenamiento exterior', name_en: 'Outdoor training',
+      subcategories: ['Entrenamiento en parque', 'Entreno en grupo'], subcategories_en: ['Park training', 'Group training'],
+    }] })
+  })
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const heading = document.querySelector('#home-category-question')
+      if (!heading) return
+      document.documentElement.dataset.firstHomeHeading = heading.textContent ?? ''
+      observer.disconnect()
+    })
+    observer.observe(document, { childList: true, subtree: true })
+  })
+  try {
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-first-home-heading', '¿Qué quieres entrenar?')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+    await page.getByRole('radio', { name: 'Entrenamiento exterior' }).click()
+    await expect(page.getByText('Entrenamiento en parque · Entreno en grupo', { exact: true })).toBeVisible()
+  } finally {
+    releaseCatalog()
+  }
+  await expect(page.getByRole('heading', { name: 'Entrenamiento exterior' })).toBeVisible()
+})
+
 test('mantiene visible el contenido crítico sin overflow horizontal', async ({ page }) => {
   const header = page.getByRole('banner')
   await expect(header).toHaveCSS('background-image', /rgba\(7, 8, 7, 0\) 100%\)$/)
@@ -189,7 +233,7 @@ test('mantiene visible el contenido crítico sin overflow horizontal', async ({ 
 })
 
 test('permite cambiar de disciplina con el teclado', async ({ page }) => {
-  const fitness = page.getByRole('radio', { name: 'Fitness & fuerza' })
+  const fitness = page.getByRole('radio', { name: 'Fitness y fuerza' })
   await fitness.press('ArrowDown')
   await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeFocused()
   await expect(page.getByRole('heading', { level: 2, name: 'Artes marciales' })).toBeVisible()
@@ -215,7 +259,7 @@ test('omite objetivos y acepta cualquier ubicación', async ({ page }) => {
 })
 
 test('omite la ubicación cuando la modalidad es online', async ({ page }) => {
-  await page.getByRole('radio', { name: /danza & movimiento/i }).click()
+  await page.getByRole('radio', { name: /danza y movimiento/i }).click()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await page.getByRole('button', { name: /danza urbana/i }).click()
   await page.getByRole('button', { name: /^online$/i }).click()
@@ -267,7 +311,7 @@ test('deslizar horizontalmente en el escenario móvil cambia de disciplina', asy
 test('mantiene la posición móvil al avanzar entre preguntas', async ({ page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith('mobile-'), 'El problema solo afecta al flujo móvil')
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 568 })
-  await page.getByRole('radio', { name: /fitness & fuerza/i }).click()
+  await page.getByRole('radio', { name: /fitness y fuerza/i }).click()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
 
   const lastOption = page.getByRole('button', { name: /calistenia/i })
@@ -336,11 +380,11 @@ test('avanza por inactividad y se detiene al volver al selector', async ({ page 
   test.skip(testInfo.project.name !== 'desktop-1280', 'Se prueba un ciclo con un reloj controlado')
   await page.clock.install()
   await page.reload()
-  await expect(page.getByRole('radio', { name: 'Fitness & fuerza', checked: true })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Fitness y fuerza', checked: true })).toBeVisible()
 
   await page.clock.fastForward(6100)
   await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeVisible()
-  await page.getByRole('radio', { name: 'Running & resistencia' }).focus()
+  await page.getByRole('radio', { name: 'Running y resistencia' }).focus()
   await page.clock.fastForward(12000)
   await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /avance automático/i })).toHaveCount(0)
