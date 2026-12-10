@@ -12,6 +12,7 @@ import {
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminMatching } from './components/AdminMatching'
 import { AdminRecognition } from './components/AdminRecognition'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
@@ -42,6 +43,7 @@ import {
   invalidateCoachSlots,
   prefetchCoachProfile,
   prefetchSearch,
+  searchCacheKey,
   type SearchPayload,
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
@@ -88,6 +90,7 @@ type MatchApiCoach = {
 type MatchApiResponse = {
   items: MatchApiCoach[]
   relaxed_filter: string | null
+  scores?: Record<string, number>
 }
 type LocalBooking = {
   id: string
@@ -808,6 +811,10 @@ type PublicCategory = {
   image_url?: string | null; image_hidden?: boolean; subcategory_icons?: (string | null)[]
 }
 
+function newSearchSessionId() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) => word.toString(16).padStart(8, '0')).join('')
+}
+
 function Home({ resetVersion = 0 }: { resetVersion?: number }) {
   const navigate = useNavigate()
   const { t, i18n } = useTranslation()
@@ -836,6 +843,7 @@ function Home({ resetVersion = 0 }: { resetVersion?: number }) {
   }
   const finish = (completedAnswers: Record<string, string>) => {
     const search = new URLSearchParams(completedAnswers)
+    search.set('sid', newSearchSessionId())
     navigate(`/buscar?${search}`)
   }
   const answer = (key: string, value: string) => {
@@ -1092,7 +1100,22 @@ function CityAutocompleteField({ initialValue = '', onValueChange }: { initialVa
 
 function Results() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const workspace = useContext(AccountWorkspaceContext)
+  const adminId = workspace?.profileReady && workspace.profile?.admin_enabled && workspace.profile.id === user?.id
+    ? user.id
+    : undefined
   const [search, setSearch] = useSearchParams()
+  const [fallbackSessionId] = useState(newSearchSessionId)
+  const sid = search.get('sid')
+  const searchSessionId = sid && /^[a-zA-Z0-9_-]{1,64}$/.test(sid) ? sid : fallbackSessionId
+  useEffect(() => {
+    if (sid !== searchSessionId) {
+      const withSession = new URLSearchParams(search)
+      withSession.set('sid', searchSessionId)
+      setSearch(withSession, { replace: true })
+    }
+  }, [search, searchSessionId, setSearch, sid])
   const requestedMode = search.get('mode')
   const mode = requestedMode === 'Online' || (!requestedMode && search.get('city')?.startsWith('Cualquier'))
     ? 'online'
@@ -1109,12 +1132,18 @@ function Results() {
         mode: targetMode === 'all' ? undefined : targetMode,
         max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
         languages: language === 'Español' ? ['es'] : language === 'Inglés' ? ['en'] : [],
+        search_session_id: searchSessionId,
       }
     },
-    [category, search],
+    [category, search, searchSessionId],
   )
-  const initialSearch = getCachedSearch<MatchApiResponse>(buildSearchPayload(mode))
+  const payload = buildSearchPayload(mode)
+  const currentSearchKey = searchCacheKey(payload)
+  const initialSearch = getCachedSearch<MatchApiResponse>(payload)
   const [items, setItems] = useState<Coach[]>(() => (initialSearch ? initialSearch.items.map(coachFromMatch) : []))
+  const [matchingScores, setMatchingScores] = useState<{
+    adminId: string; searchKey: string; values: Record<string, number>
+  } | null>(null)
   const [loading, setLoading] = useState(!initialSearch)
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -1127,7 +1156,9 @@ function Results() {
 
   useEffect(() => {
     let cancelled = false
+    const controller = new AbortController()
     const payload = buildSearchPayload(mode)
+    setMatchingScores(null)
     const prewarmNeighbors = (mapped: Coach[]) => {
       for (const neighbor of (['all', 'online', 'presencial'] as const)) {
         if (neighbor !== mode) prefetchSearch(buildSearchPayload(neighbor))
@@ -1141,7 +1172,7 @@ function Results() {
       }
     }
 
-    if (retryKey === 0) {
+    if (!adminId && retryKey === 0) {
       const cached = getCachedSearch<MatchApiResponse>(payload)
       if (cached) {
         const mapped = cached.items.map(coachFromMatch)
@@ -1164,12 +1195,28 @@ function Results() {
       setRefreshing(false)
     }
 
-    fetchSearchCached<MatchApiResponse>(payload, { force: retryKey > 0 })
+    const fetchPublicResults = () => fetchSearchCached<MatchApiResponse>(payload, { force: retryKey > 0 })
+    const request = adminId
+      ? api<MatchApiResponse>('/api/v1/admin/matching/search', {
+          method: 'POST',
+          cache: 'no-store',
+          signal: controller.signal,
+          body: JSON.stringify(payload),
+        }).catch((error) => {
+          if (controller.signal.aborted) throw error
+          return fetchPublicResults()
+        })
+      : fetchPublicResults()
+
+    request
       .then((data) => {
         if (cancelled) return
         const mapped = data.items.map(coachFromMatch)
         setItems(mapped)
         setRelaxedFilter(data.relaxed_filter)
+        if (adminId && data.scores) {
+          setMatchingScores({ adminId, searchKey: currentSearchKey, values: data.scores })
+        }
         prewarmNeighbors(mapped)
       })
       .catch((error) => {
@@ -1188,8 +1235,12 @@ function Results() {
       })
     return () => {
       cancelled = true
+      controller.abort()
     }
-  }, [buildSearchPayload, mode, retryKey])
+  }, [adminId, buildSearchPayload, currentSearchKey, mode, retryKey])
+  const visibleScores = matchingScores?.adminId === adminId && matchingScores?.searchKey === currentSearchKey
+    ? matchingScores.values
+    : undefined
   const shown = useMemo(() => {
     if (sort === 'match') return items
     return [...items].sort((a, b) => {
@@ -1207,7 +1258,9 @@ function Results() {
   const activeBudget = rawBudget && rawBudget.startsWith('Hasta') ? rawBudget : ''
   const activeLanguage = rawLanguage && rawLanguage !== 'Me da igual' ? rawLanguage : ''
   const HeaderIcon = getTrainingIcon(discipline || label, category)
-  const resultsPath = `/buscar?${search}`
+  const resultsParams = new URLSearchParams(search)
+  resultsParams.set('sid', searchSessionId)
+  const resultsPath = `/buscar?${resultsParams}`
   const trainingPath = (coach: Coach) => `/entrenadores/${coach.id}${coach.training?.id ? `?training=${encodeURIComponent(coach.training.id)}` : ''}`
   return (
     <section className="results-screen">
@@ -1264,6 +1317,7 @@ function Results() {
               onFocus={() => prefetchSearch(buildSearchPayload(value))}
               onClick={() => setSearch((current) => {
                 const next = new URLSearchParams(current)
+                next.set('sid', searchSessionId)
                 next.set('mode', text)
                 return next
               })}
@@ -1307,7 +1361,9 @@ function Results() {
               <Button onClick={() => setRetryKey((current) => current + 1)}>Reintentar</Button>
             </div>
           )}
-          {!loading && !loadError && shown.map((coach) => <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} />)}
+          {!loading && !loadError && shown.map((coach) => (
+            <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} score={visibleScores?.[coach.id]} />
+          ))}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
               <h2>No encontramos entrenamientos para esta búsqueda.</h2>
@@ -1354,7 +1410,7 @@ function OfferLabel({ format }: { format: ReturnType<typeof trainingFormat> }) {
   return <span className={`offer-format tone-${tone}`}><Icon aria-hidden="true" /> {label}</span>
 }
 
-function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; resultsPath: string }) {
+function TrainingCard({ coach, to, resultsPath, score }: { coach: Coach; to: string; resultsPath: string; score?: number }) {
   const training = coach.training
   const Icon = getTrainingIcon(training?.discipline || coach.specialty, coach.category, training?.iconKey)
   const modeValue = training?.mode || coach.mode
@@ -1427,6 +1483,11 @@ function TrainingCard({ coach, to, resultsPath }: { coach: Coach; to: string; re
                 <Star aria-hidden="true" />
                 {showRating && <strong>{coach.rating.toLocaleString('es-ES')}</strong>}
                 <span>{showRating ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+              </span>
+            )}
+            {score !== undefined && (
+              <span className="training-match-score">
+                Puntuación de matching <strong>{score.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               </span>
             )}
             {coach.verified && (
@@ -6544,18 +6605,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'recognition' && <AdminRecognition />}
-      {tab === 'matching' && (
-        <>
-          <h2>Orden de matching</h2>
-          <div className="compact-list">
-            {['1. Especialidad', '2. Zona indicada', '3. Valoraciones', '4. Rapidez de respuesta'].map((criterion) => (
-              <div key={criterion}>
-                <strong>{criterion}</strong>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      {tab === 'matching' && <AdminMatching />}
       {tab === 'business' && (
         <div className="metric-grid">
           <div>

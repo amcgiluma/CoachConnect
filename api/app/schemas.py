@@ -31,6 +31,31 @@ class MatchRequest(BaseModel):
     city: str | None = None
     max_price: float | None = Field(default=None, gt=0)
     languages: list[str] = Field(default_factory=list)
+    search_session_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
+class MatchingSettings(BaseModel):
+    fit_weight: int = Field(default=65, ge=51, le=100)
+    quality_weight: int = Field(default=18, ge=0, le=49)
+    reliability_weight: int = Field(default=12, ge=0, le=49)
+    response_weight: int = Field(default=5, ge=0, le=49)
+    boost_points: float = Field(default=2, ge=0, le=10)
+    boost_days: int = Field(default=60, ge=1, le=365)
+    boost_sessions: int = Field(default=10, ge=1, le=1000)
+    rotation_margin: float = Field(default=0.5, ge=0, le=5)
+
+    @model_validator(mode="after")
+    def validate_weights(self):
+        if self.fit_weight + self.quality_weight + self.reliability_weight + self.response_weight != 100:
+            raise ValueError("Los pesos de matching deben sumar 100.")
+        return self
+
+
+class MatchingMetrics(BaseModel):
+    first_verified_at: datetime | None = None
+    completed_sessions: int = 0
+    reliability_percent: float | None = None
+    median_response_minutes: int | None = None
 
 
 class MatchTraining(BaseModel):
@@ -79,11 +104,17 @@ class CoachSummary(BaseModel):
     specialties: list[str] = Field(default_factory=list)
     match_reasons: list[str] = []
     training: MatchTraining | None = None
+    matching_metrics: MatchingMetrics = Field(default_factory=MatchingMetrics, exclude=True)
 
 
 class MatchResponse(BaseModel):
     items: list[CoachSummary]
     relaxed_filter: str | None = None
+    internal_scores: dict[str, float] = Field(default_factory=dict, exclude=True)
+
+
+class AdminMatchResponse(MatchResponse):
+    scores: dict[str, float]
 
 
 class AuthUser(BaseModel):

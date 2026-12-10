@@ -180,41 +180,6 @@ def test_matching_applies_budget_as_eligibility_filter(monkeypatch) -> None:
     assert all(item["price_from"] <= 25 for item in response.json()["items"])
 
 
-def test_matching_uses_fixed_rating_then_response_order() -> None:
-    def coach(coach_id: str, *, rating: float, reviews: int, responds_now: bool) -> CoachSummary:
-        return CoachSummary(
-            id=coach_id,
-            name=coach_id,
-            specialty="Muay Thai",
-            category="martial",
-            mode=ServiceMode.in_person,
-            city="Madrid",
-            rating=rating,
-            reviews=reviews,
-            price_from=30,
-            next_slot="Mañana",
-            responds_now=responds_now,
-            verified=True,
-        )
-
-    result = main_module.rank_coaches(
-        [
-            coach("fast-lower-rating", rating=4.8, reviews=100, responds_now=True),
-            coach("slow-best-rating", rating=5.0, reviews=20, responds_now=False),
-            coach("slow-tie", rating=4.9, reviews=30, responds_now=False),
-            coach("fast-tie", rating=4.9, reviews=30, responds_now=True),
-        ],
-        MatchRequest(category="martial", subcategory="Muay Thai", city="Madrid"),
-    )
-
-    assert [item.id for item in result.items] == [
-        "slow-best-rating",
-        "fast-tie",
-        "slow-tie",
-        "fast-lower-rating",
-    ]
-
-
 def test_matching_checks_every_active_service_specialty() -> None:
     coach = CoachSummary(
         id="juanma", name="Juanma el mejor", specialty="Soy el mejor",
@@ -279,6 +244,7 @@ def test_remote_coach_uses_parent_category_and_only_verified_profiles(monkeypatc
     coach_query = next(item for item in database.selects if item[0] == "coach_profiles")
     assert coach_query[2]["verification_status"] == "eq.verified"
     assert "stripe_account_id" not in coach_query[1]
+    assert "matching_metrics_for_coach(" in coach_query[1]
     assert not coach_query[1].startswith("*")
 
 

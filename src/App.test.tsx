@@ -151,6 +151,40 @@ describe('CoachConnect', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
   })
 
+  it('preserves the matching session when changing mode or returning from a training', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        items: [
+          { id: 'marcos-sanz', name: 'Marcos Sanz', specialty: 'Fuerza con Marcos', category: 'fitness', mode: 'hibrido',
+            city: 'Madrid', rating: 4.9, reviews: 20, price_from: 30, verified: true, responds_now: false, specialties: [], languages: [], match_reasons: [] },
+          { id: 'ines-martin', name: 'Inés Martín', specialty: 'Fuerza con Inés', category: 'fitness', mode: 'hibrido',
+            city: 'Madrid', rating: 4.9, reviews: 20, price_from: 30, verified: true, responds_now: false, specialties: [], languages: [], match_reasons: [] },
+        ],
+        relaxed_filter: null,
+      }),
+    } as Response)
+    window.history.pushState({}, '', '/buscar?category=fitness')
+    render(<App />)
+
+    const result = await screen.findByRole('link', { name: /fuerza con marcos/i })
+    const sessionId = new URLSearchParams(window.location.search).get('sid')
+    expect(sessionId).toMatch(/^[a-f0-9]{32}$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Online' }))
+    expect(new URLSearchParams(window.location.search).get('sid')).toBe(sessionId)
+    fireEvent.click(result)
+    const back = await screen.findByRole('link', { name: /volver a resultados/i })
+    expect(back).toHaveAttribute('href', expect.stringContaining(`sid=${sessionId}`))
+    fireEvent.click(back)
+    expect(await screen.findAllByRole('link', { name: /fuerza con (marcos|inés)/i })).toEqual([
+      screen.getByRole('link', { name: /fuerza con marcos/i }),
+      screen.getByRole('link', { name: /fuerza con inés/i }),
+    ])
+    const searchCalls = fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/matching/search'))
+    expect(searchCalls.length).toBeGreaterThan(1)
+    expect(searchCalls.every(([, options]) => JSON.parse(String(options?.body)).search_session_id === sessionId)).toBe(true)
+  })
+
   it('moves directly from specialty to mode without asking for a goal', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('radio', { name: /danza & movimiento/i }))
