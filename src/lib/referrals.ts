@@ -55,6 +55,7 @@ const REFERRAL_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{2,22}[A-Z0-9]$/
 
 let referralCache: { userId: string; expiresAt: number; promise: Promise<MyReferralState>; data?: MyReferralState } | undefined
 let claimInFlight: { userId: string; promise: Promise<ReferralAttributionRecord | null> } | undefined
+const settledClaimUsers = new Set<string>()
 let pendingWelcomeMemory: { userId: string; code: string } | null = null
 
 export function normalizeReferralCodeInput(raw?: string | null): string | null {
@@ -372,6 +373,11 @@ export function clearPendingReferralWelcome() {
   }
 }
 
+export function resetReferralClaimSession() {
+  settledClaimUsers.clear()
+  clearPendingReferralWelcome()
+}
+
 export function clearReferralCache() {
   referralCache = undefined
 }
@@ -434,6 +440,7 @@ export async function claimPendingReferralOnLogin(
 ): Promise<ReferralAttributionRecord | null> {
   const key = userId || '__anonymous__'
   if (claimInFlight?.userId === key) return claimInFlight.promise
+  if (userId && settledClaimUsers.has(userId)) return null
 
   const pending = getEffectivePendingReferral(userMetadata)
   if (!pending) return null
@@ -441,14 +448,18 @@ export async function claimPendingReferralOnLogin(
   const promise: Promise<ReferralAttributionRecord | null> = (async () => {
     try {
       const result = await claimReferralCode(pending)
+      if (userId) settledClaimUsers.add(userId)
       if (result.claimed && !result.already_attributed && result.attribution?.referral_code_used) {
-        if (userId) savePendingReferralWelcome(userId, result.attribution.referral_code_used)
+        const code = result.attribution.referral_code_used
+        if (userId) savePendingReferralWelcome(userId, code)
+        emitReferralClaimed(code)
         return result.attribution
       }
       return null
     } catch (error) {
       // Clear permanently invalid/self/expired local referrals so we don't retry forever.
       if (error instanceof ApiError && [404, 409, 410, 422].includes(error.status)) {
+        if (userId) settledClaimUsers.add(userId)
         clearAllPendingReferrals()
       }
       return null

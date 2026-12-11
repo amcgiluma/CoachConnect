@@ -8,6 +8,7 @@ import {
   clearPendingReferralWelcome,
   getEffectivePendingReferral,
   readPendingReferralWelcome,
+  resetReferralClaimSession,
   saveManualReferralCode,
 } from './referrals'
 
@@ -29,7 +30,7 @@ describe('referral attribution persistence and URL building', () => {
 
   afterEach(() => {
     clearAllPendingReferrals()
-    clearPendingReferralWelcome()
+    resetReferralClaimSession()
     vi.clearAllMocks()
   })
 

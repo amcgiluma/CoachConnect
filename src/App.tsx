@@ -68,6 +68,7 @@ import {
   prefetchMyReferralState,
   readPendingReferralWelcome,
   REFERRAL_CLAIMED_EVENT,
+  resetReferralClaimSession,
   savePendingReferralWelcome,
 } from './lib/referrals'
 import { hasSupabase, supabase } from './lib/supabase'
@@ -560,7 +561,6 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   const [welcomeReferralCode, setWelcomeReferralCode] = useState<string | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [authReturn, setAuthReturn] = useState(pendingAuthReturn)
-  const claimedReferralForRef = useRef<string | null>(null)
   useEffect(() => {
     captureReferralFromLocation(location.pathname, location.search)
   }, [location.pathname, location.search])
@@ -577,16 +577,13 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   useEffect(() => {
     if (loading) return
     if (!user?.id) {
-      claimedReferralForRef.current = null
-      clearPendingReferralWelcome()
+      resetReferralClaimSession()
       return
     }
     const savedWelcome = readPendingReferralWelcome(user.id)
     if (savedWelcome) {
       setWelcomeReferralCode(savedWelcome)
     }
-    if (claimedReferralForRef.current === user.id) return
-    claimedReferralForRef.current = user.id
     let active = true
     void claimPendingReferralOnLogin(user.user_metadata as Record<string, unknown> | undefined, user.id)
       .then((attribution) => {
