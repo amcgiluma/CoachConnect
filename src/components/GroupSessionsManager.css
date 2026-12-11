@@ -1,6 +1,7 @@
 .group-manager {
   display: grid;
   gap: 16px;
+  margin-top: 28px;
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -55,15 +56,15 @@
   white-space: nowrap;
 }
 
-.group-manager-head-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.group-manager-nav-row {
+  display: grid;
+  gap: 10px;
 }
 
 .group-view-tabs {
   display: inline-flex;
+  justify-self: start;
+  flex-wrap: wrap;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -539,10 +540,102 @@
   opacity: 0.85;
 }
 
+.group-day-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 9px;
+}
+
+.group-day-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acid-deep);
+}
+
+.group-day-dot.is-confirmed {
+  background: var(--success-ink);
+}
+
+.group-day-dot.is-urgent {
+  background: var(--warning-ink);
+}
+
+.group-month-day.is-selected .group-day-dot {
+  background: currentColor;
+}
+
+.group-day-dots small {
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .group-day-detail {
   display: grid;
   gap: 10px;
   min-width: 0;
+}
+
+.group-day-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.group-day-switcher button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: left;
+  max-width: 100%;
+}
+
+.group-day-switcher button strong {
+  color: var(--ink);
+  font-weight: 700;
+  flex: none;
+}
+
+.group-day-switcher button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.group-day-switcher button small {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  flex: none;
+}
+
+.group-day-switcher button.is-active {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+}
+
+.group-day-switcher button.is-active strong,
+.group-day-switcher button.is-active span {
+  color: var(--on-action);
+}
+
+.group-day-switcher button.is-active small {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: var(--on-action);
 }
 
 .group-day-empty {
@@ -591,16 +684,28 @@
 .group-session-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+}
+
+.group-session-heading {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.group-session-service-eyebrow {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .group-session-date {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 7px;
+  gap: 8px;
 }
 
 .group-session-date strong {

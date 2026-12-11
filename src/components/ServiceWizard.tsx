@@ -435,12 +435,23 @@ export function ServiceWizard({
     return Object.keys(errors).length === 0
   }
 
+  const wizardRef = useRef<HTMLFormElement | null>(null)
+  const scrollWizardToTop = () => {
+    requestAnimationFrame(() => {
+      const node = wizardRef.current
+      if (node && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+    })
+  }
+
   const goNext = (event?: React.MouseEvent<HTMLButtonElement>) => {
     event?.preventDefault()
     if (!validateStep(step)) return
     const nextStep = (step + 1) as 2 | 3
     setMaxUnlocked((current) => (nextStep > current ? nextStep : current))
     setStep(nextStep)
+    scrollWizardToTop()
   }
 
   const jumpToStep = (target: 1 | 2 | 3) => {
@@ -449,6 +460,7 @@ export function ServiceWizard({
     if (target > step && !validateStep(step)) return
     setStepError('')
     setStep(target)
+    scrollWizardToTop()
   }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -597,7 +609,7 @@ export function ServiceWizard({
           : `${recurringScheduleMode === 'flexible' ? 'Plan flexible' : `Serie ${cadenceWeeks === 2 ? 'quincenal' : 'semanal'}`} de ${packageSize} sesiones`
 
   return (
-    <form className="service-wizard" onSubmit={handleSubmit} noValidate>
+    <form ref={wizardRef} className="service-wizard" onSubmit={handleSubmit} noValidate>
       <header className="service-wizard-head">
         <div>
           <h3>{isEditing ? (editing?.name ? `Editar ${editing.name}` : 'Editar servicio') : 'Nuevo servicio'}</h3>
@@ -1669,6 +1681,7 @@ export function ServiceWizard({
               onClick={() => {
                 setStepError('')
                 setStep((step - 1) as 1 | 2)
+                scrollWizardToTop()
               }}
             >
               <ArrowLeft aria-hidden="true" /> Paso anterior

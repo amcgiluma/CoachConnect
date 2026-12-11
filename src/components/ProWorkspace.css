@@ -1084,6 +1084,7 @@
   background: var(--surface);
   padding: 24px;
   margin-bottom: 24px;
+  scroll-margin-top: 84px;
   display: grid;
   gap: 24px;
 }

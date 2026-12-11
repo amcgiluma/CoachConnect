@@ -142,6 +142,7 @@ export function GroupSessionsManager({
   // Calendar selection state
   const [monthAnchor, setMonthAnchor] = useState<Date | null>(null)
   const [selectedDayKey, setSelectedDayKey] = useState('')
+  const [selectedSessionId, setSelectedSessionId] = useState('')
   const [expandedRosterIds, setExpandedRosterIds] = useState<Record<string, boolean>>({})
   const [busySessionId, setBusySessionId] = useState<string | null>(null)
   const [deletingScheduleId, setDeletingScheduleId] = useState<string | null>(null)
@@ -281,6 +282,13 @@ export function GroupSessionsManager({
     [effectiveSelectedDay, sessionsByDay],
   )
 
+  const activeDaySession = useMemo(() => {
+    if (!selectedDaySessions.length) return null
+    return selectedDaySessions.find((s) => s.id === selectedSessionId) || selectedDaySessions[0]
+  }, [selectedDaySessions, selectedSessionId])
+
+  const showingCombinedServices = hasMultipleServices && filterServiceId === 'all'
+
   const monthCells = useMemo(() => {
     const year = effectiveAnchor.getFullYear()
     const month = effectiveAnchor.getMonth()
@@ -317,6 +325,7 @@ export function GroupSessionsManager({
     const dt = new Date(session.starts_at)
     setMonthAnchor(new Date(dt.getFullYear(), dt.getMonth(), 1))
     setSelectedDayKey(dayKeyFromIso(session.starts_at))
+    setSelectedSessionId(session.id)
     setActiveTab('calendar')
   }
 
@@ -464,75 +473,73 @@ export function GroupSessionsManager({
           )}
         </div>
 
-        <div className="group-manager-head-actions">
-          <div className="group-view-tabs" role="tablist" aria-label="Vistas de sesiones grupales">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'calendar'}
-              className={activeTab === 'calendar' ? 'is-active' : ''}
-              onClick={() => setActiveTab('calendar')}
-            >
-              <CalendarDays aria-hidden="true" /> Calendario
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'schedules'}
-              className={activeTab === 'schedules' ? 'is-active' : ''}
-              onClick={() => setActiveTab('schedules')}
-            >
-              <Repeat aria-hidden="true" /> Repeticiones{filteredSchedules.length > 0 ? ` (${filteredSchedules.length})` : ''}
-            </button>
-            {pastOrCancelledSessions.length > 0 && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'history'}
-                className={activeTab === 'history' ? 'is-active' : ''}
-                onClick={() => setActiveTab('history')}
-              >
-                <History aria-hidden="true" /> Historial ({pastOrCancelledSessions.length})
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className={`group-add-toggle${showComposer ? ' is-open' : ''}`}
-            aria-expanded={showComposer}
-            onClick={() => setComposerOpen((current) => !current)}
-          >
-            {showComposer ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
-            {showComposer ? 'Cerrar' : 'Añadir fechas'}
-          </button>
-        </div>
+        <button
+          type="button"
+          className={`group-add-toggle${showComposer ? ' is-open' : ''}`}
+          aria-expanded={showComposer}
+          onClick={() => setComposerOpen((current) => !current)}
+        >
+          {showComposer ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
+          {showComposer ? 'Cerrar' : 'Añadir fechas'}
+        </button>
       </div>
 
-      {hasMultipleServices && data && (
-        <div className="group-service-filter-bar" role="group" aria-label="Filtrar por entrenamiento grupal">
+      <div className="group-manager-nav-row">
+        <div className="group-view-tabs" role="tablist" aria-label="Vistas de sesiones grupales">
           <button
             type="button"
-            className={filterServiceId === 'all' ? 'is-active' : ''}
-            onClick={() => setFilterServiceId('all')}
+            role="tab"
+            aria-selected={activeTab === 'calendar'}
+            className={activeTab === 'calendar' ? 'is-active' : ''}
+            onClick={() => setActiveTab('calendar')}
           >
-            Todos ({data.sessions.filter((s) => ['open', 'awaiting_coach_decision', 'confirmed', 'confirmed_reduced'].includes(s.status) && new Date(s.ends_at).getTime() >= Date.now()).length})
+            <CalendarDays aria-hidden="true" /> Calendario
           </button>
-          {data.services.map((svc) => (
-            <button
-              key={svc.id}
-              type="button"
-              className={filterServiceId === svc.id ? 'is-active' : ''}
-              onClick={() => {
-                setFilterServiceId(svc.id)
-                setServiceId(svc.id)
-              }}
-            >
-              {svc.name}
-            </button>
-          ))}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'schedules'}
+            className={activeTab === 'schedules' ? 'is-active' : ''}
+            onClick={() => setActiveTab('schedules')}
+          >
+            <Repeat aria-hidden="true" /> Repeticiones ({filteredSchedules.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'history'}
+            className={activeTab === 'history' ? 'is-active' : ''}
+            onClick={() => setActiveTab('history')}
+          >
+            <History aria-hidden="true" /> Historial ({pastOrCancelledSessions.length})
+          </button>
         </div>
-      )}
+
+        {hasMultipleServices && data && (
+          <div className="group-service-filter-bar" role="group" aria-label="Filtrar por entrenamiento grupal">
+            <button
+              type="button"
+              className={filterServiceId === 'all' ? 'is-active' : ''}
+              onClick={() => setFilterServiceId('all')}
+            >
+              Todos ({data.sessions.filter((s) => ['open', 'awaiting_coach_decision', 'confirmed', 'confirmed_reduced'].includes(s.status) && new Date(s.ends_at).getTime() >= Date.now()).length})
+            </button>
+            {data.services.map((svc) => (
+              <button
+                key={svc.id}
+                type="button"
+                className={filterServiceId === svc.id ? 'is-active' : ''}
+                onClick={() => {
+                  setFilterServiceId(svc.id)
+                  setServiceId(svc.id)
+                }}
+              >
+                {svc.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {urgentSessions.length > 0 && (
         <div className="group-urgent-strip" role="alert">
@@ -785,13 +792,34 @@ export function GroupSessionsManager({
                         hasUrgent ? 'is-urgent' : '',
                         hasConfirmed ? 'is-confirmed' : '',
                       ].filter(Boolean).join(' ')}
-                      onClick={() => setSelectedDayKey(cell.key)}
+                      onClick={() => {
+                        setSelectedDayKey(cell.key)
+                        setSelectedSessionId(cell.sessions[0]?.id || '')
+                      }}
                     >
                       <span className="group-day-num">{cell.dayNum}</span>
                       {hasSessions && (
-                        <span className="group-day-badge">
-                          {cell.sessions.length > 1 ? `${cell.sessions.length} ses.` : `${totalTaken}/${totalMax}`}
-                        </span>
+                        showingCombinedServices ? (
+                          <span className="group-day-dots" aria-hidden="true">
+                            {cell.sessions.slice(0, 3).map((s) => (
+                              <span
+                                key={s.id}
+                                className={`group-day-dot${
+                                  s.status === 'awaiting_coach_decision'
+                                    ? ' is-urgent'
+                                    : s.status === 'confirmed' || s.status === 'confirmed_reduced'
+                                      ? ' is-confirmed'
+                                      : ''
+                                }`}
+                              />
+                            ))}
+                            {cell.sessions.length > 3 && <small>+{cell.sessions.length - 3}</small>}
+                          </span>
+                        ) : (
+                          <span className="group-day-badge">
+                            {totalTaken}/{totalMax}
+                          </span>
+                        )
                       )}
                     </button>
                   )
@@ -800,7 +828,7 @@ export function GroupSessionsManager({
             </div>
 
             <div className="group-day-detail">
-              {selectedDaySessions.length === 0 ? (
+              {!activeDaySession ? (
                 <div className="group-day-empty">
                   <p>Sin sesiones en este día.</p>
                   {upcomingSessions[0] && (
@@ -810,143 +838,174 @@ export function GroupSessionsManager({
                   )}
                 </div>
               ) : (
-                selectedDaySessions.map((session) => {
-                  const { day, time } = formatGroupDateRange(session.starts_at, session.ends_at)
-                  const status = groupStatusMeta(session)
-                  const svc = servicesById.get(session.service_id)
-                  const fillPercent = Math.min(100, Math.round((session.seats_taken / Math.max(1, session.max_participants)) * 100))
-                  const minPercent = Math.min(100, Math.round((session.min_participants / Math.max(1, session.max_participants)) * 100))
-                  const rosterOpen = Boolean(expandedRosterIds[session.id])
-                  const attendees = session.attendees || []
-                  const optInCount = session.reduced_opt_in_count || 0
-                  const isBusy = busySessionId === session.id
-                  const needsDecision = session.status === 'awaiting_coach_decision'
-
-                  return (
-                    <article
-                      key={session.id}
-                      className={`group-session-row${needsDecision ? ' needs-decision' : ''}`}
-                    >
-                      <div className="group-session-main">
-                        <div className="group-session-top">
-                          <div className="group-session-date">
-                            <strong>{day}</strong>
-                            <span>{time}</span>
-                            {hasMultipleServices && (
-                              <small>· {session.service_name || svc?.name || 'Sesión grupal'}</small>
-                            )}
-                          </div>
-                          <div className="group-session-actions-top">
-                            <span className={`group-status-pill tone-${status.tone}`}>{status.label}</span>
-                            <ShareReferralButton
-                              path={session.share_path}
-                              title={`${session.service_name || svc?.name || 'Sesión grupal'} · ${day}`}
-                              ariaLabel={`Compartir sesión del ${day} ${time}`}
-                              compact
-                            />
-                          </div>
-                        </div>
-
-                        <div className="group-capacity-meter">
-                          <div className="group-capacity-track">
-                            <span className="group-capacity-fill" style={{ width: `${fillPercent}%` }} />
-                            <span className="group-capacity-min-mark" style={{ left: `${minPercent}%` }} />
-                          </div>
-                          <div className="group-capacity-numbers">
-                            <span>
-                              <Users aria-hidden="true" />
-                              {session.confirmed_count}/{session.max_participants} confirmadas
-                              {session.pending_count > 0 ? ` (+${session.pending_count} en pago)` : ''}
-                            </span>
-                            <small>Mín. {session.min_participants} · {formatCentsEur(session.price_cents)}/plaza</small>
-                          </div>
-                        </div>
-
-                        <div className="group-session-deadlines">
-                          <span>
-                            <Clock3 aria-hidden="true" />
-                            Aviso: {formatShortDateTime(session.min_check_at)}
-                          </span>
-                          <span>
-                            Límite: {formatShortDateTime(session.final_confirm_at)}
-                          </span>
-                        </div>
-
-                        {needsDecision && (
-                          <div className="group-decision-banner" role="status">
-                            <AlertCircle aria-hidden="true" />
-                            <span>
-                              No se alcanzó el mínimo ({session.confirmed_count}/{session.min_participants}).{' '}
-                              {optInCount > 0
-                                ? `${optInCount} ${optInCount === 1 ? 'persona acepta' : 'personas aceptan'} entrenar con menos gente.`
-                                : 'Ningún inscrito marcó grupo reducido.'}
-                            </span>
-                          </div>
-                        )}
-
-                        <div className="group-session-controls">
+                <>
+                  {selectedDaySessions.length > 1 && (
+                    <div className="group-day-switcher" role="tablist" aria-label="Sesiones del día">
+                      {selectedDaySessions.map((item) => {
+                        const { time: itemTime } = formatGroupDateRange(item.starts_at, item.ends_at)
+                        const itemSvc = servicesById.get(item.service_id)
+                        const isActive = item.id === activeDaySession.id
+                        return (
                           <button
+                            key={item.id}
                             type="button"
-                            className="group-roster-toggle"
-                            aria-expanded={rosterOpen}
-                            onClick={() =>
-                              setExpandedRosterIds((current) => ({ ...current, [session.id]: !current[session.id] }))
-                            }
+                            role="tab"
+                            aria-selected={isActive}
+                            className={isActive ? 'is-active' : ''}
+                            onClick={() => setSelectedSessionId(item.id)}
                           >
-                            Asistentes ({attendees.length})
-                            <ChevronDown className={rosterOpen ? 'is-open' : ''} aria-hidden="true" />
+                            <strong>{itemTime.split('–')[0]}</strong>
+                            <span>{item.service_name || itemSvc?.name || 'Grupal'}</span>
+                            <small>{item.confirmed_count}/{item.max_participants}</small>
                           </button>
+                        )
+                      })}
+                    </div>
+                  )}
 
-                          <div className="group-decision-buttons">
-                            {['open', 'awaiting_coach_decision'].includes(session.status) && optInCount > 0 && !session.min_met && (
-                              <button
-                                type="button"
-                                className="group-btn-proceed"
-                                disabled={isBusy}
-                                onClick={() => void handleDecision(session, 'proceed_reduced')}
-                              >
-                                <Check aria-hidden="true" /> Impartir con {optInCount}
-                              </button>
-                            )}
+                  {(() => {
+                    const session = activeDaySession
+                    const { day, time } = formatGroupDateRange(session.starts_at, session.ends_at)
+                    const status = groupStatusMeta(session)
+                    const svc = servicesById.get(session.service_id)
+                    const fillPercent = Math.min(100, Math.round((session.seats_taken / Math.max(1, session.max_participants)) * 100))
+                    const minPercent = Math.min(100, Math.round((session.min_participants / Math.max(1, session.max_participants)) * 100))
+                    const rosterOpen = Boolean(expandedRosterIds[session.id])
+                    const attendees = session.attendees || []
+                    const optInCount = session.reduced_opt_in_count || 0
+                    const isBusy = busySessionId === session.id
+                    const needsDecision = session.status === 'awaiting_coach_decision'
+
+                    return (
+                      <article
+                        key={session.id}
+                        className={`group-session-row${needsDecision ? ' needs-decision' : ''}`}
+                      >
+                        <div className="group-session-main">
+                          <div className="group-session-top">
+                            <div className="group-session-heading">
+                              {hasMultipleServices && (
+                                <span className="group-session-service-eyebrow">
+                                  {session.service_name || svc?.name || 'Sesión grupal'}
+                                </span>
+                              )}
+                              <div className="group-session-date">
+                                <strong>{day}</strong>
+                                <span>{time}</span>
+                              </div>
+                            </div>
+                            <div className="group-session-actions-top">
+                              <span className={`group-status-pill tone-${status.tone}`}>{status.label}</span>
+                              <ShareReferralButton
+                                path={session.share_path}
+                                title={`${session.service_name || svc?.name || 'Sesión grupal'} · ${day}`}
+                                ariaLabel={`Compartir sesión del ${day} ${time}`}
+                                compact
+                              />
+                            </div>
+                          </div>
+
+                          <div className="group-capacity-meter">
+                            <div className="group-capacity-track">
+                              <span className="group-capacity-fill" style={{ width: `${fillPercent}%` }} />
+                              <span className="group-capacity-min-mark" style={{ left: `${minPercent}%` }} />
+                            </div>
+                            <div className="group-capacity-numbers">
+                              <span>
+                                <Users aria-hidden="true" />
+                                {session.confirmed_count}/{session.max_participants} confirmadas
+                                {session.pending_count > 0 ? ` (+${session.pending_count} en pago)` : ''}
+                              </span>
+                              <small>Mín. {session.min_participants} · {formatCentsEur(session.price_cents)}/plaza</small>
+                            </div>
+                          </div>
+
+                          <div className="group-session-deadlines">
+                            <span>
+                              <Clock3 aria-hidden="true" />
+                              Aviso: {formatShortDateTime(session.min_check_at)}
+                            </span>
+                            <span>
+                              Límite: {formatShortDateTime(session.final_confirm_at)}
+                            </span>
+                          </div>
+
+                          {needsDecision && (
+                            <div className="group-decision-banner" role="status">
+                              <AlertCircle aria-hidden="true" />
+                              <span>
+                                No se alcanzó el mínimo ({session.confirmed_count}/{session.min_participants}).{' '}
+                                {optInCount > 0
+                                  ? `${optInCount} ${optInCount === 1 ? 'persona acepta' : 'personas aceptan'} entrenar con menos gente.`
+                                  : 'Ningún inscrito marcó grupo reducido.'}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="group-session-controls">
                             <button
                               type="button"
-                              className="group-btn-cancel"
-                              disabled={isBusy}
-                              onClick={() => void handleDecision(session, 'cancel')}
+                              className="group-roster-toggle"
+                              aria-expanded={rosterOpen}
+                              onClick={() =>
+                                setExpandedRosterIds((current) => ({ ...current, [session.id]: !current[session.id] }))
+                              }
                             >
-                              <X aria-hidden="true" /> Cancelar sesión
+                              Asistentes ({attendees.length})
+                              <ChevronDown className={rosterOpen ? 'is-open' : ''} aria-hidden="true" />
                             </button>
+
+                            <div className="group-decision-buttons">
+                              {['open', 'awaiting_coach_decision'].includes(session.status) && optInCount > 0 && !session.min_met && (
+                                <button
+                                  type="button"
+                                  className="group-btn-proceed"
+                                  disabled={isBusy}
+                                  onClick={() => void handleDecision(session, 'proceed_reduced')}
+                                >
+                                  <Check aria-hidden="true" /> Impartir con {optInCount}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="group-btn-cancel"
+                                disabled={isBusy}
+                                onClick={() => void handleDecision(session, 'cancel')}
+                              >
+                                <X aria-hidden="true" /> Cancelar sesión
+                              </button>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {rosterOpen && (
-                        <div className="group-roster-list">
-                          {attendees.length === 0 ? (
-                            <p className="group-roster-empty">Sin inscripciones todavía.</p>
-                          ) : (
-                            attendees.map((att) => (
-                              <div key={att.booking_id} className="group-roster-item">
-                                <span className="group-roster-avatar" aria-hidden="true">
-                                  {att.display_name.slice(0, 2).toUpperCase()}
-                                </span>
-                                <strong>{att.display_name}</strong>
-                                <span className="group-roster-status">
-                                  {att.status === 'confirmed' ? 'Confirmada' : att.status === 'pending_payment' ? 'Pago en curso' : att.status}
-                                </span>
-                                {att.accept_reduced_group && (
-                                  <span className="group-roster-optin">
-                                    <Check aria-hidden="true" /> Acepta grupo reducido
+                        {rosterOpen && (
+                          <div className="group-roster-list">
+                            {attendees.length === 0 ? (
+                              <p className="group-roster-empty">Sin inscripciones todavía.</p>
+                            ) : (
+                              attendees.map((att) => (
+                                <div key={att.booking_id} className="group-roster-item">
+                                  <span className="group-roster-avatar" aria-hidden="true">
+                                    {att.display_name.slice(0, 2).toUpperCase()}
                                   </span>
-                                )}
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      )}
-                    </article>
-                  )
-                })
+                                  <strong>{att.display_name}</strong>
+                                  <span className="group-roster-status">
+                                    {att.status === 'confirmed' ? 'Confirmada' : att.status === 'pending_payment' ? 'Pago en curso' : att.status}
+                                  </span>
+                                  {att.accept_reduced_group && (
+                                    <span className="group-roster-optin">
+                                      <Check aria-hidden="true" /> Acepta grupo reducido
+                                    </span>
+                                  )}
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })()}
+                </>
               )}
             </div>
           </div>
@@ -998,6 +1057,8 @@ export function GroupSessionsManager({
             </p>
           </div>
         )
+      ) : pastOrCancelledSessions.length === 0 ? (
+        <p className="group-manager-empty">Sin sesiones pasadas ni canceladas.</p>
       ) : (
         <div className="group-history-list">
           {pastOrCancelledSessions.map((session) => {
