@@ -164,4 +164,14 @@ describe('referral attribution persistence and URL building', () => {
     clearPendingReferralWelcome()
     expect(readPendingReferralWelcome('u-strict')).toBeNull()
   })
+
+  it('preserves referrer program context (rp=coach / rp=client) through share URLs and capture', () => {
+    const url = buildShareUrl('/entrenadores/111', 'marcos-pro', 'https://coachconnect.es', 'coach')
+    expect(url).toBe('https://coachconnect.es/entrenadores/111?ref=MARCOS-PRO&rp=coach')
+
+    const captured = captureReferralFromLocation('/entrenadores/111', '?ref=MARCOS-PRO&rp=coach')
+    expect(captured?.referrerProgram).toBe('coach')
+    expect(captured?.landingPath).toBe('/entrenadores/111')
+    expect(getEffectivePendingReferral()?.referrerProgram).toBe('coach')
+  })
 })

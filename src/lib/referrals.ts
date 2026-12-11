@@ -8,12 +8,50 @@ export type ReferralLandingKind =
   | 'discipline'
   | 'generic'
 
+export type ReferralProgram = 'client' | 'coach'
+
+export const REFERRAL_CODE_PREFIX: Record<ReferralProgram, string> = {
+  client: 'CLI-',
+  coach: 'COA-',
+}
+
+export function stripReferralPrefix(code: string, program: ReferralProgram): string {
+  const upper = (code || '').trim().toUpperCase()
+  const prefix = REFERRAL_CODE_PREFIX[program]
+  return upper.startsWith(prefix) ? upper.slice(prefix.length) : upper
+}
+
+export function normalizeReferralCodeForProgram(
+  raw: string | null | undefined,
+  program: ReferralProgram,
+): string | null {
+  const cleaned = (raw ?? '').trim().toUpperCase()
+  if (!cleaned) return null
+  const prefix = REFERRAL_CODE_PREFIX[program]
+  const otherPrefix = program === 'client' ? REFERRAL_CODE_PREFIX.coach : REFERRAL_CODE_PREFIX.client
+  if (cleaned.startsWith(otherPrefix)) return null
+  const suffix = cleaned.startsWith(prefix) ? cleaned.slice(prefix.length) : cleaned
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,18}[A-Z0-9]$/.test(suffix)) return null
+  return `${prefix}${suffix}`
+}
+
+export function formatCoachQualificationCopy(minSessions: number, minClients: number): string {
+  if (minSessions <= 1 && minClients <= 1) {
+    return 'Cuando verifique su perfil y complete su primera sesión pagada.'
+  }
+  if (minClients <= 1) {
+    return `Cuando verifique su perfil y complete ${minSessions} sesiones pagadas.`
+  }
+  return `Cuando verifique su perfil e imparta ${minSessions} sesiones a ${minClients} clientes distintos.`
+}
+
 export type StoredReferral = {
   code: string
   source: 'manual' | 'link' | 'metadata'
   capturedAt: string
   landingPath: string
   landingKind: ReferralLandingKind
+  referrerProgram?: ReferralProgram
 }
 
 export type ReferralAttributionRecord = {
@@ -22,8 +60,8 @@ export type ReferralAttributionRecord = {
   invited_user_id: string
   referral_code_used: string
   attribution_source: 'manual' | 'link' | 'metadata'
-  referrer_program: 'client' | 'coach'
-  invited_role: 'client' | 'coach'
+  referrer_program: ReferralProgram
+  invited_role: ReferralProgram
   landing_path: string
   landing_kind: ReferralLandingKind
   status: 'attributed' | 'qualified' | 'reward_blocked' | 'revoked'
@@ -31,6 +69,109 @@ export type ReferralAttributionRecord = {
   blocked_notice?: string | null
   revoked_reason?: string | null
   created_at: string
+}
+
+export type ReferralMilestoneItem = {
+  threshold: number
+  code: string
+  label: string
+  icon_key: string
+  reached: boolean
+  credit_cents: number
+  configured_credit_cents: number
+  benefit?: string | null
+  permanent?: boolean
+}
+
+export type ReferralInvitationItem = {
+  id: string
+  label: string
+  invited_role: ReferralProgram
+  status: 'attributed' | 'qualified' | 'reward_blocked' | 'revoked'
+  reward_cents: number
+  expected_reward_cents: number
+  blocked_notice?: string | null
+  revoked_reason?: string | null
+  qualified_at?: string | null
+  created_at: string
+  coach_progress?: {
+    verified: boolean
+    valid_sessions: number
+    min_sessions: number
+    distinct_clients: number
+    min_clients: number
+  } | null
+}
+
+export type ReferralProgramSummary = {
+  total_invited: number
+  clients_invited: number
+  coaches_invited: number
+  total_qualified: number
+  pending_count: number
+  blocked_or_revoked_count: number
+  current_level: {
+    threshold: number
+    code: string
+    label: string
+    icon_key: string
+  } | null
+  milestones: ReferralMilestoneItem[]
+  invitations: ReferralInvitationItem[]
+}
+
+export type ClientReferralProgram = ReferralProgramSummary & {
+  code?: string
+  is_custom?: boolean
+  earned_cents: number
+  entitlements: {
+    shared_stats: boolean
+    private_challenges: boolean
+    together_wrapped: boolean
+    permanent_referente: boolean
+  }
+}
+
+export type CoachReferralCreditUse = {
+  payment_id: string
+  booking_id?: string | null
+  package_id?: string | null
+  credit_cents: number
+  status: string
+  created_at: string
+}
+
+export type CoachReferralProgram = ReferralProgramSummary & {
+  code?: string
+  is_custom?: boolean
+  commission_credit_balance_cents: number
+  commission_credit_earned_cents: number
+  commission_credit_used_cents: number
+  apply_commission_credit: boolean
+  advanced_promo_kit_unlocked: boolean
+  recent_credit_uses: CoachReferralCreditUse[]
+}
+
+export type ReferralPublicConfig = {
+  client_to_client_referrer_cents: number
+  client_to_client_invited_cents: number
+  client_to_coach_referrer_cents: number
+  client_to_coach_invited_cents: number
+  coach_to_client_referrer_cents: number
+  coach_to_client_invited_cents: number
+  coach_to_coach_referrer_cents: number
+  coach_to_coach_invited_cents: number
+  coach_qualifying_min_sessions: number
+  coach_qualifying_min_clients: number
+}
+
+export type PublicReferralRecognition = {
+  code: string
+  label: string
+  icon_key: string
+  threshold: number
+  permanent?: boolean
+  achieved_at?: string | null
 }
 
 export type MyReferralState = {
@@ -44,6 +185,9 @@ export type MyReferralState = {
     pending_count: number
     blocked_or_revoked_count: number
   }
+  config?: ReferralPublicConfig
+  client_program?: ClientReferralProgram
+  coach_program?: CoachReferralProgram | null
 }
 
 const LINK_STORAGE_KEY = 'coachconnect-referral-link-v1'
@@ -112,6 +256,9 @@ function readStorage(key: string): StoredReferral | null {
       capturedAt: parsed.capturedAt,
       landingPath: typeof parsed.landingPath === 'string' ? parsed.landingPath : '',
       landingKind: parsed.landingKind || 'generic',
+      ...(parsed.referrerProgram === 'client' || parsed.referrerProgram === 'coach'
+        ? { referrerProgram: parsed.referrerProgram }
+        : {}),
     }
   } catch {
     return null
@@ -145,6 +292,9 @@ function readCookie(): StoredReferral | null {
       capturedAt: parsed.capturedAt,
       landingPath: typeof parsed.landingPath === 'string' ? parsed.landingPath : '',
       landingKind: parsed.landingKind || 'generic',
+      ...(parsed.referrerProgram === 'client' || parsed.referrerProgram === 'coach'
+        ? { referrerProgram: parsed.referrerProgram }
+        : {}),
     }
   } catch {
     return null
@@ -177,8 +327,12 @@ export function captureReferralFromLocation(pathname: string, search: string): S
   const code = normalizeReferralCodeInput(raw)
   if (!code) return null
 
+  const rp = params.get('rp')
+  const referrerProgram: ReferralProgram | undefined = rp === 'coach' || rp === 'client' ? rp : undefined
+
   const cleanParams = new URLSearchParams(params)
   cleanParams.delete('ref')
+  cleanParams.delete('rp')
   const cleanSearch = cleanParams.size ? `?${cleanParams}` : ''
   const record: StoredReferral = {
     code,
@@ -186,6 +340,7 @@ export function captureReferralFromLocation(pathname: string, search: string): S
     capturedAt: new Date().toISOString(),
     landingPath: `${pathname}${cleanSearch}`.slice(0, 500),
     landingKind: classifyLanding(pathname, search),
+    ...(referrerProgram ? { referrerProgram } : {}),
   }
   writeStorage(LINK_STORAGE_KEY, record)
   writeCookie(record)
@@ -256,12 +411,16 @@ export function getEffectivePendingReferral(userMetadata?: Record<string, unknow
     const metaKind = (typeof userMetadata?.referral_landing_kind === 'string'
       ? userMetadata.referral_landing_kind
       : 'generic') as ReferralLandingKind
+    const rawProgram = userMetadata?.referral_referrer_program
+    const referrerProgram: ReferralProgram | undefined =
+      rawProgram === 'client' || rawProgram === 'coach' ? rawProgram : undefined
     return {
       code: metaCode,
       source: metaSource,
       capturedAt: new Date().toISOString(),
       landingPath: metaPath,
       landingKind: metaKind,
+      ...(referrerProgram ? { referrerProgram } : {}),
     }
   }
 
@@ -281,13 +440,23 @@ export function clearAllPendingReferrals() {
   clearCookie()
 }
 
-export function buildShareUrl(path: string, referralCode?: string | null, origin?: string): string {
+export function buildShareUrl(
+  path: string,
+  referralCode?: string | null,
+  origin?: string,
+  program?: ReferralProgram,
+): string {
   const baseOrigin = origin || (typeof window !== 'undefined' ? window.location.origin : 'https://coachconnect.es')
   const url = new URL(path, baseOrigin)
   url.searchParams.delete('sid')
   const code = normalizeReferralCodeInput(referralCode)
-  if (code) url.searchParams.set('ref', code)
-  else url.searchParams.delete('ref')
+  if (code) {
+    url.searchParams.set('ref', code)
+    if (program) url.searchParams.set('rp', program)
+  } else {
+    url.searchParams.delete('ref')
+    url.searchParams.delete('rp')
+  }
   return url.toString()
 }
 
@@ -313,9 +482,15 @@ export function getCachedReferralState(userId?: string | null): MyReferralState 
   return referralCache.data ?? null
 }
 
-export function getCachedReferralCode(userId?: string | null): string | null {
-  if (!userId || referralCache?.userId !== userId) return null
-  return referralCache.data?.code ?? null
+export function getCachedReferralCode(
+  userId?: string | null,
+  program: ReferralProgram = 'client',
+): string | null {
+  if (!userId || referralCache?.userId !== userId || !referralCache.data) return null
+  if (program === 'coach') {
+    return referralCache.data.coach_program?.code ?? referralCache.data.code ?? null
+  }
+  return referralCache.data.client_program?.code ?? referralCache.data.code ?? null
 }
 
 function getSafeSessionStorage(): Storage | null {
@@ -382,13 +557,61 @@ export function clearReferralCache() {
   referralCache = undefined
 }
 
-export async function updateMyReferralCode(userId: string, code: string): Promise<{ code: string; is_custom: boolean }> {
-  const updated = await api<{ code: string; is_custom: boolean }>('/api/v1/referrals/code', {
+export async function updateMyReferralCode(
+  userId: string,
+  code: string,
+  program: ReferralProgram = 'client',
+): Promise<{ code: string; is_custom: boolean; program?: ReferralProgram }> {
+  const updated = await api<{ code: string; is_custom: boolean; program?: ReferralProgram }>('/api/v1/referrals/code', {
     method: 'PATCH',
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, program }),
   })
   if (referralCache?.userId === userId && referralCache.data) {
-    referralCache.data = { ...referralCache.data, code: updated.code, is_custom: updated.is_custom }
+    if (program === 'coach' && referralCache.data.coach_program) {
+      referralCache.data = {
+        ...referralCache.data,
+        coach_program: {
+          ...referralCache.data.coach_program,
+          code: updated.code,
+          is_custom: updated.is_custom,
+        },
+      }
+    } else {
+      referralCache.data = {
+        ...referralCache.data,
+        code: updated.code,
+        is_custom: updated.is_custom,
+        ...(referralCache.data.client_program
+          ? {
+              client_program: {
+                ...referralCache.data.client_program,
+                code: updated.code,
+                is_custom: updated.is_custom,
+              },
+            }
+          : {}),
+      }
+    }
+  }
+  return updated
+}
+
+export async function updateCoachCommissionCreditToggle(
+  userId: string,
+  applyCommissionCredit: boolean,
+): Promise<{ apply_commission_credit: boolean }> {
+  const updated = await api<{ apply_commission_credit: boolean }>('/api/v1/referrals/coach-credit-toggle', {
+    method: 'PATCH',
+    body: JSON.stringify({ apply_commission_credit: applyCommissionCredit }),
+  })
+  if (referralCache?.userId === userId && referralCache.data?.coach_program) {
+    referralCache.data = {
+      ...referralCache.data,
+      coach_program: {
+        ...referralCache.data.coach_program,
+        apply_commission_credit: updated.apply_commission_credit,
+      },
+    }
   }
   return updated
 }
@@ -417,6 +640,7 @@ export async function claimReferralCode(
         source: referral.source,
         landing_path: referral.landingPath,
         landing_kind: referral.landingKind,
+        ...(referral.referrerProgram ? { referrer_program: referral.referrerProgram } : {}),
         captured_at: referral.capturedAt,
         post_signup_manual: Boolean(options?.postSignupManual),
       }),

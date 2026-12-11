@@ -1,25 +1,35 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlertTriangle, Check, Copy, LoaderCircle, Pencil, X } from 'lucide-react'
+import { Link, useInRouterContext } from 'react-router-dom'
+import { AlertTriangle, Briefcase, Check, Copy, LoaderCircle, Pencil, Users, X } from 'lucide-react'
 import { IconGift, IconShare2 } from '@tabler/icons-react'
 import { toast } from 'sonner'
+import { euroPrice } from '../data'
 import {
   buildShareUrl,
   claimReferralCode,
   emitReferralClaimed,
+  formatCoachQualificationCopy,
   getCachedReferralState,
+  normalizeReferralCodeForProgram,
   normalizeReferralCodeInput,
   prefetchMyReferralState,
+  REFERRAL_CODE_PREFIX,
+  stripReferralPrefix,
   updateMyReferralCode,
   type MyReferralState,
 } from '../lib/referrals'
+import { ReferralInvitationsList, ReferralMilestoneRail } from './ReferralProgramTrack'
 import './ReferralCodeCard.css'
 
 export function ReferralCodeCard({ userId }: { userId: string }) {
+  const inRouter = useInRouterContext()
   const initialCached = getCachedReferralState(userId)
   const [state, setState] = useState<MyReferralState | null>(() => initialCached)
   const [settled, setSettled] = useState(() => Boolean(initialCached))
   const [editing, setEditing] = useState(false)
-  const [codeDraft, setCodeDraft] = useState(() => initialCached?.code ?? '')
+  const [codeDraft, setCodeDraft] = useState(() =>
+    stripReferralPrefix(initialCached?.client_program?.code ?? initialCached?.code ?? '', 'client'),
+  )
   const [savingCode, setSavingCode] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
@@ -33,7 +43,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
       .then((next) => {
         if (!active) return
         setState(next)
-        setCodeDraft(next?.code ?? '')
+        setCodeDraft(stripReferralPrefix(next?.client_program?.code ?? next?.code ?? '', 'client'))
         setSettled(true)
       })
       .catch(() => {
@@ -64,12 +74,15 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
     )
   }
 
-  const totalInvited = state.summary?.total_invited ?? 0
-  const qualifiedCount = state.summary?.qualified_count ?? 0
+  const clientProgram = state.client_program
+  const activeClientCode = clientProgram?.code ?? state.code
+  const totalInvited = clientProgram ? clientProgram.total_invited : (state.summary?.total_invited ?? 0)
+  const qualifiedCount = clientProgram ? clientProgram.total_qualified : (state.summary?.qualified_count ?? 0)
+  const config = state.config
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(state.code)
+      await navigator.clipboard.writeText(activeClientCode)
       setCopiedCode(true)
       toast.success('Código copiado')
       window.setTimeout(() => setCopiedCode(false), 1800)
@@ -80,7 +93,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   const copyInviteLink = async () => {
     try {
-      const link = buildShareUrl('/', state.code)
+      const link = buildShareUrl('/', activeClientCode)
       await navigator.clipboard.writeText(link)
       setCopiedLink(true)
       toast.success('Enlace de invitación copiado')
@@ -92,15 +105,20 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   const saveCustomCode = async (event: FormEvent) => {
     event.preventDefault()
-    const normalized = normalizeReferralCodeInput(codeDraft)
+    const normalized = normalizeReferralCodeForProgram(codeDraft, 'client')
     if (!normalized) {
-      return toast.error('Usa entre 4 y 24 letras o números.')
+      return toast.error(`Tras ${REFERRAL_CODE_PREFIX.client}, usa entre 2 y 20 letras o números.`)
     }
     setSavingCode(true)
     try {
-      const updated = await updateMyReferralCode(userId, normalized)
-      setState((prev) => (prev ? { ...prev, code: updated.code, is_custom: updated.is_custom } : prev))
-      setCodeDraft(updated.code)
+      const updated = await updateMyReferralCode(userId, normalized, 'client')
+      setState((prev) => (prev ? {
+        ...prev,
+        code: updated.code,
+        is_custom: updated.is_custom,
+        ...(prev.client_program ? { client_program: { ...prev.client_program, code: updated.code, is_custom: updated.is_custom } } : {}),
+      } : prev))
+      setCodeDraft(stripReferralPrefix(updated.code, 'client'))
       setEditing(false)
       toast.success('Código actualizado')
     } catch (error) {
@@ -151,7 +169,20 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             <IconGift size={18} stroke={1.9} />
           </span>
           <div>
-            <h3 id="referral-card-title">Tu código de invitación</h3>
+            <h3 id="referral-card-title">Código de cliente</h3>
+            <p className="referral-card-explain">
+              Acumula saldo promocional para tus reservas. Si eres entrenador, tienes otro código en{' '}
+              {inRouter ? (
+                <Link className="referral-cross-link" to="/profesional?tab=referrals">
+                  Invitaciones profesionales
+                </Link>
+              ) : (
+                <a className="referral-cross-link" href="/profesional?tab=referrals">
+                  Invitaciones profesionales
+                </a>
+              )}
+              .
+            </p>
             {totalInvited > 0 && (
               <span className="referral-card-count">
                 {qualifiedCount} {qualifiedCount === 1 ? 'invitación completada' : 'invitaciones completadas'}
@@ -162,7 +193,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
         {!editing ? (
           <div className="referral-code-controls">
-            <code className="referral-code-pill">{state.code}</code>
+            <code className="referral-code-pill">{activeClientCode}</code>
             <button
               type="button"
               className="referral-icon-btn"
@@ -175,7 +206,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             <button
               type="button"
               className="referral-icon-btn"
-              onClick={() => { setCodeDraft(state.code); setEditing(true) }}
+              onClick={() => { setCodeDraft(stripReferralPrefix(activeClientCode, 'client')); setEditing(true) }}
               aria-label="Personalizar código"
               title="Personalizar código"
             >
@@ -192,14 +223,17 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
           </div>
         ) : (
           <form className="referral-edit-form" onSubmit={saveCustomCode}>
-            <input
-              aria-label="Nuevo código de invitación"
-              value={codeDraft}
-              onChange={(event) => setCodeDraft(event.target.value.toUpperCase())}
-              maxLength={24}
-              autoFocus
-              placeholder="Ej. ANA-2026"
-            />
+            <span className="referral-prefix-field">
+              <span className="referral-prefix-tag" aria-hidden="true">{REFERRAL_CODE_PREFIX.client}</span>
+              <input
+                aria-label="Nuevo código de invitación"
+                value={codeDraft}
+                onChange={(event) => setCodeDraft(stripReferralPrefix(event.target.value, 'client'))}
+                maxLength={20}
+                autoFocus
+                placeholder="ANA-2026"
+              />
+            </span>
             <button type="submit" className="referral-share-cta" disabled={savingCode}>
               {savingCode ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
               <span>Guardar</span>
@@ -215,6 +249,39 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
           </form>
         )}
       </div>
+
+      {config && (
+        <div className="ref-offers-strip" aria-label="Recompensas por invitación">
+          <div className="ref-offer-chip">
+            <span className="ref-offer-icon" aria-hidden="true">
+              <Users size={15} />
+            </span>
+            <div className="ref-offer-copy">
+              <strong>
+                Invita a un amigo:{' '}
+                {config.client_to_client_referrer_cents === config.client_to_client_invited_cents
+                  ? `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} de saldo para cada uno`
+                  : `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} para ti y +${euroPrice.format(config.client_to_client_invited_cents / 100)} para él`}
+              </strong>
+              <span>Cuando complete su primera sesión pagada.</span>
+            </div>
+          </div>
+
+          <div className="ref-offer-chip">
+            <span className="ref-offer-icon" aria-hidden="true">
+              <Briefcase size={15} />
+            </span>
+            <div className="ref-offer-copy">
+              <strong>
+                Invita a un entrenador: +{euroPrice.format(config.client_to_coach_referrer_cents / 100)} de saldo para ti y +{euroPrice.format(config.client_to_coach_invited_cents / 100)} en comisiones para él
+              </strong>
+              <span>
+                {formatCoachQualificationCopy(config.coach_qualifying_min_sessions, config.coach_qualifying_min_clients)}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {state.attribution?.blocked_notice && (
         <div className="referral-notice is-warning" role="status">
@@ -259,6 +326,20 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             </form>
           )}
         </div>
+      )}
+
+      {clientProgram && clientProgram.milestones.length > 0 && (
+        <ReferralMilestoneRail
+          program="client"
+          totalQualified={clientProgram.total_qualified}
+          clientsInvited={clientProgram.clients_invited}
+          coachesInvited={clientProgram.coaches_invited}
+          milestones={clientProgram.milestones}
+        />
+      )}
+
+      {clientProgram && (
+        <ReferralInvitationsList invitations={clientProgram.invitations} program="client" />
       )}
     </section>
   )

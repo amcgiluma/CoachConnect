@@ -1,4 +1,5 @@
 import type { CoachSocialLinks } from './lib/socialLinks'
+import type { PublicReferralRecognition } from './lib/referrals'
 
 export type Mode = 'online' | 'presencial' | 'hibrido'
 
@@ -24,7 +25,7 @@ export type CoachService = {
 export type Coach = {
   id: string; name: string; initials: string; specialty: string; category: string; mode: Mode; city: string
   rating: number; reviews: number; price: number; response: string; nextSlot: string; verified: boolean
-  featured?: boolean; featuredIcon?: string; risingStar?: boolean; risingStarIcon?: string; publicMilestones?: PublicMilestone[]
+  featured?: boolean; featuredIcon?: string; risingStar?: boolean; risingStarIcon?: string; publicMilestones?: PublicMilestone[]; referralRecognitions?: PublicReferralRecognition[]
   onlineNow: boolean; bio: string; tags: string[]; services: CoachService[]; matchReasons?: string[]
   avatarUrl?: string; avatarAvifUrl?: string; training?: CoachService
   videoProvider?: 'meet' | 'zoom' | 'custom'

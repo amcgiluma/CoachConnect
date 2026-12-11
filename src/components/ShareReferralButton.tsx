@@ -36,11 +36,15 @@ export function ShareReferralButton({
     try {
       let code: string | null = null
       if (user?.id) {
-        code = getCachedReferralCode(user.id)
+        const sharingOwnCoachPage = path.startsWith(`/entrenadores/${user.id}`)
+        const preferredProgram = sharingOwnCoachPage ? 'coach' : 'client'
+        code = getCachedReferralCode(user.id, preferredProgram)
         if (!code) {
           try {
             const state = await prefetchMyReferralState(user.id)
-            code = state.code
+            code = preferredProgram === 'coach'
+              ? (state.coach_program?.code ?? state.code)
+              : (state.client_program?.code ?? state.code)
           } catch {
             code = null
           }

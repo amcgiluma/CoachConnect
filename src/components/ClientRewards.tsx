@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Vote, Wallet } from 'lucide-react'
+import { Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Vote, Wallet } from 'lucide-react'
 import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { getCatalogIcon } from './icons/iconCatalog'
@@ -206,7 +206,7 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
                     </span>
                     {step.actionTo && step.actionLabel && (
                       <Link className="reward-inspector-cta" to={step.actionTo}>
-                        {step.actionLabel} <ArrowRight aria-hidden="true" />
+                        {step.actionLabel}
                       </Link>
                     )}
                   </div>
@@ -220,7 +220,7 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
   )
 }
 
-export function ClientRewards({ userId }: { userId: string }) {
+export function ClientRewards({ userId, referralSection }: { userId: string; referralSection?: ReactNode }) {
   const [data, setData] = useState<RewardsData | null>(() =>
     rewardsRequest?.userId === userId && rewardsRequest.expiresAt > Date.now() ? rewardsRequest.data ?? null : null,
   )
@@ -274,7 +274,6 @@ export function ClientRewards({ userId }: { userId: string }) {
           <div className="reward-hero-identity">
             <span className="reward-emblem" data-tone={data.tier} aria-hidden="true"><TierIcon /></span>
             <div>
-              <span className="reward-hero-eyebrow">Nivel permanente</span>
               <strong className="reward-hero-tier">{clientTierLabels[data.tier]}</strong>
               <span className="reward-hero-meta">
                 {data.attended_sessions} {data.attended_sessions === 1 ? 'sesión asistida' : 'sesiones asistidas'} · {data.qualifying_review_count} {data.qualifying_review_count === 1 ? 'reseña verificada' : 'reseñas verificadas'}
@@ -297,7 +296,7 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Estadísticas y Wrapped</strong>
-            <span className="reward-unlock-cta">Ver mis estadísticas <ArrowRight aria-hidden="true" /></span>
+            <span className="reward-unlock-cta">Ver mis estadísticas</span>
           </Link>
 
           <Link className={`reward-unlock-card${voteWeight > 0 ? ' is-active' : ''}`} to="/cuenta/votaciones">
@@ -308,7 +307,7 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Votaciones de la comunidad</strong>
-            <span className="reward-unlock-cta">Ir a votaciones <ArrowRight aria-hidden="true" /></span>
+            <span className="reward-unlock-cta">Ir a votaciones</span>
           </Link>
 
           <Link className={`reward-unlock-card${data.review_milestone >= 75 ? ' is-active' : ''}`} to="/cuenta/votaciones">
@@ -319,9 +318,11 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Proponer funcionalidades</strong>
-            <span className="reward-unlock-cta">Ver propuestas <ArrowRight aria-hidden="true" /></span>
+            <span className="reward-unlock-cta">Ver propuestas</span>
           </Link>
         </div>
+
+        {referralSection}
 
         <RewardTrack kind="sessions" count={data.attended_sessions} steps={sessionSteps} />
         <p className="reward-attendance-total">

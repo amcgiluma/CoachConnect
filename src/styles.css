@@ -3534,6 +3534,22 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   margin-top: 0.55rem;
 }
 
+.profile-referral-recognitions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  margin-top: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--line);
+}
+
+.profile-referral-section-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .client-tier.tier-platinum { background: var(--tier-platinum); color: var(--on-acid); }
 
 .offer-format.tone-group {
