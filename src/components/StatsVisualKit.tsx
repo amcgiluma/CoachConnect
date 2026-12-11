@@ -382,14 +382,14 @@ export function DonutBreakdownCard({
       ) : (
         <div className="svk-donut-layout">
           <div className="svk-donut-ring" aria-hidden="true">
-            <ResponsiveContainer width="100%" height={192}>
+            <ResponsiveContainer width="100%" height={168}>
               <PieChart>
                 <Pie
                   data={chartData}
                   dataKey="value"
                   nameKey="label"
-                  innerRadius={58}
-                  outerRadius={84}
+                  innerRadius={52}
+                  outerRadius={76}
                   paddingAngle={chartData.length > 1 ? 3 : 0}
                   strokeWidth={0}
                   isAnimationActive={false}
@@ -425,10 +425,12 @@ export function DonutBreakdownCard({
               const color = slice.color ?? DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]
               return (
                 <li key={slice.key}>
-                  <span className="svk-donut-swatch" style={{ background: color }} aria-hidden="true" />
-                  <div className="svk-donut-copy">
-                    <strong>{slice.label}</strong>
-                    {slice.meta && <small>{slice.meta}</small>}
+                  <div className="svk-donut-lead">
+                    <span className="svk-donut-swatch" style={{ background: color }} aria-hidden="true" />
+                    <div className="svk-donut-copy">
+                      <strong>{slice.label}</strong>
+                      {slice.meta && <small>{slice.meta}</small>}
+                    </div>
                   </div>
                   <div className="svk-donut-nums">
                     <strong>{slice.valueLabel}</strong>
