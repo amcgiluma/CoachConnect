@@ -144,3 +144,33 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.referral-skeleton-pill,
+.referral-skeleton-cta {
+  display: inline-block;
+  height: 34px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  animation: referral-pulse 1.3s ease-in-out infinite;
+}
+
+.referral-skeleton-pill {
+  width: 118px;
+}
+
+.referral-skeleton-cta {
+  width: 136px;
+  border-radius: 999px;
+}
+
+@keyframes referral-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .referral-skeleton-pill,
+  .referral-skeleton-cta {
+    animation: none;
+  }
+}

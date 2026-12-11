@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
-import { clearReferralCache } from '../lib/referrals'
+import { clearReferralCache, prefetchMyReferralState } from '../lib/referrals'
 import { ReferralCodeCard } from './ReferralCodeCard'
 
 vi.mock('../lib/api', () => ({ api: vi.fn() }))
@@ -88,4 +88,20 @@ it('displays explicit notice when referral reward is blocked due to shared payme
 
   render(<ReferralCodeCard userId="u1" />)
   expect(await screen.findByRole('status')).toHaveTextContent(/misma tarjeta|esta tarjeta de pago/i)
+})
+
+it('renders immediately from prefetched cache without delay or loading flicker', async () => {
+  mockApi.mockResolvedValueOnce({
+    code: 'PREFETCH-9',
+    is_custom: false,
+    attribution: null,
+    can_apply_manual_code: false,
+    summary: { total_invited: 0, qualified_count: 0, pending_count: 0, blocked_or_revoked_count: 0 },
+  })
+
+  await prefetchMyReferralState('u-fast')
+  render(<ReferralCodeCard userId="u-fast" />)
+
+  expect(screen.getByText('PREFETCH-9')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Cargando tu código de invitación')).not.toBeInTheDocument()
 })

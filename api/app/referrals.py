@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import secrets
@@ -141,6 +142,23 @@ def stripe_card_fingerprint(payment_intent_id: str | None) -> str | None:
         return None
 
 
+async def validate_referral_code(
+    raw_code: str,
+    *,
+    database: Any = None,
+) -> dict[str, Any]:
+    db = database or default_db
+    try:
+        code = normalize_referral_code(raw_code)
+    except ValueError:
+        return {"valid": False, "code": None}
+
+    rows = await db.select("referral_codes", select="code", code=f"eq.{code}", limit="1")
+    if not rows:
+        return {"valid": False, "code": code}
+    return {"valid": True, "code": rows[0]["code"]}
+
+
 async def ensure_user_referral_code(
     user_id: str,
     display_name: str | None = None,
@@ -211,16 +229,16 @@ async def _can_apply_manual_code_after_signup(
     now: datetime,
     database: Any,
 ) -> tuple[bool, str | None]:
-    profiles = await database.select("profiles", select="created_at", id=f"eq.{user_id}", limit="1")
+    profiles, bookings, packages = await asyncio.gather(
+        database.select("profiles", select="created_at", id=f"eq.{user_id}", limit="1"),
+        database.select("bookings", select="id", consumer_id=f"eq.{user_id}", limit="1"),
+        database.select("booking_packages", select="id", consumer_id=f"eq.{user_id}", limit="1"),
+    )
     if profiles and profiles[0].get("created_at"):
         created_at = datetime.fromisoformat(profiles[0]["created_at"].replace("Z", "+00:00"))
         if now - created_at > timedelta(hours=MANUAL_POST_SIGNUP_WINDOW_HOURS):
             return False, "Solo puedes introducir un código durante las primeras 24 horas tras crear tu cuenta."
-    bookings = await database.select("bookings", select="id", consumer_id=f"eq.{user_id}", limit="1")
-    if bookings:
-        return False, "Solo puedes añadir un código antes de hacer tu primera reserva."
-    packages = await database.select("booking_packages", select="id", consumer_id=f"eq.{user_id}", limit="1")
-    if packages:
+    if bookings or packages:
         return False, "Solo puedes añadir un código antes de hacer tu primera reserva."
     return True, None
 
@@ -233,9 +251,11 @@ async def get_my_referral_state(
 ) -> dict[str, Any]:
     db = database or default_db
     current_time = now or datetime.now(timezone.utc)
-    code_row = await ensure_user_referral_code(user_id, database=db)
-    inbound_rows = await db.select("referral_attributions", invited_user_id=f"eq.{user_id}", limit="1")
-    outbound_rows = await db.select("referral_attributions", select="id,status,invited_role", referrer_user_id=f"eq.{user_id}")
+    code_row, inbound_rows, outbound_rows = await asyncio.gather(
+        ensure_user_referral_code(user_id, database=db),
+        db.select("referral_attributions", invited_user_id=f"eq.{user_id}", limit="1"),
+        db.select("referral_attributions", select="id,status,invited_role", referrer_user_id=f"eq.{user_id}"),
+    )
     inbound = inbound_rows[0] if inbound_rows else None
 
     can_apply_manual = False

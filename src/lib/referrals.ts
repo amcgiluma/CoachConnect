@@ -304,6 +304,11 @@ export function prefetchMyReferralState(userId: string): Promise<MyReferralState
   return promise
 }
 
+export function getCachedReferralState(userId?: string | null): MyReferralState | null {
+  if (!userId || referralCache?.userId !== userId || referralCache.expiresAt <= Date.now()) return null
+  return referralCache.data ?? null
+}
+
 export function getCachedReferralCode(userId?: string | null): string | null {
   if (!userId || referralCache?.userId !== userId) return null
   return referralCache.data?.code ?? null
@@ -322,6 +327,17 @@ export async function updateMyReferralCode(userId: string, code: string): Promis
     referralCache.data = { ...referralCache.data, code: updated.code, is_custom: updated.is_custom }
   }
   return updated
+}
+
+export async function validateReferralCode(
+  raw: string,
+): Promise<{ valid: boolean; code: string | null }> {
+  const normalized = normalizeReferralCodeInput(raw)
+  if (!normalized) return { valid: false, code: null }
+  return api<{ valid: boolean; code: string | null }>(
+    `/api/v1/referrals/validate?code=${encodeURIComponent(normalized)}`,
+    { cache: 'no-store' },
+  )
 }
 
 export async function claimReferralCode(

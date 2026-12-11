@@ -60,7 +60,7 @@ import {
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { normalizeSocialLink, sanitizePublicSocialLinks, SOCIAL_PLATFORMS, type CoachSocialLinks, type SocialPlatform } from './lib/socialLinks'
-import { captureReferralFromLocation, claimPendingReferralOnLogin, clearReferralCache, REFERRAL_CLAIMED_EVENT } from './lib/referrals'
+import { captureReferralFromLocation, claimPendingReferralOnLogin, clearReferralCache, prefetchMyReferralState, REFERRAL_CLAIMED_EVENT } from './lib/referrals'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
@@ -3240,7 +3240,10 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
-    if (section === 'rewards') void prefetchClientRewards(userId).catch(() => undefined)
+    if (section === 'rewards') {
+      void prefetchClientRewards(userId).catch(() => undefined)
+      void prefetchMyReferralState(userId).catch(() => undefined)
+    }
     else if (section === 'stats') void prefetchClientStats(userId).catch(() => undefined)
     else if (section === 'voting') void prefetchCommunityVoting(userId).catch(() => undefined)
     else if (section === 'trainings') void loadTrainings()
@@ -3257,6 +3260,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
   const warmAllSections = useCallback(() => {
     if (!userId) return
     void prefetchClientRewards(userId).catch(() => undefined)
+    void prefetchMyReferralState(userId).catch(() => undefined)
     void loadFeedbackSummary()
     void loadTrainings()
     void loadMessages()

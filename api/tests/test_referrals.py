@@ -15,6 +15,7 @@ from app.referrals import (
     get_my_referral_state,
     revoke_referral_for_booking_or_payment,
     update_user_referral_code,
+    validate_referral_code,
 )
 
 
@@ -86,6 +87,23 @@ class FakeReferralDb:
                 self.tables[table][idx] = {**row, **payload}
                 updated.append(dict(self.tables[table][idx]))
         return updated
+
+
+def test_validate_referral_code_checks_existence_without_leaking_user_data() -> None:
+    db = FakeReferralDb()
+    db.tables["referral_codes"].append({"user_id": "u-owner", "code": "ANA-2026", "is_custom": True})
+
+    valid = asyncio.run(validate_referral_code("ana-2026", database=db))
+    assert valid == {"valid": True, "code": "ANA-2026"}
+
+    missing = asyncio.run(validate_referral_code("NOEXISTE99", database=db))
+    assert missing == {"valid": False, "code": "NOEXISTE99"}
+
+    bad_format = asyncio.run(validate_referral_code("x", database=db))
+    assert bad_format == {"valid": False, "code": None}
+
+    reserved = asyncio.run(validate_referral_code("ADMIN", database=db))
+    assert reserved == {"valid": False, "code": None}
 
 
 def test_referral_code_generation_and_custom_uniqueness() -> None:

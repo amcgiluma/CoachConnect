@@ -6,6 +6,7 @@ import {
   buildShareUrl,
   claimReferralCode,
   emitReferralClaimed,
+  getCachedReferralState,
   normalizeReferralCodeInput,
   prefetchMyReferralState,
   updateMyReferralCode,
@@ -14,9 +15,11 @@ import {
 import './ReferralCodeCard.css'
 
 export function ReferralCodeCard({ userId }: { userId: string }) {
-  const [state, setState] = useState<MyReferralState | null>(null)
+  const initialCached = getCachedReferralState(userId)
+  const [state, setState] = useState<MyReferralState | null>(() => initialCached)
+  const [settled, setSettled] = useState(() => Boolean(initialCached))
   const [editing, setEditing] = useState(false)
-  const [codeDraft, setCodeDraft] = useState('')
+  const [codeDraft, setCodeDraft] = useState(() => initialCached?.code ?? '')
   const [savingCode, setSavingCode] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
@@ -30,13 +33,36 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
       .then((next) => {
         if (!active) return
         setState(next)
-        setCodeDraft(next.code)
+        setCodeDraft(next?.code ?? '')
+        setSettled(true)
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (active) setSettled(true)
+      })
     return () => { active = false }
   }, [userId])
 
-  if (!state || typeof state.code !== 'string') return null
+  if (!state || typeof state.code !== 'string') {
+    if (settled) return null
+    return (
+      <section className="referral-card is-loading" aria-busy="true" aria-label="Cargando tu código de invitación">
+        <div className="referral-card-main">
+          <div className="referral-card-title">
+            <span className="referral-card-icon" aria-hidden="true">
+              <IconGift size={18} stroke={1.9} />
+            </span>
+            <div>
+              <h3>Tu código de invitación</h3>
+            </div>
+          </div>
+          <div className="referral-code-controls" aria-hidden="true">
+            <span className="referral-skeleton-pill" />
+            <span className="referral-skeleton-cta" />
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   const totalInvited = state.summary?.total_invited ?? 0
   const qualifiedCount = state.summary?.qualified_count ?? 0

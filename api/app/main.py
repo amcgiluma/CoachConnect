@@ -113,6 +113,7 @@ from .referrals import (
     revoke_referral_for_booking_or_payment,
     stripe_card_fingerprint,
     update_user_referral_code,
+    validate_referral_code,
 )
 from .seed import CATEGORIES, COACHES
 from .social_links import sanitize_public_social_links
@@ -515,6 +516,11 @@ async def loyalty_quote(service_id: UUID, user: AuthUser = Depends(current_user)
     wallet, terms = await asyncio.gather(client_reward_terms(user.id), effective_platform_fee_terms(user.id, service["coach_id"], price))
     floor = (price * max(LOYALTY_MIN_FEE_BPS, terms["min_fee_floor_bps"]) + 9999) // 10000
     return {"credit_cents": max(0, min(wallet["balance_cents"], terms["platform_fee_cents"] - floor)), "price_cents": price}
+
+
+@app.get("/api/v1/referrals/validate", tags=["referrals"])
+async def check_referral_code(code: str = Query(..., min_length=1, max_length=64)) -> dict[str, Any]:
+    return await validate_referral_code(code, database=db)
 
 
 @app.get("/api/v1/referrals/me", tags=["referrals"])
