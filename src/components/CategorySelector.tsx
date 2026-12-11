@@ -50,7 +50,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
   const rotating = playing && !reducedMotion && visible && inView
   const { user, loading } = useAuth()
   const showcases = useHomeShowcases(user?.id, loading)
-  const hasShowcases = showcases.items.length > 0
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -111,7 +110,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     }
     function onWheel(event: WheelEvent) {
       if (!media.matches || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
-      if (hasShowcases && event.target instanceof Node && !rail.current?.contains(event.target)) return
+      if (!(event.target instanceof Node) || !rail.current?.contains(event.target)) return
       if (window.scrollY > 2) {
         lastPageScroll.current = performance.now()
         return
@@ -159,7 +158,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       window.removeEventListener('scroll', onScroll)
       element.removeEventListener('wheel', onWheel)
     }
-  }, [categories.length, preview.index, hasShowcases])
+  }, [categories.length, preview.index])
 
   useEffect(() => {
     if (reducedMotion || !visible || !inView) return
@@ -281,7 +280,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       onPointerDownCapture={() => setPlaying(false)}
     >
       <div
-        className={`home-category-scene${hasShowcases ? ' has-showcases' : ''}${cueLit ? ' is-downward-active' : ''}`}
+        className={`home-category-scene${cueLit ? ' is-downward-active' : ''}`}
         ref={scene}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -383,20 +382,18 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
           </div>
         </div>
 
-        {hasShowcases && (
-          <a
-            ref={featuredCue}
-            className={`home-featured-cue${cueLit ? ' is-lit' : ''}`}
-            href="#home-featured"
-          >
-            <span className="home-featured-cue-line" aria-hidden="true" />
-            <span>{t(showcases.items.some(item => item.kind === 'featured') ? 'home.featured' : 'home.rising')}</span>
-            <ArrowDown aria-hidden="true" />
-          </a>
-        )}
+        <a
+          ref={featuredCue}
+          className={`home-featured-cue${cueLit ? ' is-lit' : ''}`}
+          href="#home-featured"
+        >
+          <span className="home-featured-cue-line" aria-hidden="true" />
+          <span>{t(showcases.items.length > 0 && showcases.items.every(item => item.kind === 'rising') ? 'home.rising' : 'home.featured')}</span>
+          <ArrowDown aria-hidden="true" />
+        </a>
       </div>
 
-      {hasShowcases && <HomeShowcases {...showcases} />}
+      <HomeShowcases {...showcases} />
     </section>
   )
 }

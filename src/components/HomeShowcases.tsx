@@ -20,6 +20,13 @@ type Placement = {
   icon_key?: string
 }
 
+type ShowcaseResult = {
+  items: Placement[]
+  session: string
+  status: 'loading' | 'ready' | 'error'
+}
+
+const pendingShowcases: ShowcaseResult = { items: [], session: '', status: 'loading' }
 const scope = (userId?: string) => 'coachconnect:showcases:' + (userId || 'guest')
 
 export function rememberShowcaseContext(answers: Record<string, string>, userId?: string) {
@@ -30,7 +37,7 @@ export function rememberShowcaseContext(answers: Record<string, string>, userId?
 }
 
 export function useHomeShowcases(userId: string | undefined, loading: boolean) {
-  const [result, setResult] = useState<{ items: Placement[]; session: string; owner?: string }>({ items: [], session: '' })
+  const [result, setResult] = useState<ShowcaseResult & { owner?: string }>(pendingShowcases)
   useEffect(() => {
     if (loading) return
     const controller = new AbortController()
@@ -51,12 +58,15 @@ export function useHomeShowcases(userId: string | undefined, loading: boolean) {
       const data = await api<{ items: Placement[] }>('/api/v1/home/showcases?' + params, {
         authenticated: false, cache: 'no-store', signal: controller.signal,
       })
-      if (!controller.signal.aborted) setResult({ items: Array.isArray(data?.items) ? data.items : [], session, owner: userId })
+      if (!Array.isArray(data?.items)) throw new Error('Invalid showcases response')
+      if (!controller.signal.aborted) setResult({ items: data.items, session, status: 'ready', owner: userId })
     }
-    void load().catch(() => { if (!controller.signal.aborted) setResult({ items: [], session: '', owner: userId }) })
+    void load().catch(() => {
+      if (!controller.signal.aborted) setResult({ items: [], session: '', status: 'error', owner: userId })
+    })
     return () => controller.abort()
   }, [userId, loading])
-  return userId === result.owner ? result : { items: [], session: '' }
+  return !loading && userId === result.owner ? result : pendingShowcases
 }
 
 function ShowcaseCard({ item, session, offset }: { item: Placement; session: string; offset: number }) {
@@ -129,9 +139,15 @@ function ShowcaseCard({ item, session, offset }: { item: Placement; session: str
   )
 }
 
-export function HomeShowcases({ items, session }: { items: Placement[]; session: string }) {
+export function HomeShowcases({ items, session, status }: ShowcaseResult) {
   const { t } = useTranslation()
-  return <div className="home-featured" id="home-featured">
+  return <div className="home-featured" id="home-featured" tabIndex={-1}>
+    {items.length === 0 && (
+      <section className="home-featured-inner home-featured-empty" aria-labelledby="home-featured-title">
+        <h2 id="home-featured-title">{t('home.featured')}</h2>
+        <p role="status">{t(`home.showcaseStatus.${status}`)}</p>
+      </section>
+    )}
     {(['featured', 'rising'] as const).map(kind => {
       const group = items.filter(item => item.kind === kind)
       if (!group.length) return null

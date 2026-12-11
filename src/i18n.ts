@@ -50,6 +50,11 @@ const resources = {
         featured: 'Entrenadores destacados',
         rising: 'Nuevas promesas',
         onlineMode: 'Online',
+        showcaseStatus: {
+          loading: 'Cargando entrenadores…',
+          ready: 'Aún no hay perfiles para mostrar.',
+          error: 'No se pudieron cargar los entrenadores.',
+        },
         categories: {
           fitness: { label: 'Fitness y fuerza', examples: ['Musculación', 'Pérdida de peso', 'Entrenamiento funcional', 'Calistenia'] },
           martial: { label: 'Artes marciales', examples: ['Muay Thai', 'Boxeo', 'Karate', 'Kung fu', 'Judo', 'MMA'] },
@@ -237,6 +242,11 @@ const resources = {
         featured: 'Featured coaches',
         rising: 'Rising coaches',
         onlineMode: 'Online',
+        showcaseStatus: {
+          loading: 'Loading coaches…',
+          ready: 'There are no profiles to show yet.',
+          error: 'Could not load coaches.',
+        },
         categories: {
           fitness: { label: 'Fitness & strength', examples: ['Strength training', 'Weight loss', 'Functional training', 'Calisthenics'] },
           martial: { label: 'Martial arts', examples: ['Muay Thai', 'Boxing', 'Karate', 'Kung fu', 'Judo', 'MMA'] },

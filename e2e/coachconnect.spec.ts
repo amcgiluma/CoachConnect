@@ -160,10 +160,6 @@ test('abre el entrenamiento del resultado con su precio y agenda', async ({ page
 })
 
 test('cambia el idioma desde la cabecera y lo conserva al navegar y recargar', async ({ page }) => {
-  // The scroll check needs content below the selector, which only exists when a showcase has coaches.
-  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [featuredCoach] } }))
-  await page.reload()
-  await expect(page.locator('#home-featured')).toBeVisible()
   const header = page.getByRole('banner')
   const language = header.getByRole('combobox', { name: /^(Idioma|Language)$/ })
   await expect(language).toBeInViewport({ ratio: 1 })
@@ -365,22 +361,28 @@ test('muestra los escaparates bajo el selector y enlaza el servicio con su orige
   await page.reload()
   await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
   const group = page.getByRole('region', { name: 'Entrenadores destacados' })
-  await group.scrollIntoViewIfNeeded()
+  const coachLink = group.getByRole('link', { name: /Marta Ruiz/ })
+  await coachLink.scrollIntoViewIfNeeded()
   await expect(page.getByRole('heading', { name: 'Nuevas promesas' })).toBeVisible()
   await expect.poll(() => events.includes('impression')).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
-  await group.getByRole('link', { name: /Marta Ruiz/ }).focus()
+  await coachLink.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/entrenadores\/c829a70b.*training=boxeo&source=home_featured&session=/)
   await expect.poll(() => events.includes('profile_click')).toBe(true)
 })
 
-test('oculta los escaparates vacíos y el enlace que lleva a ellos', async ({ page }) => {
+test('mantiene accesible el escaparate si no hay perfiles elegibles', async ({ page }) => {
   await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [] } }))
-  const loaded = page.waitForResponse(response => response.url().includes('/home/showcases?'))
   await page.reload()
-  await loaded
-  await expect(page.locator('#home-featured, .home-featured-cue')).toHaveCount(0)
+  const showcase = page.getByRole('region', { name: 'Entrenadores destacados' })
+  await expect(showcase.getByRole('status')).toHaveText('Aún no hay perfiles para mostrar.')
+  await expect(showcase.getByRole('link')).toHaveCount(0)
+  const cue = page.getByRole('link', { name: 'Entrenadores destacados' })
+  await expect(cue).toBeInViewport()
+  await cue.press('Enter')
+  await expect(page).toHaveURL(/#home-featured$/)
+  await expect(showcase.getByRole('heading')).toBeInViewport()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await expect(page.locator('.question-screen')).toBeVisible()
 })
@@ -438,35 +440,25 @@ test('coloca destacados y nuevas promesas en columnas separadas y respeta el mov
   await expect(showcase.locator('[data-entry-animated]')).toHaveCount(0)
 })
 
-test('la rueda funciona en la foto y deja desplazarse al llegar al extremo', async ({ page }, testInfo) => {
+test('la rueda cambia la especialidad en el selector y baja al escaparate sobre la foto', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1280', 'Se prueba con ratón de escritorio')
-  let hasShowcases = false
-  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: hasShowcases ? [featuredCoach] : [] } }))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [] } }))
   await page.reload()
   const scene = page.locator('.home-category-scene')
-  await scene.hover()
+  await page.getByRole('radio', { name: 'Fitness y fuerza', checked: true }).hover()
   await page.mouse.wheel(0, 100)
-  await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeInViewport()
+  const selected = page.getByRole('radio', { name: 'Artes marciales' })
+  await expect(selected).toHaveAttribute('aria-checked', 'true')
   await expect(scene).toHaveCSS('--photo-offset', '16px')
 
-  hasShowcases = true
-  await page.reload()
-  await expect(page.getByRole('region', { name: 'Entrenadores destacados' })).toBeVisible()
-  const first = page.getByRole('radio', { name: 'Fitness y fuerza', checked: true })
-  await expect(first).toBeVisible()
   await scene.hover({ position: { x: 640, y: 400 } })
   await page.mouse.wheel(0, 360)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20)
-  await scene.hover({ position: { x: 640, y: 400 } })
-  const preventedWhileScrolled = await scene.evaluate((element) => !element.dispatchEvent(
-    Object.defineProperty(
-      new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }),
-      'timeStamp',
-      { value: performance.now() + 400 },
-    ),
-  ))
-  expect(preventedWhileScrolled).toBe(false)
-  await expect(first).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('heading', { name: 'Entrenadores destacados' })).toBeInViewport()
+  await page.mouse.wheel(0, -360)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(selected).toHaveAttribute('aria-checked', 'true')
 })
 
 test('avanza por inactividad y se detiene al volver al selector', async ({ page }, testInfo) => {

@@ -160,7 +160,7 @@
   transform: translateY(0);
 }
 
-.home-category-scene.has-showcases::after {
+.home-category-scene::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
@@ -427,6 +427,19 @@
   font: 700 clamp(1.5rem, 3vw, 2.25rem)/1.1 var(--display);
   letter-spacing: -0.04em;
   text-wrap: balance;
+}
+
+.home-featured-empty {
+  text-align: center;
+}
+
+.home-featured-empty h2 {
+  margin-block-end: 12px;
+}
+
+.home-featured-empty p {
+  margin: 0;
+  color: #c4c9bf;
 }
 
 .showcase-cards {
