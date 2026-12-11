@@ -168,8 +168,8 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText(/no bloquean Reconocimiento/i)).toBeInTheDocument()
-    expect(screen.getByText('Estadísticas orientativas')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Estadísticas' })).toBeInTheDocument()
+    expect(screen.queryByText(/no bloquean Reconocimiento/i)).not.toBeInTheDocument()
     expect(screen.getByText('Clientes que vuelven')).toBeInTheDocument()
     expect(screen.getByText('67 %')).toBeInTheDocument()
     expect(screen.getByText('Entrenamientos que mejor funcionan')).toBeInTheDocument()

@@ -1,0 +1,63 @@
+.admin-referrals {
+  display: grid;
+  gap: 20px;
+}
+
+.admin-ref-metrics {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.3fr) repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.admin-ref-metric {
+  display: grid;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.admin-ref-metric.is-primary {
+  background: var(--brand-panel);
+  border-color: var(--brand-panel-border);
+  color: var(--on-brand-panel);
+}
+
+.admin-ref-metric > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.admin-ref-metric.is-primary > span,
+.admin-ref-metric.is-primary small {
+  color: var(--brand-panel-muted);
+}
+
+.admin-ref-metric strong {
+  font: 800 22px/1 var(--display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.admin-ref-metric.is-primary strong {
+  font-size: 26px;
+  color: var(--acid);
+}
+
+.admin-ref-metric small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 820px) {
+  .admin-ref-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  }
+}

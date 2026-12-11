@@ -645,7 +645,8 @@ async def reconcile_checkout_holds() -> None:
     stripe.api_key = settings.stripe_secret_key
     cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
     pending = await db.select(
-        "payments", select="id,created_at", status="eq.pending", promo_credit_cents="gt.0",
+        "payments", select="id,created_at", status="eq.pending",
+        or_="(promo_credit_cents.gt.0,coach_commission_credit_cents.gt.0)",
         stripe_checkout_session_id="is.null", created_at=f"lt.{cutoff.isoformat()}", order="created_at.asc", limit="50",
     )
     for payment in pending:

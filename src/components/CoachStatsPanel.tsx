@@ -3,7 +3,6 @@ import {
   Activity,
   Award,
   Crown,
-  Info,
   LoaderCircle,
   RefreshCw,
   TrendingUp,
@@ -112,7 +111,7 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
     return (
       <section className="stats-panel" aria-labelledby="coach-stats-title">
         <header className="stats-head">
-          <h2 id="coach-stats-title" className="form-title">Estadísticas orientativas</h2>
+          <h2 id="coach-stats-title" className="form-title">Estadísticas</h2>
         </header>
         <div className="stats-state-box" role="status">
           <LoaderCircle className="spin" aria-hidden="true" /> Cargando estadísticas de tu actividad…
@@ -125,7 +124,7 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
     return (
       <section className="stats-panel" aria-labelledby="coach-stats-title">
         <header className="stats-head">
-          <h2 id="coach-stats-title" className="form-title">Estadísticas orientativas</h2>
+          <h2 id="coach-stats-title" className="form-title">Estadísticas</h2>
         </header>
         <div className="stats-state-box">
           <p role="alert">{error || 'No se pudieron cargar tus estadísticas.'}</p>
@@ -175,7 +174,7 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
   return (
     <section className="stats-panel" aria-labelledby="coach-stats-title">
       <header className="stats-head">
-        <h2 id="coach-stats-title" className="form-title">Estadísticas orientativas</h2>
+        <h2 id="coach-stats-title" className="form-title">Estadísticas</h2>
         <button
           type="button"
           className="rec-refresh-btn"
@@ -185,11 +184,6 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
           <RefreshCw aria-hidden="true" />
         </button>
       </header>
-
-      <aside className="stats-informative-banner" role="note">
-        <Info aria-hidden="true" />
-        <span>{data.note}</span>
-      </aside>
 
       <ProgressionRail
         title="Camino de actividad"
