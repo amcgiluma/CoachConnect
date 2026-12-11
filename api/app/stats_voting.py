@@ -943,10 +943,6 @@ def _enrich_polls(
                 "is_user_choice": oid == my_option_id,
             })
 
-        # Sort options by weighted votes desc for multi_choice when there are votes (keep Sí/No order for yes_no)
-        if poll.get("poll_type") == "multi_choice" and total_weighted > 0:
-            formatted_options.sort(key=lambda o: (-o["weighted_votes"], o["sort_order"]))
-
         closes_at_dt = _parse_iso(poll.get("closes_at"))
         is_expired = bool(closes_at_dt and closes_at_dt <= now)
         effective_status = "closed" if poll["status"] == "open" and is_expired else poll["status"]
@@ -1068,19 +1064,60 @@ async def cast_community_vote(user_id: str, poll_id: str, option_id: str) -> dic
         raise HTTPException(400, "La opción seleccionada no pertenece a esta votación")
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    await db.upsert(
+    existing = await db.select(
         "community_poll_votes",
-        {
-            "poll_id": poll_id,
-            "option_id": option_id,
-            "voter_id": user_id,
-            "vote_weight": eligibility["vote_weight"],
-            "review_milestone_at_vote": eligibility["review_milestone"],
-            "updated_at": now_iso,
-        },
-        on_conflict="poll_id,voter_id",
+        select="id,option_id",
+        poll_id=f"eq.{poll_id}",
+        voter_id=f"eq.{user_id}",
+        limit="1",
     )
+    if existing:
+        await db.update(
+            "community_poll_votes",
+            {
+                "option_id": option_id,
+                "vote_weight": eligibility["vote_weight"],
+                "review_milestone_at_vote": eligibility["review_milestone"],
+                "updated_at": now_iso,
+            },
+            poll_id=f"eq.{poll_id}",
+            voter_id=f"eq.{user_id}",
+        )
+    else:
+        await db.upsert(
+            "community_poll_votes",
+            {
+                "poll_id": poll_id,
+                "option_id": option_id,
+                "voter_id": user_id,
+                "vote_weight": eligibility["vote_weight"],
+                "review_milestone_at_vote": eligibility["review_milestone"],
+                "updated_at": now_iso,
+            },
+            on_conflict="poll_id,voter_id",
+        )
 
+    votes = await db.select("community_poll_votes", poll_id=f"eq.{poll_id}")
+    enriched = _enrich_polls([poll], options, votes, viewer_id=user_id)[0]
+    return {"poll": enriched, "eligibility": eligibility}
+
+
+async def remove_community_vote(user_id: str, poll_id: str) -> dict[str, Any]:
+    reward_terms, polls, options = await asyncio.gather(
+        client_reward_terms(user_id),
+        db.select("community_polls", id=f"eq.{poll_id}", limit="1"),
+        db.select("community_poll_options", poll_id=f"eq.{poll_id}", order="sort_order.asc,created_at.asc"),
+    )
+    eligibility = compute_voting_eligibility(reward_terms)
+    if not polls:
+        raise HTTPException(404, "Votación no encontrada")
+
+    poll = polls[0]
+    closes_at_dt = _parse_iso(poll.get("closes_at"))
+    if poll["status"] != "open" or (closes_at_dt and closes_at_dt <= datetime.now(timezone.utc)):
+        raise HTTPException(409, "Esta votación ya no está abierta")
+
+    await db.delete("community_poll_votes", poll_id=f"eq.{poll_id}", voter_id=f"eq.{user_id}")
     votes = await db.select("community_poll_votes", poll_id=f"eq.{poll_id}")
     enriched = _enrich_polls([poll], options, votes, viewer_id=user_id)[0]
     return {"poll": enriched, "eligibility": eligibility}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Area,
@@ -557,12 +557,6 @@ export function AnimatedVoteBar({
   busy?: boolean
   onClick?: () => void
 }) {
-  const [mountedPercent, setMountedPercent] = useState(0)
-  useEffect(() => {
-    const raf = window.requestAnimationFrame(() => setMountedPercent(percent))
-    return () => window.cancelAnimationFrame(raf)
-  }, [percent])
-
   const formattedWeight = Number.isInteger(weightedVotes)
     ? String(weightedVotes)
     : weightedVotes.toFixed(1).replace('.', ',')
@@ -571,7 +565,7 @@ export function AnimatedVoteBar({
     <>
       <span
         className="svk-vote-fill"
-        style={{ width: `${Math.max(0, Math.min(100, mountedPercent))}%` }}
+        style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
         aria-hidden="true"
       />
       <div className="svk-vote-content">

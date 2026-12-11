@@ -145,20 +145,6 @@
   font-size: 12px;
 }
 
-.voting-voted-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--success-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.voting-voted-tag svg {
-  width: 13px;
-  height: 13px;
-}
-
 .voting-menu-mini-bar {
   height: 4px;
   border-radius: 999px;
@@ -181,18 +167,6 @@
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--surface);
-  animation: votingFadeIn 220ms ease;
-}
-
-@keyframes votingFadeIn {
-  from {
-    opacity: 0.4;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .voting-detail-head {

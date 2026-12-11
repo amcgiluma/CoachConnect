@@ -255,7 +255,36 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
 
     expect(await screen.findByText(/Colaborador destacado · Voto ×1,5/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /sí, quiero implementarla/i }))
-    expect(await screen.findByText('Tu voto')).toBeInTheDocument()
+    expect(screen.getByText('Tu voto')).toBeInTheDocument()
+
+    // Switch vote instantly to the other option
+    mockApi.mockResolvedValueOnce({
+      eligibility: {
+        qualifying_review_count: 15,
+        review_milestone: 15,
+        can_vote: true,
+        vote_weight: 1.5,
+        can_propose: false,
+        rank_label: 'Colaborador destacado',
+        next_threshold: 25,
+        remaining_reviews: 10,
+        ladder: [],
+      },
+      poll: {
+        ...poll,
+        total_weighted_votes: 1.5,
+        total_voters: 1,
+        my_vote_option_id: 'o2',
+        my_vote_weight: 1.5,
+        options: [
+          poll.options[0],
+          { ...poll.options[1], weighted_votes: 1.5, raw_votes: 1, share_percent: 100, is_user_choice: true },
+        ],
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /no es prioritaria ahora/i }))
+    expect(screen.getByRole('button', { name: /no es prioritaria ahora/i })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /sí, quiero implementarla/i })).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.click(screen.getByRole('tab', { name: /propuestas/i }))
     expect(screen.getByText(/Embajador de élite · 75 reseñas verificadas/i)).toBeInTheDocument()

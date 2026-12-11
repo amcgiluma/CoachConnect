@@ -115,6 +115,7 @@ from .stats_voting import (
     cast_community_vote,
     get_admin_voting_overview,
     get_community_voting_board,
+    remove_community_vote,
     submit_feature_proposal,
 )
 from .services import (
@@ -3550,6 +3551,14 @@ async def community_vote(
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     return await cast_community_vote(user.id, str(poll_id), str(payload.option_id))
+
+
+@app.delete("/api/v1/community/polls/{poll_id}/vote", tags=["community"])
+async def community_unvote(
+    poll_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await remove_community_vote(user.id, str(poll_id))
 
 
 @app.post("/api/v1/community/proposals", tags=["community"])

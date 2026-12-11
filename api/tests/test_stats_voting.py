@@ -234,9 +234,21 @@ def test_community_vote_endpoint_enforces_milestone_and_weight(monkeypatch):
         stored_votes.append(payload)
         return payload
 
+    async def fake_update(table: str, payload: dict, **filters: str):
+        for row in stored_votes:
+            if row["poll_id"] == poll_id and row["voter_id"] == user_id:
+                row.update(payload)
+        return stored_votes
+
+    async def fake_delete(table: str, **filters: str):
+        stored_votes[:] = [v for v in stored_votes if not (v["poll_id"] == poll_id and v["voter_id"] == user_id)]
+        return []
+
     monkeypatch.setattr(sv, "client_reward_terms", fake_reward_terms)
     monkeypatch.setattr(sv.db, "select", fake_select)
     monkeypatch.setattr(sv.db, "upsert", fake_upsert)
+    monkeypatch.setattr(sv.db, "update", fake_update)
+    monkeypatch.setattr(sv.db, "delete", fake_delete)
 
     main_module.app.dependency_overrides[current_user] = lambda: AuthUser(id=user_id, email="user@example.com")
     client = TestClient(main_module.app)
@@ -259,6 +271,12 @@ def test_community_vote_endpoint_enforces_milestone_and_weight(monkeypatch):
         assert res_switch.status_code == 200
         assert res_switch.json()["poll"]["my_vote_option_id"] == opt_b
         assert res_switch.json()["poll"]["total_voters"] == 1
+
+        # Remove vote while open
+        res_remove = client.delete(f"/api/v1/community/polls/{poll_id}/vote")
+        assert res_remove.status_code == 200
+        assert res_remove.json()["poll"]["my_vote_option_id"] is None
+        assert res_remove.json()["poll"]["total_voters"] == 0
 
         # Proposal under 75 reviews -> 403
         res_prop_locked = client.post(

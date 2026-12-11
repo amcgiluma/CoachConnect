@@ -1,9 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
   Award,
-  CheckCircle2,
   Crown,
   Gem,
   Handshake,
@@ -123,6 +122,49 @@ function formatWeight(weight: number) {
   return `×${Number.isInteger(weight) ? weight : weight.toFixed(1).replace('.', ',')}`
 }
 
+function applyOptimisticVote(
+  poll: CommunityPoll,
+  targetOptionId: string | null,
+  voteWeight: number,
+): CommunityPoll {
+  const prevOptionId = poll.my_vote_option_id
+  const prevWeight = poll.my_vote_weight ?? voteWeight
+  const nextOptions = poll.options.map((opt) => {
+    let weighted = opt.weighted_votes
+    let raw = opt.raw_votes
+    if (prevOptionId && opt.id === prevOptionId) {
+      weighted = Math.max(0, Math.round((weighted - prevWeight) * 10) / 10)
+      raw = Math.max(0, raw - 1)
+    }
+    if (targetOptionId && opt.id === targetOptionId) {
+      weighted = Math.round((weighted + voteWeight) * 10) / 10
+      raw += 1
+    }
+    return {
+      ...opt,
+      weighted_votes: weighted,
+      raw_votes: raw,
+      is_user_choice: opt.id === targetOptionId,
+    }
+  })
+  const totalWeighted = Math.round(nextOptions.reduce((sum, o) => sum + o.weighted_votes, 0) * 10) / 10
+  const totalVoters = Math.max(
+    0,
+    poll.total_voters - (prevOptionId ? 1 : 0) + (targetOptionId ? 1 : 0),
+  )
+  return {
+    ...poll,
+    my_vote_option_id: targetOptionId,
+    my_vote_weight: targetOptionId ? voteWeight : null,
+    total_weighted_votes: totalWeighted,
+    total_voters: totalVoters,
+    options: nextOptions.map((opt) => ({
+      ...opt,
+      share_percent: totalWeighted > 0 ? Math.round((opt.weighted_votes / totalWeighted) * 1000) / 10 : 0,
+    })),
+  }
+}
+
 export function CommunityVotingPanel({ userId }: { userId: string }) {
   const [board, setBoard] = useState<CommunityVotingBoard | null>(() =>
     votingCache?.userId === userId && votingCache.expiresAt > Date.now() ? votingCache.data ?? null : null,
@@ -132,7 +174,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
   const [activeTab, setActiveTab] = useState<'polls' | 'proposals'>('polls')
   const [filter, setFilter] = useState<'all' | 'open' | 'implemented' | 'closed'>('all')
   const [selectedPollId, setSelectedPollId] = useState<string | null>(null)
-  const [votingBusy, setVotingBusy] = useState(false)
+  const voteSeqRef = useRef<Record<string, number>>({})
 
   // Proposal form
   const [proposalTitle, setProposalTitle] = useState('')
@@ -162,15 +204,41 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
   }
 
   const handleVote = async (pollId: string, optionId: string) => {
-    setVotingBusy(true)
+    if (!board) return
+    const currentPoll = board.polls.find((p) => p.id === pollId)
+    if (!currentPoll || !board.eligibility.can_vote || currentPoll.status !== 'open') return
+
+    const isRemoving = currentPoll.my_vote_option_id === optionId
+    const nextOptionId = isRemoving ? null : optionId
+    const seq = (voteSeqRef.current[pollId] ?? 0) + 1
+    voteSeqRef.current[pollId] = seq
+
+    // Instant optimistic update with zero popup or button freeze
+    const optimisticPoll = applyOptimisticVote(currentPoll, nextOptionId, board.eligibility.vote_weight)
+    setBoard((prev) =>
+      prev
+        ? {
+            ...prev,
+            polls: prev.polls.map((p) => (p.id === pollId ? optimisticPoll : p)),
+          }
+        : prev,
+    )
+    clearCommunityVotingCache()
+
     try {
-      const res = await api<{ poll: CommunityPoll; eligibility: CommunityVotingBoard['eligibility'] }>(
-        `/api/v1/community/polls/${pollId}/vote`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ option_id: optionId }),
-        },
-      )
+      const res = isRemoving
+        ? await api<{ poll: CommunityPoll; eligibility: CommunityVotingBoard['eligibility'] }>(
+            `/api/v1/community/polls/${pollId}/vote`,
+            { method: 'DELETE' },
+          )
+        : await api<{ poll: CommunityPoll; eligibility: CommunityVotingBoard['eligibility'] }>(
+            `/api/v1/community/polls/${pollId}/vote`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ option_id: optionId }),
+            },
+          )
+      if (voteSeqRef.current[pollId] !== seq) return
       setBoard((prev) =>
         prev
           ? {
@@ -181,11 +249,17 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
           : prev,
       )
       clearCommunityVotingCache()
-      toast.success(`Voto registrado (${formatWeight(res.eligibility.vote_weight)})`)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'No se pudo registrar tu voto')
-    } finally {
-      setVotingBusy(false)
+      if (voteSeqRef.current[pollId] !== seq) return
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              polls: prev.polls.map((p) => (p.id === pollId ? currentPoll : p)),
+            }
+          : prev,
+      )
+      toast.error(err instanceof Error ? err.message : 'No se pudo actualizar tu voto')
     }
   }
 
@@ -359,7 +433,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
               <div className="voting-menu-list" role="listbox" aria-label="Menú de votaciones">
                 {filteredPolls.map((poll) => {
                   const isActive = selectedPoll?.id === poll.id
-                  const leader = poll.options[0]
+                  const leaderShare = poll.options.reduce((max, o) => Math.max(max, o.share_percent), 0)
                   return (
                     <button
                       key={poll.id}
@@ -382,14 +456,9 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
                           {poll.total_voters} {poll.total_voters === 1 ? 'participante' : 'participantes'}
                         </span>
                       </div>
-                      {poll.my_vote_option_id && (
-                        <span className="voting-voted-tag">
-                          <CheckCircle2 aria-hidden="true" /> Has votado
-                        </span>
-                      )}
-                      {leader && poll.total_weighted_votes > 0 && (
+                      {leaderShare > 0 && poll.total_weighted_votes > 0 && (
                         <div className="voting-menu-mini-bar" aria-hidden="true">
-                          <span style={{ width: `${Math.min(100, leader.share_percent)}%` }} />
+                          <span style={{ width: `${Math.min(100, leaderShare)}%` }} />
                         </div>
                       )}
                     </button>
@@ -416,25 +485,30 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
                   </header>
 
                   <div className="voting-options-stack">
-                    {selectedPoll.options.map((opt, idx) => {
-                      const canCast = eligibility.can_vote && selectedPoll.status === 'open'
-                      const isLeading = idx === 0 && selectedPoll.total_weighted_votes > 0
-                      return (
-                        <AnimatedVoteBar
-                          key={opt.id}
-                          label={opt.label}
-                          description={opt.description}
-                          percent={opt.share_percent}
-                          weightedVotes={opt.weighted_votes}
-                          rawVotes={opt.raw_votes}
-                          selected={opt.is_user_choice}
-                          leading={isLeading}
-                          interactive={canCast}
-                          busy={votingBusy}
-                          onClick={() => void handleVote(selectedPoll.id, opt.id)}
-                        />
+                    {(() => {
+                      const maxWeighted = selectedPoll.options.reduce(
+                        (max, o) => Math.max(max, o.weighted_votes),
+                        0,
                       )
-                    })}
+                      const canCast = eligibility.can_vote && selectedPoll.status === 'open'
+                      return selectedPoll.options.map((opt) => {
+                        const isLeading = maxWeighted > 0 && opt.weighted_votes === maxWeighted
+                        return (
+                          <AnimatedVoteBar
+                            key={opt.id}
+                            label={opt.label}
+                            description={opt.description}
+                            percent={opt.share_percent}
+                            weightedVotes={opt.weighted_votes}
+                            rawVotes={opt.raw_votes}
+                            selected={opt.is_user_choice}
+                            leading={isLeading}
+                            interactive={canCast}
+                            onClick={() => void handleVote(selectedPoll.id, opt.id)}
+                          />
+                        )
+                      })
+                    })()}
                   </div>
 
                   <footer className="voting-detail-foot">
@@ -447,13 +521,6 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
                       puntos ponderados · {selectedPoll.total_voters}{' '}
                       {selectedPoll.total_voters === 1 ? 'voto' : 'votos'}
                     </span>
-                    {selectedPoll.status === 'open' && eligibility.can_vote && (
-                      <small>
-                        {selectedPoll.my_vote_option_id
-                          ? `Tu voto cuenta ${formatWeight(eligibility.vote_weight)}. Puedes cambiar tu opción mientras siga abierta.`
-                          : `Pulsa una opción para emitir tu voto (${formatWeight(eligibility.vote_weight)}).`}
-                      </small>
-                    )}
                     {selectedPoll.closes_at && (
                       <small>Cierre: {dateFormatter.format(new Date(selectedPoll.closes_at))}</small>
                     )}
