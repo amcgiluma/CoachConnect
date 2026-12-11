@@ -48,11 +48,14 @@ export type MyReferralState = {
 
 const LINK_STORAGE_KEY = 'coachconnect-referral-link-v1'
 const MANUAL_STORAGE_KEY = 'coachconnect-referral-manual-v1'
+const WELCOME_STORAGE_KEY = 'coachconnect-referral-welcome-v1'
 const COOKIE_NAME = 'cc_ref'
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 const REFERRAL_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{2,22}[A-Z0-9]$/
 
 let referralCache: { userId: string; expiresAt: number; promise: Promise<MyReferralState>; data?: MyReferralState } | undefined
+let claimInFlight: { userId: string; promise: Promise<ReferralAttributionRecord | null> } | undefined
+let pendingWelcomeMemory: { userId: string; code: string } | null = null
 
 export function normalizeReferralCodeInput(raw?: string | null): string | null {
   const cleaned = (raw ?? '').trim().toUpperCase()
@@ -314,6 +317,61 @@ export function getCachedReferralCode(userId?: string | null): string | null {
   return referralCache.data?.code ?? null
 }
 
+function getSafeSessionStorage(): Storage | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const store = window.sessionStorage
+    if (!store || typeof store.getItem !== 'function' || typeof store.setItem !== 'function') return null
+    return store
+  } catch {
+    return null
+  }
+}
+
+export function savePendingReferralWelcome(userId: string, code: string) {
+  const normalized = normalizeReferralCodeInput(code)
+  if (!userId || !normalized) return
+  pendingWelcomeMemory = { userId, code: normalized }
+  const store = getSafeSessionStorage()
+  if (!store) return
+  try {
+    store.setItem(WELCOME_STORAGE_KEY, JSON.stringify({ userId, code: normalized }))
+  } catch {
+    // Ignore sessionStorage errors.
+  }
+}
+
+export function readPendingReferralWelcome(userId?: string | null): string | null {
+  if (!userId) return null
+  if (pendingWelcomeMemory?.userId === userId) return pendingWelcomeMemory.code
+  const store = getSafeSessionStorage()
+  if (!store) return null
+  try {
+    const raw = store.getItem(WELCOME_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { userId?: string; code?: string }
+    const normalized = normalizeReferralCodeInput(parsed.code)
+    if (parsed.userId === userId && normalized) {
+      pendingWelcomeMemory = { userId, code: normalized }
+      return normalized
+    }
+  } catch {
+    // Ignore malformed sessionStorage payload.
+  }
+  return null
+}
+
+export function clearPendingReferralWelcome() {
+  pendingWelcomeMemory = null
+  const store = getSafeSessionStorage()
+  if (!store) return
+  try {
+    store.removeItem(WELCOME_STORAGE_KEY)
+  } catch {
+    // Ignore.
+  }
+}
+
 export function clearReferralCache() {
   referralCache = undefined
 }
@@ -372,20 +430,34 @@ export function emitReferralClaimed(code: string) {
 
 export async function claimPendingReferralOnLogin(
   userMetadata?: Record<string, unknown> | null,
+  userId?: string | null,
 ): Promise<ReferralAttributionRecord | null> {
+  const key = userId || '__anonymous__'
+  if (claimInFlight?.userId === key) return claimInFlight.promise
+
   const pending = getEffectivePendingReferral(userMetadata)
   if (!pending) return null
-  try {
-    const result = await claimReferralCode(pending)
-    if (result.claimed && !result.already_attributed && result.attribution?.referral_code_used) {
-      return result.attribution
+
+  const promise: Promise<ReferralAttributionRecord | null> = (async () => {
+    try {
+      const result = await claimReferralCode(pending)
+      if (result.claimed && !result.already_attributed && result.attribution?.referral_code_used) {
+        if (userId) savePendingReferralWelcome(userId, result.attribution.referral_code_used)
+        return result.attribution
+      }
+      return null
+    } catch (error) {
+      // Clear permanently invalid/self/expired local referrals so we don't retry forever.
+      if (error instanceof ApiError && [404, 409, 410, 422].includes(error.status)) {
+        clearAllPendingReferrals()
+      }
+      return null
     }
-    return null
-  } catch (error) {
-    // Clear permanently invalid/self/expired local referrals so we don't retry forever.
-    if (error instanceof ApiError && [404, 409, 410, 422].includes(error.status)) {
-      clearAllPendingReferrals()
-    }
-    return null
-  }
+  })()
+
+  claimInFlight = { userId: key, promise }
+  void promise.finally(() => {
+    if (claimInFlight?.promise === promise) claimInFlight = undefined
+  })
+  return promise
 }

@@ -239,8 +239,15 @@ export function AuthModal({
       setFormError(result.error.message)
       return toast.error(result.error.message)
     }
-    if (creating && !result.data.session) toast.success(t('auth.confirmAccountToast'))
-    else toast.success(t('auth.signedInToast'))
+    if (creating && !result.data.session) {
+      toast.success(
+        referral
+          ? t('auth.confirmAccountWithCodeToast', { code: referral.code })
+          : t('auth.confirmAccountToast'),
+      )
+    } else {
+      toast.success(t('auth.signedInToast'))
+    }
     onClose()
   }
 

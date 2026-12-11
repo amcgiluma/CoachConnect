@@ -5,7 +5,9 @@ import {
   captureReferralFromLocation,
   claimPendingReferralOnLogin,
   clearAllPendingReferrals,
+  clearPendingReferralWelcome,
   getEffectivePendingReferral,
+  readPendingReferralWelcome,
   saveManualReferralCode,
 } from './referrals'
 
@@ -27,6 +29,8 @@ describe('referral attribution persistence and URL building', () => {
 
   afterEach(() => {
     clearAllPendingReferrals()
+    clearPendingReferralWelcome()
+    vi.clearAllMocks()
   })
 
   it('applies last-touch within 30 days for visited referral links', () => {
@@ -121,7 +125,42 @@ describe('referral attribution persistence and URL building', () => {
         created_at: new Date().toISOString(),
       },
     })
-    const repeat = await claimPendingReferralOnLogin({ referral_code: 'ANA-2026', referral_source: 'manual' })
+    const repeat = await claimPendingReferralOnLogin({ referral_code: 'ANA-2026', referral_source: 'manual' }, 'u1')
     expect(repeat).toBeNull()
+  })
+
+  it('deduplicates concurrent StrictMode claims and persists the welcome modal until dismissed', async () => {
+    const mockApi = vi.mocked(api)
+    mockApi.mockResolvedValueOnce({
+      claimed: true,
+      already_attributed: false,
+      attribution: {
+        id: 'attr-strict',
+        referrer_user_id: 'u-ref',
+        invited_user_id: 'u-strict',
+        referral_code_used: 'JUANMA-COCOBOLO',
+        attribution_source: 'manual',
+        referrer_program: 'client',
+        invited_role: 'client',
+        landing_path: '/',
+        landing_kind: 'generic',
+        status: 'attributed',
+        created_at: new Date().toISOString(),
+      },
+    })
+
+    const meta = { referral_code: 'JUANMA-COCOBOLO', referral_source: 'manual' }
+    const [first, second] = await Promise.all([
+      claimPendingReferralOnLogin(meta, 'u-strict'),
+      claimPendingReferralOnLogin(meta, 'u-strict'),
+    ])
+
+    expect(mockApi).toHaveBeenCalledTimes(1)
+    expect(first?.referral_code_used).toBe('JUANMA-COCOBOLO')
+    expect(second?.referral_code_used).toBe('JUANMA-COCOBOLO')
+    expect(readPendingReferralWelcome('u-strict')).toBe('JUANMA-COCOBOLO')
+
+    clearPendingReferralWelcome()
+    expect(readPendingReferralWelcome('u-strict')).toBeNull()
   })
 })

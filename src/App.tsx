@@ -60,7 +60,16 @@ import {
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { normalizeSocialLink, sanitizePublicSocialLinks, SOCIAL_PLATFORMS, type CoachSocialLinks, type SocialPlatform } from './lib/socialLinks'
-import { captureReferralFromLocation, claimPendingReferralOnLogin, clearReferralCache, prefetchMyReferralState, REFERRAL_CLAIMED_EVENT } from './lib/referrals'
+import {
+  captureReferralFromLocation,
+  claimPendingReferralOnLogin,
+  clearPendingReferralWelcome,
+  clearReferralCache,
+  prefetchMyReferralState,
+  readPendingReferralWelcome,
+  REFERRAL_CLAIMED_EVENT,
+  savePendingReferralWelcome,
+} from './lib/referrals'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
@@ -558,25 +567,34 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   useEffect(() => {
     const onReferralClaimed = (event: Event) => {
       const code = (event as CustomEvent<{ code?: string }>).detail?.code
-      if (code) setWelcomeReferralCode(code)
+      if (!code) return
+      if (user?.id) savePendingReferralWelcome(user.id, code)
+      setWelcomeReferralCode(code)
     }
     window.addEventListener(REFERRAL_CLAIMED_EVENT, onReferralClaimed)
     return () => window.removeEventListener(REFERRAL_CLAIMED_EVENT, onReferralClaimed)
-  }, [])
+  }, [user?.id])
   useEffect(() => {
     if (loading) return
     if (!user?.id) {
       claimedReferralForRef.current = null
+      clearPendingReferralWelcome()
       return
+    }
+    const savedWelcome = readPendingReferralWelcome(user.id)
+    if (savedWelcome) {
+      setWelcomeReferralCode(savedWelcome)
     }
     if (claimedReferralForRef.current === user.id) return
     claimedReferralForRef.current = user.id
-    void claimPendingReferralOnLogin(user.user_metadata as Record<string, unknown> | undefined)
+    let active = true
+    void claimPendingReferralOnLogin(user.user_metadata as Record<string, unknown> | undefined, user.id)
       .then((attribution) => {
-        if (attribution?.referral_code_used) {
+        if (active && attribution?.referral_code_used) {
           setWelcomeReferralCode(attribution.referral_code_used)
         }
       })
+    return () => { active = false }
   }, [loading, user?.id, user?.user_metadata])
   const handleGoHome = useCallback(() => {
     setAuthDialog(null)
@@ -704,7 +722,15 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
           }}
           onHelp={() => { closeAuthDialog(); setHelpOpen(true) }}
         />}
-        {welcomeReferralCode && <ReferralWelcomeModal code={welcomeReferralCode} onClose={() => setWelcomeReferralCode(null)} />}
+        {welcomeReferralCode && (
+          <ReferralWelcomeModal
+            code={welcomeReferralCode}
+            onClose={() => {
+              clearPendingReferralWelcome()
+              setWelcomeReferralCode(null)
+            }}
+          />
+        )}
         {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} onSignIn={() => { setHelpOpen(false); openSignIn() }} />}
         <Toaster position="bottom-center" theme={theme} richColors closeButton />
       </div>
