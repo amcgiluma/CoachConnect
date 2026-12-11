@@ -43,11 +43,15 @@ Redirect URLs y configúrala como Site URL si debe recibir los enlaces de correo
 Conserva las URLs locales si también se usan para desarrollo.
 
 Para probar la recuperación desde `http://localhost:5179`, añade a **Redirect URLs**
-`http://localhost:5179/?recovery-language=es` y
-`http://localhost:5179/?recovery-language=en`. En **Authentication → Emails → Reset
-password**, usa el `subject` de `[auth.email.template.recovery]` en
-[`supabase/config.toml`](supabase/config.toml) y el cuerpo de
-[`supabase/templates/recovery.html`](supabase/templates/recovery.html). La app envía
+`http://localhost:5179/?recovery-language=es`, `http://localhost:5179/?recovery-language=en`,
+`http://localhost:5179/?auth-flow=signup&signup-language=es` y
+`http://localhost:5179/?auth-flow=signup&signup-language=en` (o `http://localhost:5179/**`).
+En **Authentication → Emails → Reset password**, usa el `subject` de `[auth.email.template.recovery]`
+en [`supabase/config.toml`](supabase/config.toml) y el cuerpo de
+[`supabase/templates/recovery.html`](supabase/templates/recovery.html). En
+**Authentication → Emails → Confirm signup**, usa el `subject` de
+`[auth.email.template.confirmation]` en [`supabase/config.toml`](supabase/config.toml) y el cuerpo de
+[`supabase/templates/confirmation.html`](supabase/templates/confirmation.html). La app envía
 el idioma seleccionado con la URL de retorno. Solicita un enlace nuevo tras guardar.
 
 Registrar credenciales no basta para completar las integraciones externas:

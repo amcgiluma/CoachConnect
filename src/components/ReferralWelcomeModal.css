@@ -1,0 +1,68 @@
+.referral-welcome-backdrop {
+  z-index: 60;
+}
+
+.referral-welcome-dialog {
+  position: relative;
+  width: min(100%, 420px);
+  padding: 36px 32px 32px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 25px 70px color-mix(in srgb, var(--shadow-color) 28%, transparent);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.referral-welcome-badge {
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  background: var(--acid);
+  color: var(--on-acid);
+  display: inline-grid;
+  place-items: center;
+}
+
+.referral-welcome-dialog h2 {
+  margin: 2px 0 0;
+  font: 700 32px/.98 var(--display);
+  letter-spacing: -.06em;
+  color: var(--ink);
+}
+
+.referral-welcome-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.referral-welcome-code {
+  display: inline-block;
+  padding: 3px 9px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  font: 700 13px/1.2 var(--mono);
+  letter-spacing: .04em;
+  color: var(--ink);
+  vertical-align: baseline;
+}
+
+.referral-welcome-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.referral-welcome-cta {
+  margin-top: 8px;
+}
+
+@media (max-width: 520px) {
+  .referral-welcome-dialog {
+    padding: 30px 22px 24px;
+  }
+}

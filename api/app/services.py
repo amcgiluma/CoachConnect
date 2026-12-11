@@ -369,6 +369,25 @@ async def auth_admin_list_users() -> list[dict[str, Any]]:
             page += 1
 
 
+async def auth_admin_get_user_email(user_id: str) -> str | None:
+    """Look up a single Auth user's email for anti-fraud checks without exposing secrets."""
+    if not settings.supabase_url or not settings.supabase_secret_key:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(
+                f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/users/{user_id}",
+                headers=_auth_admin_headers(),
+            )
+            if response.status_code >= 400:
+                return None
+            payload = response.json()
+            email = payload.get("email") if isinstance(payload, dict) else None
+            return str(email) if email else None
+    except Exception:
+        return None
+
+
 async def auth_admin_set_user_access(user_id: str, enabled: bool) -> dict[str, Any]:
     """Ban or unban an Auth user using Supabase's server-only Admin API."""
     return await auth_admin_set_user_ban_duration(user_id, None if enabled else 876000)
