@@ -526,7 +526,7 @@ async def _cancel_session_due_to_minimum(
         "group_session_cancelled",
         "Sesión grupal cancelada por falta de mínimo",
         f"La sesión del {when} se canceló al no alcanzar el mínimo ({len(confirmed_bookings)}/{session['min_participants']}). Esta cancelación no afecta a tu fiabilidad.",
-        "/profesional?tab=services",
+        "/profesional?tab=services&section=group",
     )
     return refunded_count
 
@@ -625,7 +625,7 @@ async def evaluate_due_group_sessions(
                     "group_session_decision_needed",
                     "Decide si impartes la sesión grupal",
                     f"La sesión del {when} tiene {confirmed_count}/{session['min_participants']} inscritos ({len(opted_in)} aceptan grupo reducido). Decide antes del {deadline_txt}.",
-                    "/profesional?tab=services",
+                    "/profesional?tab=services&section=group",
                 )
 
         elif status == "awaiting_coach_decision":
@@ -689,7 +689,7 @@ async def handle_group_seat_confirmed(booking_id: str, database: Any | None = No
             "group_session_confirmed",
             "Sesión grupal confirmada",
             f"La sesión del {when} alcanzó el mínimo ({confirmed_count}/{session['max_participants']} plazas).",
-            "/profesional?tab=services",
+            "/profesional?tab=services&section=group",
         )
         for item in confirmed_bookings:
             await _notify_safe(
@@ -765,7 +765,7 @@ async def handle_group_seat_cancelled(
             "group_session_below_min",
             "Sesión grupal de nuevo pendiente de mínimo",
             f"Un participante canceló su plaza en la sesión del {when}. Ahora hay {remaining_count}/{session['min_participants']} inscritos.",
-            "/profesional?tab=services",
+            "/profesional?tab=services&section=group",
         )
     else:
         await _notify_safe(
@@ -773,7 +773,7 @@ async def handle_group_seat_cancelled(
             "booking_cancelled",
             "Plaza liberada en sesión grupal",
             f"Se canceló una plaza en la sesión del {when}. Quedan {remaining_count}/{session['max_participants']} inscritos.",
-            "/profesional?tab=services",
+            "/profesional?tab=services&section=group",
         )
     return {**result, "credit_restored": False}
 

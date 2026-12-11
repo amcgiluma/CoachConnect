@@ -95,6 +95,7 @@ type ServiceWizardProps = {
   busy: boolean
   canCancel: boolean
   groupOnlyAllowed?: boolean
+  initialFormat?: 'individual' | 'group'
   onCancel: () => void
   onSubmit: (
     payload: Record<string, unknown>,
@@ -194,6 +195,7 @@ export function ServiceWizard({
   busy,
   canCancel,
   groupOnlyAllowed = false,
+  initialFormat,
   onCancel,
   onSubmit,
 }: ServiceWizardProps) {
@@ -232,7 +234,11 @@ export function ServiceWizard({
 
   // Step 2 fields
   const [serviceFormat, setServiceFormat] = useState<'individual' | 'group'>(
-    editing?.service_format === 'group' || (!editing && groupOnlyAllowed) ? 'group' : 'individual',
+    editing?.service_format === 'group'
+      ? 'group'
+      : editing
+        ? 'individual'
+        : initialFormat || (groupOnlyAllowed ? 'group' : 'individual'),
   )
   const [minParticipants, setMinParticipants] = useState(editing?.min_participants ?? 3)
   const [maxParticipants, setMaxParticipants] = useState(editing?.max_participants ?? 8)

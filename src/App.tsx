@@ -6054,22 +6054,60 @@ function ServicesForm({
   setServices: (updater: (current: CoachServiceRecord[]) => CoachServiceRecord[]) => void
   store: ProTabsStore
 }) {
+  const [servicesSearch, setServicesSearch] = useSearchParams()
   const [editing, setEditing] = useState<CoachServiceRecord | null>(null)
   const [formOpen, setFormOpen] = useState(() => services.length === 0)
   const [busy, setBusy] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [modeFilter, setModeFilter] = useState<'all' | Mode>('all')
-  const [offerFilter, setOfferFilter] = useState<'all' | 'single' | 'group' | 'flex_pack' | 'recurring_plan'>('all')
+  const [offerFilter, setOfferFilter] = useState<'all' | 'single' | 'flex_pack' | 'recurring_plan'>('all')
   const [editorTarget, setEditorTarget] = useState<HTMLElement | null>(null)
   const [pendingDelete, setPendingDelete] = useState<CoachServiceRecord | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [groupRefreshToken, setGroupRefreshToken] = useState(0)
   const [focusedGroupServiceId, setFocusedGroupServiceId] = useState<string | null>(null)
   const [groupDrawerTrigger, setGroupDrawerTrigger] = useState(0)
-  const groupServicesCount = useMemo(
-    () => services.filter((item) => item.service_format === 'group').length,
+
+  const individualServices = useMemo(
+    () => services.filter((item) => item.service_format !== 'group'),
     [services],
   )
+  const groupServices = useMemo(
+    () => services.filter((item) => item.service_format === 'group'),
+    [services],
+  )
+  const groupServicesCount = groupServices.length
+
+  const [servicesSection, setServicesSection] = useState<'individual' | 'group'>(() => {
+    const param = servicesSearch.get('section')
+    if (param === 'group' || param === 'individual') return param
+    return services.length > 0 && services.every((item) => item.service_format === 'group') ? 'group' : 'individual'
+  })
+
+  useEffect(() => {
+    const param = servicesSearch.get('section')
+    if (param === 'group' || param === 'individual') {
+      setServicesSection(param)
+    }
+  }, [servicesSearch])
+
+  const selectServicesSection = (next: 'individual' | 'group') => {
+    setServicesSection(next)
+    setModeFilter('all')
+    setOfferFilter('all')
+    setSearchQuery('')
+    setEditing(null)
+    setFormOpen(false)
+    setServicesSearch(
+      (current) => {
+        const updated = new URLSearchParams(current)
+        if (next === 'group') updated.set('section', 'group')
+        else updated.delete('section')
+        return updated
+      },
+      { replace: true },
+    )
+  }
 
   useEffect(() => {
     void store.loadCatalog()
@@ -6177,6 +6215,7 @@ function ServicesForm({
       setServices((items) =>
         editing ? items.map((current) => (current.id === item.id ? item : current)) : [...items, item],
       )
+      setServicesSection(item.service_format === 'group' ? 'group' : 'individual')
       setGroupRefreshToken((n) => n + 1)
       setEditing(null)
       setFormOpen(false)
@@ -6228,11 +6267,14 @@ function ServicesForm({
     setFormOpen(true)
   }
 
+  const sectionServices = servicesSection === 'group' ? groupServices : individualServices
   const normalizedQuery = normalizeSearchText(searchQuery)
-  const visibleServices = services.filter((item) => {
+  const visibleServices = sectionServices.filter((item) => {
     if (modeFilter !== 'all' && item.mode !== modeFilter) return false
-    const effectiveOffer = item.service_format === 'group' ? 'group' : (item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single'))
-    if (offerFilter !== 'all' && effectiveOffer !== offerFilter) return false
+    if (servicesSection === 'individual') {
+      const effectiveOffer = item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single')
+      if (offerFilter !== 'all' && effectiveOffer !== offerFilter) return false
+    }
     if (!normalizedQuery) return true
     const spec = specialtyById.get(item.category_id)
     const haystack = normalizeSearchText(
@@ -6247,12 +6289,40 @@ function ServicesForm({
         <h2 className="form-title">Servicios y precios</h2>
         {!formOpen && (
           <Button onClick={openCreate}>
-            <Plus aria-hidden="true" /> Nueva oferta
+            <Plus aria-hidden="true" />
+            {servicesSection === 'group' ? 'Nuevo entrenamiento grupal' : 'Nueva oferta'}
           </Button>
         )}
       </div>
 
-      {agendaLink && <p>Puedes crear entrenamientos grupales ya mismo, o guardar franjas en Agenda para sesiones individuales.</p>}
+      <div className="services-section-tabs" role="tablist" aria-label="Tipo de servicios">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={servicesSection === 'individual'}
+          className={servicesSection === 'individual' ? 'is-active' : ''}
+          onClick={() => selectServicesSection('individual')}
+        >
+          <UserRound aria-hidden="true" />
+          <span>Individuales</span>
+          <span className="services-tab-count">{individualServices.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={servicesSection === 'group'}
+          className={servicesSection === 'group' ? 'is-active' : ''}
+          onClick={() => selectServicesSection('group')}
+        >
+          <Users aria-hidden="true" />
+          <span>Entrenamientos grupales</span>
+          <span className="services-tab-count">{groupServices.length}</span>
+        </button>
+      </div>
+
+      {agendaLink && servicesSection === 'individual' && (
+        <p>Guarda primero tus franjas en Agenda para ofrecer sesiones individuales, o crea entrenamientos grupales en la pestaña «Entrenamientos grupales».</p>
+      )}
 
       {store.catalogError && (
         <p className="form-error" role="alert">
@@ -6263,12 +6333,13 @@ function ServicesForm({
       {formOpen && (
         <PortalTo target={editing ? editorTarget : null} waitForTarget={Boolean(editing)}>
           <ServiceWizard
-            key={editing?.id || 'new-service'}
+            key={editing?.id || `new-${servicesSection}`}
             groups={store.catalogGroups}
             editing={editing}
             busy={busy}
-            canCancel={services.length > 0}
+            canCancel={services.length > 0 || servicesSection === 'group'}
             groupOnlyAllowed={Boolean(agendaLink)}
+            initialFormat={servicesSection}
             onCancel={() => {
               setEditing(null)
               setFormOpen(false)
@@ -6278,56 +6349,57 @@ function ServicesForm({
         </PortalTo>
       )}
 
-      {services.length > 0 ? (
+      {sectionServices.length > 0 ? (
         <>
-          <div className="pro-toolbar">
-            <div className="pro-filter-pills" role="group" aria-label="Filtrar servicios por modalidad">
-              {([
-                ['all', 'Todas'],
-                ['online', 'Online'],
-                ['presencial', 'Presencial'],
-                ['hibrido', 'Híbrido'],
-              ] as const).map(([key, label]) => (
-                <button
-                  type="button"
-                  key={key}
-                  className={modeFilter === key ? 'active' : ''}
-                  onClick={() => setModeFilter(key)}
-                >
-                  {label}
-                </button>
-              ))}
-              {services.length > 1 && (
-                <select
-                  aria-label="Filtrar por tipo de oferta"
-                  className="pro-filter-select"
-                  value={offerFilter}
-                  onChange={(event) => setOfferFilter(event.target.value as typeof offerFilter)}
-                >
-                  <option value="all">Todos los formatos</option>
-                  <option value="single">Sesión individual</option>
-                  <option value="group">Grupal</option>
-                  <option value="flex_pack">Bono flexible</option>
-                  <option value="recurring_plan">Plan de sesiones</option>
-                </select>
-              )}
+          {(sectionServices.length > 1 || searchQuery || modeFilter !== 'all' || offerFilter !== 'all') && (
+            <div className="pro-toolbar">
+              <div className="pro-filter-pills" role="group" aria-label="Filtrar servicios por modalidad">
+                {([
+                  ['all', 'Todas'],
+                  ['online', 'Online'],
+                  ['presencial', 'Presencial'],
+                  ['hibrido', 'Híbrido'],
+                ] as const).map(([key, label]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    className={modeFilter === key ? 'active' : ''}
+                    onClick={() => setModeFilter(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {servicesSection === 'individual' && sectionServices.length > 1 && (
+                  <select
+                    aria-label="Filtrar por tipo de oferta"
+                    className="pro-filter-select"
+                    value={offerFilter}
+                    onChange={(event) => setOfferFilter(event.target.value as typeof offerFilter)}
+                  >
+                    <option value="all">Todos los formatos</option>
+                    <option value="single">Sesión individual</option>
+                    <option value="flex_pack">Bono flexible</option>
+                    <option value="recurring_plan">Plan de sesiones</option>
+                  </select>
+                )}
+              </div>
+              <div className="pro-search-input">
+                <Search aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Buscar entre tus servicios"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={servicesSection === 'group' ? 'Buscar entrenamiento grupal…' : 'Buscar servicio o especialidad…'}
+                />
+                {searchQuery && (
+                  <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+                    <X aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="pro-search-input">
-              <Search aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Buscar entre tus servicios"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Buscar servicio o especialidad…"
-              />
-              {searchQuery && (
-                <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
-                  <X aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
+          )}
 
           <div className="service-manager-list">
             {visibleServices.map((item) => {
@@ -6452,19 +6524,29 @@ function ServicesForm({
       ) : (
         !formOpen && (
           <Empty
-            title="Aún no tienes ofertas."
-            copy="Crea la primera para que los clientes sepan qué pueden reservar."
-            action={<Button onClick={openCreate}>Crear oferta</Button>}
+            title={servicesSection === 'group' ? 'Aún no tienes entrenamientos grupales.' : 'Aún no tienes servicios individuales.'}
+            copy={
+              servicesSection === 'group'
+                ? 'Crea un entrenamiento con aforo mínimo y máximo, precio por plaza y calendario propio.'
+                : 'Crea tu primera sesión, bono o plan individual para recibir reservas.'
+            }
+            action={
+              <Button onClick={openCreate}>
+                {servicesSection === 'group' ? 'Crear entrenamiento grupal' : 'Crear oferta'}
+              </Button>
+            }
           />
         )
       )}
 
-      <GroupSessionsManager
-        groupServicesCount={groupServicesCount}
-        refreshToken={groupRefreshToken}
-        focusedServiceId={focusedGroupServiceId}
-        openTrigger={groupDrawerTrigger}
-      />
+      {servicesSection === 'group' && (
+        <GroupSessionsManager
+          groupServicesCount={groupServicesCount}
+          refreshToken={groupRefreshToken}
+          focusedServiceId={focusedGroupServiceId}
+          openTrigger={groupDrawerTrigger}
+        />
+      )}
 
       {pendingDelete && (
         <ConfirmDialog
