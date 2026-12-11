@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Apple, Chrome, LoaderCircle, X } from 'lucide-react'
+import { Chrome, LoaderCircle, X } from 'lucide-react'
+import { IconGift } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { hasSupabase, supabase } from '../lib/supabase'
 import { clearAuthReturn } from '../lib/authReturn'
+import {
+  clearManualReferralCode,
+  normalizeReferralCodeInput,
+  readStoredLinkReferral,
+  readStoredManualReferral,
+  saveManualReferralCode,
+} from '../lib/referrals'
 import { Button } from './ui/button'
 
 export type AuthModalMode = 'sign-in' | 'sign-up' | 'forgot' | 'reset' | 'suspended'
@@ -35,6 +43,9 @@ export function AuthModal({
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [name, setName] = useState('')
+  const [detectedLinkReferral] = useState(() => readStoredLinkReferral())
+  const [manualReferralInput, setManualReferralInput] = useState(() => readStoredManualReferral()?.code ?? '')
+  const [referralEditorOpen, setReferralEditorOpen] = useState(() => Boolean(readStoredManualReferral()?.code))
   const [busy, setBusy] = useState(false)
   const [resetSent, setResetSent] = useState(false)
   const [formError, setFormError] = useState(initialNotice)
@@ -64,19 +75,55 @@ export function AuthModal({
     setShowSupportHint(false)
   }
 
+  const resolveReferralForAuth = (): { code: string; source: 'manual' | 'link'; landingPath: string; landingKind: string } | null | 'invalid' => {
+    const trimmed = manualReferralInput.trim()
+    if (trimmed) {
+      const normalized = normalizeReferralCodeInput(trimmed)
+      if (!normalized) return 'invalid'
+      const saved = saveManualReferralCode(normalized, `${window.location.pathname}${window.location.search}`)
+      return saved ? { code: saved.code, source: 'manual', landingPath: saved.landingPath, landingKind: saved.landingKind } : 'invalid'
+    }
+    clearManualReferralCode()
+    if (detectedLinkReferral) {
+      return {
+        code: detectedLinkReferral.code,
+        source: 'link',
+        landingPath: detectedLinkReferral.landingPath,
+        landingKind: detectedLinkReferral.landingKind,
+      }
+    }
+    return null
+  }
+
   const submitAuth = async (event: FormEvent) => {
     event.preventDefault()
     if (!hasSupabase) return toast.error(t('auth.missingSupabase'))
     setFormError('')
-    setBusy(true)
     const creating = mode === 'sign-up'
+    const referral = resolveReferralForAuth()
+    if (referral === 'invalid') {
+      setFeedbackTone('error')
+      setFormError(t('auth.referralInvalid'))
+      return
+    }
+    setBusy(true)
+    const signUpMetadata: Record<string, string> = {
+      full_name: name,
+      locale: 'es',
+      ...(referral ? {
+        referral_code: referral.code,
+        referral_source: referral.source,
+        referral_landing_path: referral.landingPath,
+        referral_landing_kind: referral.landingKind,
+      } : {}),
+    }
     const result = creating
       ? await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
           emailRedirectTo: window.location.origin,
-          data: { full_name: name, locale: 'es' },
+          data: signUpMetadata,
         },
       })
       : await supabase.auth.signInWithPassword({ email: email.trim(), password })
@@ -174,8 +221,14 @@ export function AuthModal({
     onClose()
   }
 
-  const oauth = async (provider: 'google' | 'apple') => {
+  const oauth = async (provider: 'google') => {
     if (!hasSupabase) return toast.error(t('auth.missingSupabase'))
+    const referral = resolveReferralForAuth()
+    if (referral === 'invalid') {
+      setFeedbackTone('error')
+      setFormError(t('auth.referralInvalid'))
+      return
+    }
     onOAuthStart?.()
     const { error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: window.location.origin } })
     if (error) clearAuthReturn()
@@ -237,9 +290,49 @@ export function AuthModal({
         <div className="auth-panel-header">
           <h2 id="auth-title">{mode === 'sign-up' ? t('auth.createTitle') : t('auth.loginTitle')}</h2>
         </div>
+        <div className="auth-referral-box">
+          {referralEditorOpen ? (
+            <label className="email-field auth-referral-field">
+              <span>{t('auth.referralLabel')}</span>
+              <input
+                type="text"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={24}
+                placeholder={t('auth.referralPlaceholder')}
+                value={manualReferralInput}
+                onChange={(event) => {
+                  setManualReferralInput(event.target.value.toUpperCase())
+                  if (formError) setFormError('')
+                }}
+              />
+            </label>
+          ) : detectedLinkReferral ? (
+            <div className="auth-referral-pill">
+              <IconGift size={15} stroke={1.9} aria-hidden="true" />
+              <span>{t('auth.referralApplied', { code: detectedLinkReferral.code })}</span>
+              <button
+                type="button"
+                className="auth-referral-change"
+                onClick={() => setReferralEditorOpen(true)}
+              >
+                {t('auth.referralChange')}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="auth-referral-toggle"
+              onClick={() => setReferralEditorOpen(true)}
+            >
+              <IconGift size={15} stroke={1.9} aria-hidden="true" />
+              <span>{t('auth.referralToggle')}</span>
+            </button>
+          )}
+        </div>
         <div className="auth-oauth-group">
-          <button type="button" className="oauth-button" onClick={() => oauth('google')}><Chrome /> {t('auth.google')}</button>
-          <button type="button" className="oauth-button" onClick={() => oauth('apple')}><Apple /> {t('auth.apple')}</button>
+          <button type="button" className="oauth-button" onClick={() => oauth('google')}><Chrome aria-hidden="true" /> {t('auth.google')}</button>
         </div>
         <div className="or-divider">{t('auth.orEmail')}</div>
         {formError && <div className={`auth-feedback auth-feedback-${feedbackTone}`} role="alert">

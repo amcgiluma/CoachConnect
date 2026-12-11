@@ -382,8 +382,9 @@ def test_public_coach_detail_uses_safe_projection(monkeypatch) -> None:
     assert row["user_id"] == "coach-1"
     assert "video_path" not in row
     assert "video_status" not in row
+    assert row["social_links"] == {}
     coach_query = next(item for item in database.selects if item[0] == "coach_profiles")
-    assert coach_query[1] == f"{main_module.PUBLIC_COACH_SELECT},video_path,video_status"
+    assert coach_query[1] == f"{main_module.PUBLIC_COACH_SELECT},social_links,video_path,video_status"
     assert coach_query[2]["verification_status"] == "eq.verified"
 
 

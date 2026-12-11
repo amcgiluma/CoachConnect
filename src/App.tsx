@@ -28,6 +28,9 @@ import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
+import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
+import { ReferralCodeCard } from './components/ReferralCodeCard'
+import { ShareReferralButton } from './components/ShareReferralButton'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
 import { MilestoneBadge, PublicFeaturedBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
@@ -55,6 +58,8 @@ import {
   type SearchPayload,
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
+import { normalizeSocialLink, sanitizePublicSocialLinks, SOCIAL_PLATFORMS, type CoachSocialLinks, type SocialPlatform } from './lib/socialLinks'
+import { captureReferralFromLocation, claimPendingReferralOnLogin, clearReferralCache } from './lib/referrals'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
@@ -216,6 +221,7 @@ type CoachProfileRecord = {
   preferred_video_provider?: 'meet' | 'zoom' | 'custom'
   presentation_video_url?: string | null
   min_booking_notice_minutes?: number
+  social_links?: CoachSocialLinks | null
   profiles?: { display_name?: string; avatar_url?: string | null } | null
   coach_services?: CoachServiceRecord[]
   recognition?: {
@@ -430,6 +436,7 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
     videoProvider: row.preferred_video_provider,
     presentationVideoUrl: row.presentation_video_url || undefined,
     minBookingNoticeMinutes: row.min_booking_notice_minutes ?? 30,
+    socialLinks: row.social_links ? sanitizePublicSocialLinks(row.social_links) : fallback?.socialLinks,
   }
 }
 
@@ -541,6 +548,20 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   const [authNotice, setAuthNotice] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
   const [authReturn, setAuthReturn] = useState(pendingAuthReturn)
+  const claimedReferralForRef = useRef<string | null>(null)
+  useEffect(() => {
+    captureReferralFromLocation(location.pathname, location.search)
+  }, [location.pathname, location.search])
+  useEffect(() => {
+    if (loading) return
+    if (!user?.id) {
+      claimedReferralForRef.current = null
+      return
+    }
+    if (claimedReferralForRef.current === user.id) return
+    claimedReferralForRef.current = user.id
+    void claimPendingReferralOnLogin(user.user_metadata as Record<string, unknown> | undefined)
+  }, [loading, user?.id, user?.user_metadata])
   const handleGoHome = useCallback(() => {
     setAuthDialog(null)
     setHelpOpen(false)
@@ -1371,6 +1392,12 @@ function Results() {
           <button className={`map-toggle ${mapOpen ? 'active' : ''}`} onClick={() => setMapOpen(!mapOpen)}>
             <MapPin aria-hidden="true" /> {mapOpen ? 'Ocultar mapa' : 'Ver mapa'}
           </button>
+          <ShareReferralButton
+            path={resultsPath}
+            title={discipline || label}
+            label="Compartir"
+            ariaLabel="Compartir búsqueda"
+          />
         </div>
       </div>
       {!loading && relaxedFilter && (
@@ -1948,6 +1975,15 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         <Link className="back-link" to={backPath}>
           <ArrowLeft aria-hidden="true" /> {backLabel}
         </Link>
+        {!preview && (
+          <ShareReferralButton
+            path={trainingLead && selectedService?.id
+              ? `/entrenadores/${coach.id}?training=${encodeURIComponent(selectedService.id)}`
+              : `/entrenadores/${coach.id}`}
+            title={trainingLead && selectedService ? `${selectedService.name} · ${coach.name}` : coach.name}
+            label={trainingLead ? 'Compartir entrenamiento' : 'Compartir perfil'}
+          />
+        )}
       </div>
       {!trainingLead && (
         <header className="profile-hero">
@@ -1956,6 +1992,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             <div className="profile-title-line">
               <h1>{coach.name}</h1>
               {coach.onlineNow && <span className="live-badge">Disponible ahora</span>}
+              <CoachSocialLinksBar links={coach.socialLinks} coachName={coach.name} />
             </div>
             <p className="profile-subtitle">
               <CoachModeIcon aria-hidden="true" />
@@ -2054,6 +2091,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 )}
                 {coach.featured && <PublicFeaturedBadge iconKey={coach.featuredIcon} compact />}
                 {!coach.featured && coach.risingStar && <RisingStarBadge iconKey={coach.risingStarIcon} compact />}
+                <CoachSocialLinksBar links={coach.socialLinks} coachName={coach.name} compact />
               </div>
             </div>
             {(coach.publicMilestones || []).length > 0 && (
@@ -2309,46 +2347,57 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                   const extraDetail = item.description?.trim()
                     || (item.detail && item.detail.trim().toLowerCase() !== autoDetail ? item.detail : '')
                   return (
-                    <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
-                      <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
-                      <span className="service-row-icon" aria-hidden="true">
-                        <ServiceIcon />
-                      </span>
-                      <span className="service-row-copy">
-                        <strong>{item.name}</strong>
-                        <span className="service-row-meta">
-                          <OfferLabel format={trainingFormat(item)} />
-                          <span>
-                            <ServiceModeIcon aria-hidden="true" />
-                            {modeLabels[serviceMode]}
+                    <div className="service-row-item" key={item.id || item.name}>
+                      <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)}>
+                        <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
+                        <span className="service-row-icon" aria-hidden="true">
+                          <ServiceIcon />
+                        </span>
+                        <span className="service-row-copy">
+                          <strong>{item.name}</strong>
+                          <span className="service-row-meta">
+                            <OfferLabel format={trainingFormat(item)} />
+                            <span>
+                              <ServiceModeIcon aria-hidden="true" />
+                              {modeLabels[serviceMode]}
+                            </span>
+                            {item.duration && (
+                              <span>
+                                <Clock3 aria-hidden="true" />
+                                {item.duration} min
+                              </span>
+                            )}
+                            {item.bookingMode === 'request' && (
+                              <span>
+                                <ShieldCheck aria-hidden="true" />
+                                Requiere aprobación
+                              </span>
+                            )}
                           </span>
-                          {item.duration && (
-                            <span>
-                              <Clock3 aria-hidden="true" />
-                              {item.duration} min
-                            </span>
-                          )}
-                          {item.bookingMode === 'request' && (
-                            <span>
-                              <ShieldCheck aria-hidden="true" />
-                              Requiere aprobación
-                            </span>
+                          {extraDetail && <small className="service-row-detail">{extraDetail}</small>}
+                          {item.availableWeekdays && (
+                            <small className="service-availability-summary">
+                              {formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días
+                            </small>
                           )}
                         </span>
-                        {extraDetail && <small className="service-row-detail">{extraDetail}</small>}
-                        {item.availableWeekdays && (
-                          <small className="service-availability-summary">
-                            {formatServiceWeekdays(item.availableWeekdays)} · {formatServiceHours(item.availableStartTime, item.availableEndTime)} · agenda abierta {item.bookingWindowDays || 31} días
+                        <b className="service-price">
+                          <span>{euroPrice.format(item.price)}</span>
+                          <small>
+                            {(item.packageSize || 1) > 1 ? 'total' : 'por sesión'}
                           </small>
-                        )}
-                      </span>
-                      <b className="service-price">
-                        <span>{euroPrice.format(item.price)}</span>
-                        <small>
-                          {(item.packageSize || 1) > 1 ? 'total' : 'por sesión'}
-                        </small>
-                      </b>
-                    </button>
+                        </b>
+                      </button>
+                      {!preview && item.id && (
+                        <ShareReferralButton
+                          path={`/entrenadores/${coach.id}?training=${encodeURIComponent(item.id)}`}
+                          title={`${item.name} · ${coach.name}`}
+                          ariaLabel={`Compartir ${item.name}`}
+                          compact
+                          className="service-row-share"
+                        />
+                      )}
+                    </div>
                   )
                 })}
                 {!coach.services.length && (
@@ -2962,6 +3011,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     clearClientRewardsCache()
     clearClientStatsCache()
     clearCommunityVotingCache()
+    clearReferralCache()
     inFlightRef.current = {}
     fetchedAtRef.current = {}
     setProfile(null)
@@ -3421,7 +3471,12 @@ function Rewards({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
-  return <ClientRewards key={user.id} userId={user.id} />
+  return (
+    <div className="rewards-page-stack">
+      <ReferralCodeCard key={`ref-${user.id}`} userId={user.id} />
+      <ClientRewards key={user.id} userId={user.id} />
+    </div>
+  )
 }
 
 function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
@@ -5346,6 +5401,34 @@ function CoachOnboarding({
   const [extraLanguages, setExtraLanguages] = useState(
     initialLangs.filter((code) => !knownCodes.has(code)).join(', '),
   )
+  const [socialLinks, setSocialLinks] = useState<Record<SocialPlatform, string>>(() => ({
+    instagram: current?.social_links?.instagram || '',
+    tiktok: current?.social_links?.tiktok || '',
+    youtube: current?.social_links?.youtube || '',
+    linkedin: current?.social_links?.linkedin || '',
+    website: current?.social_links?.website || '',
+  }))
+  const [socialErrors, setSocialErrors] = useState<Partial<Record<SocialPlatform, string>>>({})
+
+  const updateSocialField = (platform: SocialPlatform, value: string) => {
+    setSocialLinks((prev) => ({ ...prev, [platform]: value }))
+    setSocialErrors((prev) => (prev[platform] ? { ...prev, [platform]: undefined } : prev))
+  }
+
+  const validateSocialField = (platform: SocialPlatform, value: string) => {
+    try {
+      const normalized = normalizeSocialLink(platform, value)
+      setSocialErrors((prev) => (prev[platform] ? { ...prev, [platform]: undefined } : prev))
+      if (normalized && normalized !== value.trim()) {
+        setSocialLinks((prev) => ({ ...prev, [platform]: normalized }))
+      }
+      return normalized
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Enlace no válido.'
+      setSocialErrors((prev) => ({ ...prev, [platform]: message }))
+      return null
+    }
+  }
 
   const toggleLanguage = (code: string) => {
     setSelectedLanguages((prev) =>
@@ -5368,18 +5451,44 @@ function CoachOnboarding({
     if (!languages.length) {
       return toast.error('Selecciona al menos un idioma.')
     }
+    const normalizedSocial: CoachSocialLinks = {}
+    const nextSocialErrors: Partial<Record<SocialPlatform, string>> = {}
+    for (const { key } of SOCIAL_PLATFORMS) {
+      try {
+        const value = normalizeSocialLink(key, socialLinks[key])
+        if (value) normalizedSocial[key] = value
+      } catch (error) {
+        nextSocialErrors[key] = error instanceof Error ? error.message : 'Enlace no válido.'
+      }
+    }
+    if (Object.keys(nextSocialErrors).length > 0) {
+      setSocialErrors(nextSocialErrors)
+      return toast.error('Revisa los enlaces marcados antes de guardar.')
+    }
+    setSocialErrors({})
     setBusy(true)
     const payload = {
       ...values,
       mode,
       years_experience: Number(values.years_experience),
       languages,
+      social_links: normalizedSocial,
     }
     delete (payload as Record<string, unknown>).extra_languages
+    for (const { key } of SOCIAL_PLATFORMS) {
+      delete (payload as Record<string, unknown>)[`social_${key}`]
+    }
     try {
       const saved = await api<CoachProfileRecord>('/api/v1/coach/onboarding', {
         method: 'POST',
         body: JSON.stringify(payload),
+      })
+      setSocialLinks({
+        instagram: saved.social_links?.instagram || normalizedSocial.instagram || '',
+        tiktok: saved.social_links?.tiktok || normalizedSocial.tiktok || '',
+        youtube: saved.social_links?.youtube || normalizedSocial.youtube || '',
+        linkedin: saved.social_links?.linkedin || normalizedSocial.linkedin || '',
+        website: saved.social_links?.website || normalizedSocial.website || '',
       })
       toast.success('Perfil profesional guardado')
       onSaved(saved)
@@ -5527,6 +5636,53 @@ function CoachOnboarding({
             })}
           </div>
         </fieldset>
+      </section>
+
+      <section className="coach-profile-section">
+        <div className="coach-profile-section-head">
+          <h3>Redes sociales y web</h3>
+        </div>
+        <div className="coach-profile-grid social-links-grid">
+          {SOCIAL_PLATFORMS.map((platform) => {
+            const Icon = SOCIAL_PLATFORM_ICONS[platform.key]
+            const value = socialLinks[platform.key]
+            const error = socialErrors[platform.key]
+            return (
+              <label key={platform.key} className={`social-link-field${platform.key === 'website' ? ' wide' : ''}`}>
+                <span className="social-link-label">
+                  <Icon size={16} stroke={1.8} aria-hidden="true" />
+                  <span>{platform.label}</span>
+                </span>
+                <div className="social-link-input-wrap">
+                  <input
+                    name={`social_${platform.key}`}
+                    type="text"
+                    inputMode="url"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={value}
+                    aria-invalid={Boolean(error)}
+                    placeholder={platform.placeholder}
+                    onChange={(event) => updateSocialField(platform.key, event.target.value)}
+                    onBlur={(event) => validateSocialField(platform.key, event.target.value)}
+                  />
+                  {value && (
+                    <button
+                      type="button"
+                      className="social-link-clear"
+                      aria-label={`Quitar ${platform.label}`}
+                      onClick={() => updateSocialField(platform.key, '')}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+                {error && <small className="field-inline-error" role="alert">{error}</small>}
+              </label>
+            )
+          })}
+        </div>
       </section>
 
       <div className="coach-profile-footer">

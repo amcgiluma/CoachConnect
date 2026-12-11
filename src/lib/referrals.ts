@@ -1,0 +1,365 @@
+import { api, ApiError } from './api'
+
+export type ReferralLandingKind =
+  | 'coach_profile'
+  | 'training'
+  | 'group_training'
+  | 'search'
+  | 'discipline'
+  | 'generic'
+
+export type StoredReferral = {
+  code: string
+  source: 'manual' | 'link' | 'metadata'
+  capturedAt: string
+  landingPath: string
+  landingKind: ReferralLandingKind
+}
+
+export type ReferralAttributionRecord = {
+  id: string
+  referrer_user_id: string
+  invited_user_id: string
+  referral_code_used: string
+  attribution_source: 'manual' | 'link' | 'metadata'
+  referrer_program: 'client' | 'coach'
+  invited_role: 'client' | 'coach'
+  landing_path: string
+  landing_kind: ReferralLandingKind
+  status: 'attributed' | 'qualified' | 'reward_blocked' | 'revoked'
+  blocked_reason?: string | null
+  blocked_notice?: string | null
+  revoked_reason?: string | null
+  created_at: string
+}
+
+export type MyReferralState = {
+  code: string
+  is_custom: boolean
+  attribution: ReferralAttributionRecord | null
+  can_apply_manual_code: boolean
+  summary: {
+    total_invited: number
+    qualified_count: number
+    pending_count: number
+    blocked_or_revoked_count: number
+  }
+}
+
+const LINK_STORAGE_KEY = 'coachconnect-referral-link-v1'
+const MANUAL_STORAGE_KEY = 'coachconnect-referral-manual-v1'
+const COOKIE_NAME = 'cc_ref'
+const WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+const REFERRAL_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{2,22}[A-Z0-9]$/
+
+let referralCache: { userId: string; expiresAt: number; promise: Promise<MyReferralState>; data?: MyReferralState } | undefined
+
+export function normalizeReferralCodeInput(raw?: string | null): string | null {
+  const cleaned = (raw ?? '').trim().toUpperCase()
+  if (!cleaned || !REFERRAL_CODE_RE.test(cleaned)) return null
+  return cleaned
+}
+
+export function classifyLanding(pathname: string, search: string): ReferralLandingKind {
+  const params = new URLSearchParams(search)
+  if (pathname.startsWith('/entrenadores/')) {
+    if (params.get('group') === '1' || params.get('kind') === 'group') return 'group_training'
+    return params.get('training') ? 'training' : 'coach_profile'
+  }
+  if (pathname.startsWith('/buscar')) {
+    return params.get('subcategory') || params.get('category') ? 'discipline' : 'search'
+  }
+  return 'generic'
+}
+
+function isWithinWindow(capturedAt: string, now = Date.now()): boolean {
+  const timestamp = Date.parse(capturedAt)
+  if (!Number.isFinite(timestamp)) return false
+  const age = now - timestamp
+  return age >= 0 && age <= WINDOW_MS
+}
+
+function getSafeLocalStorage(): Storage | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const store = window.localStorage
+    if (!store || typeof store.getItem !== 'function' || typeof store.setItem !== 'function') return null
+    return store
+  } catch {
+    return null
+  }
+}
+
+function readStorage(key: string): StoredReferral | null {
+  const store = getSafeLocalStorage()
+  if (!store) return null
+  try {
+    const raw = store.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredReferral>
+    const code = normalizeReferralCodeInput(parsed.code)
+    if (!code || !parsed.capturedAt || !isWithinWindow(parsed.capturedAt)) {
+      store.removeItem(key)
+      return null
+    }
+    return {
+      code,
+      source: parsed.source === 'manual' ? 'manual' : parsed.source === 'metadata' ? 'metadata' : 'link',
+      capturedAt: parsed.capturedAt,
+      landingPath: typeof parsed.landingPath === 'string' ? parsed.landingPath : '',
+      landingKind: parsed.landingKind || 'generic',
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key: string, value: StoredReferral) {
+  const store = getSafeLocalStorage()
+  if (!store) return
+  try {
+    store.setItem(key, JSON.stringify(value))
+  } catch {
+    // Storage may be unavailable in strict privacy contexts.
+  }
+}
+
+function readCookie(): StoredReferral | null {
+  if (typeof document === 'undefined') return null
+  try {
+    const match = document.cookie
+      .split('; ')
+      .find((entry) => entry.startsWith(`${COOKIE_NAME}=`))
+    if (!match) return null
+    const decoded = decodeURIComponent(match.slice(COOKIE_NAME.length + 1))
+    const parsed = JSON.parse(decoded) as Partial<StoredReferral>
+    const code = normalizeReferralCodeInput(parsed.code)
+    if (!code || !parsed.capturedAt || !isWithinWindow(parsed.capturedAt)) return null
+    return {
+      code,
+      source: parsed.source === 'manual' ? 'manual' : 'link',
+      capturedAt: parsed.capturedAt,
+      landingPath: typeof parsed.landingPath === 'string' ? parsed.landingPath : '',
+      landingKind: parsed.landingKind || 'generic',
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeCookie(value: StoredReferral) {
+  if (typeof document === 'undefined') return
+  try {
+    const payload = encodeURIComponent(JSON.stringify(value))
+    const maxAge = Math.floor(WINDOW_MS / 1000)
+    document.cookie = `${COOKIE_NAME}=${payload}; Max-Age=${maxAge}; Path=/; SameSite=Lax`
+  } catch {
+    // Ignore cookie write errors.
+  }
+}
+
+function clearCookie() {
+  if (typeof document === 'undefined') return
+  try {
+    document.cookie = `${COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`
+  } catch {
+    // Ignore cookie clear errors.
+  }
+}
+
+export function captureReferralFromLocation(pathname: string, search: string): StoredReferral | null {
+  const params = new URLSearchParams(search)
+  const raw = params.get('ref')
+  const code = normalizeReferralCodeInput(raw)
+  if (!code) return null
+
+  const cleanParams = new URLSearchParams(params)
+  cleanParams.delete('ref')
+  const cleanSearch = cleanParams.size ? `?${cleanParams}` : ''
+  const record: StoredReferral = {
+    code,
+    source: 'link',
+    capturedAt: new Date().toISOString(),
+    landingPath: `${pathname}${cleanSearch}`.slice(0, 500),
+    landingKind: classifyLanding(pathname, search),
+  }
+  writeStorage(LINK_STORAGE_KEY, record)
+  writeCookie(record)
+  return record
+}
+
+export function saveManualReferralCode(raw: string, landingPath = ''): StoredReferral | null {
+  const code = normalizeReferralCodeInput(raw)
+  if (!code) {
+    clearManualReferralCode()
+    return null
+  }
+  const existingLink = readStoredLinkReferral()
+  const record: StoredReferral = {
+    code,
+    source: 'manual',
+    capturedAt: new Date().toISOString(),
+    landingPath: landingPath || existingLink?.landingPath || '',
+    landingKind: existingLink?.landingKind || 'generic',
+  }
+  writeStorage(MANUAL_STORAGE_KEY, record)
+  writeCookie(record)
+  return record
+}
+
+export function clearManualReferralCode() {
+  const store = getSafeLocalStorage()
+  if (!store) return
+  try {
+    store.removeItem(MANUAL_STORAGE_KEY)
+  } catch {
+    // Ignore.
+  }
+}
+
+export function readStoredLinkReferral(): StoredReferral | null {
+  const fromStorage = readStorage(LINK_STORAGE_KEY)
+  if (fromStorage) return fromStorage
+  const fromCookie = readCookie()
+  if (fromCookie && fromCookie.source === 'link') return fromCookie
+  return null
+}
+
+export function readStoredManualReferral(): StoredReferral | null {
+  const fromStorage = readStorage(MANUAL_STORAGE_KEY)
+  if (fromStorage) return fromStorage
+  const fromCookie = readCookie()
+  if (fromCookie && fromCookie.source === 'manual') return fromCookie
+  return null
+}
+
+/**
+ * Resolve pending referral attribution with COA-50 priority:
+ * 1. Explicit manual code entered before/during signup or OAuth
+ * 2. Code stored in user_metadata (survives cross-device email confirmation)
+ * 3. Last valid referral link visited within the last 30 days
+ */
+export function getEffectivePendingReferral(userMetadata?: Record<string, unknown> | null): StoredReferral | null {
+  const manual = readStoredManualReferral()
+  if (manual) return manual
+
+  const metaCode = normalizeReferralCodeInput(
+    typeof userMetadata?.referral_code === 'string' ? userMetadata.referral_code : null,
+  )
+  if (metaCode) {
+    const metaSource = userMetadata?.referral_source === 'manual' ? 'manual' : 'metadata'
+    const metaPath = typeof userMetadata?.referral_landing_path === 'string' ? userMetadata.referral_landing_path : ''
+    const metaKind = (typeof userMetadata?.referral_landing_kind === 'string'
+      ? userMetadata.referral_landing_kind
+      : 'generic') as ReferralLandingKind
+    return {
+      code: metaCode,
+      source: metaSource,
+      capturedAt: new Date().toISOString(),
+      landingPath: metaPath,
+      landingKind: metaKind,
+    }
+  }
+
+  return readStoredLinkReferral()
+}
+
+export function clearAllPendingReferrals() {
+  const store = getSafeLocalStorage()
+  if (store) {
+    try {
+      store.removeItem(LINK_STORAGE_KEY)
+      store.removeItem(MANUAL_STORAGE_KEY)
+    } catch {
+      // Ignore.
+    }
+  }
+  clearCookie()
+}
+
+export function buildShareUrl(path: string, referralCode?: string | null, origin?: string): string {
+  const baseOrigin = origin || (typeof window !== 'undefined' ? window.location.origin : 'https://coachconnect.es')
+  const url = new URL(path, baseOrigin)
+  url.searchParams.delete('sid')
+  const code = normalizeReferralCodeInput(referralCode)
+  if (code) url.searchParams.set('ref', code)
+  else url.searchParams.delete('ref')
+  return url.toString()
+}
+
+export function prefetchMyReferralState(userId: string): Promise<MyReferralState> {
+  if (referralCache?.userId === userId && referralCache.expiresAt > Date.now()) {
+    return referralCache.promise
+  }
+  const promise = api<MyReferralState>('/api/v1/referrals/me', { cache: 'no-store' })
+    .then((data) => {
+      if (referralCache?.promise === promise) referralCache.data = data
+      return data
+    })
+    .catch((error) => {
+      if (referralCache?.promise === promise) referralCache = undefined
+      throw error
+    })
+  referralCache = { userId, expiresAt: Date.now() + 60_000, promise }
+  return promise
+}
+
+export function getCachedReferralCode(userId?: string | null): string | null {
+  if (!userId || referralCache?.userId !== userId) return null
+  return referralCache.data?.code ?? null
+}
+
+export function clearReferralCache() {
+  referralCache = undefined
+}
+
+export async function updateMyReferralCode(userId: string, code: string): Promise<{ code: string; is_custom: boolean }> {
+  const updated = await api<{ code: string; is_custom: boolean }>('/api/v1/referrals/code', {
+    method: 'PATCH',
+    body: JSON.stringify({ code }),
+  })
+  if (referralCache?.userId === userId && referralCache.data) {
+    referralCache.data = { ...referralCache.data, code: updated.code, is_custom: updated.is_custom }
+  }
+  return updated
+}
+
+export async function claimReferralCode(
+  referral: StoredReferral,
+  options?: { postSignupManual?: boolean },
+): Promise<{ claimed: boolean; already_attributed: boolean; attribution: ReferralAttributionRecord }> {
+  const result = await api<{ claimed: boolean; already_attributed: boolean; attribution: ReferralAttributionRecord }>(
+    '/api/v1/referrals/claim',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        code: referral.code,
+        source: referral.source,
+        landing_path: referral.landingPath,
+        landing_kind: referral.landingKind,
+        captured_at: referral.capturedAt,
+        post_signup_manual: Boolean(options?.postSignupManual),
+      }),
+    },
+  )
+  clearAllPendingReferrals()
+  clearReferralCache()
+  return result
+}
+
+export async function claimPendingReferralOnLogin(
+  userMetadata?: Record<string, unknown> | null,
+): Promise<boolean> {
+  const pending = getEffectivePendingReferral(userMetadata)
+  if (!pending) return false
+  try {
+    await claimReferralCode(pending)
+    return true
+  } catch (error) {
+    // Clear permanently invalid/self/expired local referrals so we don't retry forever.
+    if (error instanceof ApiError && [404, 409, 410, 422].includes(error.status)) {
+      clearAllPendingReferrals()
+    }
+    return false
+  }
+}

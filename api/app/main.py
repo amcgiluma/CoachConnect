@@ -80,6 +80,8 @@ from .schemas import (
     ProductFeedbackUpdateRequest,
     ProfileUpdateRequest,
     RecoveryCodeVerifyRequest,
+    ReferralClaimRequest,
+    ReferralCodeUpdateRequest,
     ReportCreateRequest,
     RespondsNowRequest,
     ReviewReplyRequest,
@@ -104,7 +106,16 @@ from .recognition import (
     reevaluate_coaches_with_distinction,
     revoke_coach_recognition_for_sanction,
 )
+from .referrals import (
+    claim_referral_attribution,
+    evaluate_referral_for_payment,
+    get_my_referral_state,
+    revoke_referral_for_booking_or_payment,
+    stripe_card_fingerprint,
+    update_user_referral_code,
+)
 from .seed import CATEGORIES, COACHES
+from .social_links import sanitize_public_social_links
 from .stats_voting import (
     admin_create_poll,
     admin_delete_poll,
@@ -123,6 +134,7 @@ from .services import (
     MAX_TOTP_FACTORS,
     SHOWCASE_FIXTURE_ACCOUNT,
     auth_admin_delete_user_factor,
+    auth_admin_get_user_email,
     auth_admin_list_user_factors,
     auth_admin_list_users,
     auth_admin_set_user_ban_duration,
@@ -505,12 +517,45 @@ async def loyalty_quote(service_id: UUID, user: AuthUser = Depends(current_user)
     return {"credit_cents": max(0, min(wallet["balance_cents"], terms["platform_fee_cents"] - floor)), "price_cents": price}
 
 
+@app.get("/api/v1/referrals/me", tags=["referrals"])
+async def my_referrals(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await get_my_referral_state(user.id, database=db)
+
+
+@app.patch("/api/v1/referrals/code", tags=["referrals"])
+async def update_my_referral_code(
+    payload: ReferralCodeUpdateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await update_user_referral_code(user.id, payload.code, database=db)
+
+
+@app.post("/api/v1/referrals/claim", tags=["referrals"])
+async def claim_my_referral(
+    payload: ReferralClaimRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await claim_referral_attribution(
+        invited_user_id=user.id,
+        invited_email=user.email,
+        raw_code=payload.code,
+        source=payload.source,
+        landing_path=payload.landing_path,
+        landing_kind=payload.landing_kind,
+        referrer_program=payload.referrer_program,
+        captured_at=payload.captured_at,
+        post_signup_manual=payload.post_signup_manual,
+        referrer_email_lookup=auth_admin_get_user_email,
+        database=db,
+    )
+
+
 @app.get("/api/v1/coaches/{coach_id}", tags=["catalog"])
 async def coach_detail(coach_id: str) -> dict[str, Any]:
     if db.ready:
         rows = await db.select(
             "coach_profiles",
-            select=f"{PUBLIC_COACH_SELECT},video_path,video_status",
+            select=f"{PUBLIC_COACH_SELECT},social_links,video_path,video_status",
             user_id=f"eq.{coach_id}",
             verification_status="eq.verified",
         )
@@ -518,6 +563,7 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
             row = rows[0]
             video_path = row.pop("video_path", None)
             video_status = row.pop("video_status", None)
+            row["social_links"] = sanitize_public_social_links(row.get("social_links"))
             row["coach_services"] = [service for service in row.get("coach_services", []) if service.get("active")]
             row["presentation_video_url"] = (
                 await storage_signed_url("coach-videos", video_path, expires_in=3600)
@@ -855,6 +901,7 @@ async def coach_onboarding(payload: CoachOnboardingRequest, user: AuthUser = Dep
             "mode": payload.mode.value,
             "years_experience": payload.years_experience,
             "languages": payload.languages,
+            "social_links": payload.social_links.to_storage_dict(),
         },
         "user_id",
     )
@@ -1409,6 +1456,11 @@ async def cancel_booking(booking_id: str, payload: CancellationRequest, user: Au
             if payments:
                 await db.update("payments", {**({"status": "refunded"} if refund.get("status") == "succeeded" else {}), "stripe_refund_id": refund_id}, id=f"eq.{payments[0]['id']}")
     await db.update("bookings", {"status": "cancelled", "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
+    await revoke_referral_for_booking_or_payment(
+        booking_id=booking_id,
+        reason="booking_cancelled",
+        database=db,
+    )
     cancellation = await db.insert("cancellations", {"booking_id": booking_id, "cancelled_by": user.id, "reason": payload.reason, "refund_cents": refund_cents})
     await publish_event(
         "booking.cancelled", "booking", booking_id, f"booking.cancelled:{booking_id}", actor_id=user.id,
@@ -1566,6 +1618,26 @@ async def report_booking_outcome(
     if payload.outcome not in {"attended", "attended_with_issues"}:
         await mark_feedback_notification_read(booking_id, user.id)
     await advance_training_lifecycle()
+    refreshed_bookings = await db.select("bookings", id=f"eq.{booking_id}", limit="1")
+    if refreshed_bookings:
+        refreshed = refreshed_bookings[0]
+        if (
+            refreshed.get("status") == "completed"
+            and refreshed.get("outcome_finalized_at")
+            and refreshed.get("outcome_status") in {"attended", "attended_with_issues", "assumed_attended"}
+        ):
+            paid_rows = await db.select("payments", booking_id=f"eq.{booking_id}", status="eq.paid", limit="1")
+            if not paid_rows and refreshed.get("package_id"):
+                paid_rows = await db.select("payments", package_id=f"eq.{refreshed['package_id']}", status="eq.paid", limit="1")
+            if paid_rows:
+                await evaluate_referral_for_payment(
+                    consumer_id=refreshed["consumer_id"],
+                    payment_id=paid_rows[0]["id"],
+                    booking_id=booking_id,
+                    card_fingerprint=paid_rows[0].get("card_fingerprint"),
+                    booking_completed=True,
+                    database=db,
+                )
     return report
 
 
@@ -1750,7 +1822,24 @@ async def decide_booking_request(
             capture_payment_intent(intent_id, f"request-accept:{request_id}")
         await db.update("booking_requests", {"status": "accepted", "decided_at": now_iso, "reason_code": payload.reason_code}, id=f"eq.{request_id}")
         if payment:
-            await db.update("payments", {"status": "paid", "stripe_receipt_url": stripe_receipt_url(intent_id), "updated_at": now_iso}, id=f"eq.{payment['id']}")
+            card_fp = stripe_card_fingerprint(intent_id)
+            await db.update(
+                "payments",
+                {
+                    "status": "paid",
+                    "stripe_receipt_url": stripe_receipt_url(intent_id),
+                    **({"card_fingerprint": card_fp} if card_fp else {}),
+                    "updated_at": now_iso,
+                },
+                id=f"eq.{payment['id']}",
+            )
+            await evaluate_referral_for_payment(
+                consumer_id=booking_request["consumer_id"],
+                payment_id=payment["id"],
+                booking_id=booking_request.get("booking_id"),
+                card_fingerprint=card_fp,
+                database=db,
+            )
         if booking_request.get("booking_id"):
             await db.update("bookings", {"status": "confirmed", "request_expires_at": None, "updated_at": now_iso}, id=f"eq.{booking_request['booking_id']}")
             await publish_event(
@@ -2289,20 +2378,59 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                     f"booking.request_submitted:{request_id}", actor_id=booking_request["consumer_id"],
                 )
         elif booking_id:
-            await db.update("bookings", {"status": "confirmed", "stripe_payment_intent_id": obj.get("payment_intent"), "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
-            await db.update("payments", {"status": "paid", "stripe_payment_intent_id": obj.get("payment_intent"), "stripe_receipt_url": stripe_receipt_url(obj.get("payment_intent")), "updated_at": datetime.now(timezone.utc).isoformat()}, booking_id=f"eq.{booking_id}")
+            payment_intent = obj.get("payment_intent")
+            card_fp = stripe_card_fingerprint(payment_intent)
+            await db.update("bookings", {"status": "confirmed", "stripe_payment_intent_id": payment_intent, "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
+            paid_payments = await db.update(
+                "payments",
+                {
+                    "status": "paid",
+                    "stripe_payment_intent_id": payment_intent,
+                    "stripe_receipt_url": stripe_receipt_url(payment_intent),
+                    **({"card_fingerprint": card_fp} if card_fp else {}),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                booking_id=f"eq.{booking_id}",
+            )
             bookings_found = await db.select("bookings", id=f"eq.{booking_id}")
             if bookings_found:
+                if paid_payments:
+                    await evaluate_referral_for_payment(
+                        consumer_id=bookings_found[0]["consumer_id"],
+                        payment_id=paid_payments[0]["id"],
+                        booking_id=booking_id,
+                        card_fingerprint=card_fp,
+                        database=db,
+                    )
                 await publish_event(
                     "booking.confirmed", "booking", booking_id, f"booking.confirmed:stripe:{event_id}",
                     actor_id=bookings_found[0]["consumer_id"], payload={"stripe_event_id": event_id},
                 )
         elif package_id:
+            payment_intent = obj.get("payment_intent")
+            card_fp = stripe_card_fingerprint(payment_intent)
             await db.update("booking_packages", {"status": "active"}, id=f"eq.{package_id}")
-            await db.update("payments", {"status": "paid", "stripe_payment_intent_id": obj.get("payment_intent"), "stripe_receipt_url": stripe_receipt_url(obj.get("payment_intent")), "updated_at": datetime.now(timezone.utc).isoformat()}, package_id=f"eq.{package_id}")
+            paid_payments = await db.update(
+                "payments",
+                {
+                    "status": "paid",
+                    "stripe_payment_intent_id": payment_intent,
+                    "stripe_receipt_url": stripe_receipt_url(payment_intent),
+                    **({"card_fingerprint": card_fp} if card_fp else {}),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                package_id=f"eq.{package_id}",
+            )
             packages_found = await db.select("booking_packages", id=f"eq.{package_id}")
             if packages_found:
                 package = packages_found[0]
+                if paid_payments:
+                    await evaluate_referral_for_payment(
+                        consumer_id=package["consumer_id"],
+                        payment_id=paid_payments[0]["id"],
+                        card_fingerprint=card_fp,
+                        database=db,
+                    )
                 if package.get("offer_type") == "recurring_plan":
                     series_found = await db.select("booking_series", package_id=f"eq.{package_id}")
                     if series_found:
@@ -2345,6 +2473,12 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                 status="in.(paid,partially_refunded)",
             )
             for payment in changed_payments:
+                await revoke_referral_for_booking_or_payment(
+                    booking_id=payment.get("booking_id"),
+                    payment_id=payment["id"],
+                    reason="payment_refunded",
+                    database=db,
+                )
                 if payment.get("booking_id"):
                     await publish_event(
                         "payment.refunded", "booking", payment["booking_id"], f"payment.refunded:{event_id}:{payment['id']}",

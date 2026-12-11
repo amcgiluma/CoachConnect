@@ -3,7 +3,9 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import UUID4, BaseModel, Field, StringConstraints, model_validator
+from pydantic import UUID4, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+from .social_links import normalize_social_link
 
 
 class ServiceMode(StrEnum):
@@ -164,6 +166,44 @@ class ProfileUpdateRequest(BaseModel):
     timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
 
 
+class CoachSocialLinks(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    instagram: str | None = None
+    tiktok: str | None = None
+    youtube: str | None = None
+    linkedin: str | None = None
+    website: str | None = None
+
+    @field_validator("instagram", mode="before")
+    @classmethod
+    def validate_instagram(cls, value: str | None) -> str | None:
+        return normalize_social_link("instagram", value)
+
+    @field_validator("tiktok", mode="before")
+    @classmethod
+    def validate_tiktok(cls, value: str | None) -> str | None:
+        return normalize_social_link("tiktok", value)
+
+    @field_validator("youtube", mode="before")
+    @classmethod
+    def validate_youtube(cls, value: str | None) -> str | None:
+        return normalize_social_link("youtube", value)
+
+    @field_validator("linkedin", mode="before")
+    @classmethod
+    def validate_linkedin(cls, value: str | None) -> str | None:
+        return normalize_social_link("linkedin", value)
+
+    @field_validator("website", mode="before")
+    @classmethod
+    def validate_website(cls, value: str | None) -> str | None:
+        return normalize_social_link("website", value)
+
+    def to_storage_dict(self) -> dict[str, str]:
+        return {key: value for key, value in self.model_dump().items() if value}
+
+
 class CoachOnboardingRequest(BaseModel):
     display_name: str = Field(min_length=2, max_length=80)
     headline: str = Field(min_length=5, max_length=120)
@@ -172,6 +212,7 @@ class CoachOnboardingRequest(BaseModel):
     mode: ServiceMode
     years_experience: int = Field(default=0, ge=0, le=70)
     languages: list[str] = ["es"]
+    social_links: CoachSocialLinks = Field(default_factory=CoachSocialLinks)
 
 
 class ServiceCreateRequest(BaseModel):
@@ -709,4 +750,18 @@ class AdminCommunityProposalModerateRequest(BaseModel):
     create_poll: bool = False
     poll_type: Literal["multi_choice", "yes_no"] = "yes_no"
     poll_options: list[CommunityPollOptionInput] | None = None
+
+
+class ReferralCodeUpdateRequest(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=24)]
+
+
+class ReferralClaimRequest(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=24)]
+    source: Literal["manual", "link", "metadata"] = "link"
+    landing_path: str = Field(default="", max_length=500)
+    landing_kind: Literal["coach_profile", "training", "group_training", "search", "discipline", "generic"] | None = None
+    referrer_program: Literal["client", "coach"] | None = None
+    captured_at: datetime | None = None
+    post_signup_manual: bool = False
 

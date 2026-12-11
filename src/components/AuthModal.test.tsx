@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { AuthApiError } from '@supabase/supabase-js'
 import { AuthModal } from './AuthModal'
 import { supabase } from '../lib/supabase'
+import { captureReferralFromLocation, clearAllPendingReferrals } from '../lib/referrals'
 import i18n from '../i18n'
 
 vi.mock('../lib/supabase', () => ({
@@ -10,6 +11,8 @@ vi.mock('../lib/supabase', () => ({
   supabase: {
     auth: {
       signInWithPassword: vi.fn(),
+      signUp: vi.fn(),
+      signInWithOAuth: vi.fn(),
       resetPasswordForEmail: vi.fn(),
       updateUser: vi.fn(),
     },
@@ -17,6 +20,7 @@ vi.mock('../lib/supabase', () => ({
 }))
 afterEach(async () => {
   cleanup()
+  clearAllPendingReferrals()
   vi.clearAllMocks()
   await i18n.changeLanguage('es')
 })
@@ -161,4 +165,61 @@ it('shows a clear message when the new password matches the current one', async 
   fireEvent.click(screen.getByRole('button', { name: 'Guardar nueva contraseña' }))
 
   expect(await screen.findByRole('alert')).toHaveTextContent('La nueva contraseña debe ser distinta de la actual.')
+})
+
+it('does not render Apple sign-in in sign-in or sign-up mode while keeping Google OAuth working', async () => {
+  vi.mocked(supabase.auth.signInWithOAuth).mockResolvedValue({
+    data: { provider: 'google', url: 'https://accounts.google.com' },
+    error: null,
+  })
+  const onOAuthStart = vi.fn()
+
+  render(<AuthModal onClose={vi.fn()} onHelp={vi.fn()} onOAuthStart={onOAuthStart} />)
+  expect(screen.queryByRole('button', { name: /apple/i })).not.toBeInTheDocument()
+  const googleBtn = screen.getByRole('button', { name: 'Continuar con Google' })
+  expect(googleBtn).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Crear una cuenta nueva' }))
+  expect(screen.queryByRole('button', { name: /apple/i })).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }))
+  await waitFor(() => expect(supabase.auth.signInWithOAuth).toHaveBeenCalledWith({
+    provider: 'google',
+    options: { redirectTo: window.location.origin },
+  }))
+  expect(onOAuthStart).toHaveBeenCalledOnce()
+})
+
+it('includes an optional manual invite code in email sign-up metadata and overrides visited links', async () => {
+  captureReferralFromLocation('/buscar', '?category=fitness&ref=LINK-123')
+  vi.mocked(supabase.auth.signUp).mockResolvedValue({
+    data: { user: { id: 'u1' } as never, session: null },
+    error: null,
+  })
+  const onClose = vi.fn()
+
+  render(<AuthModal onClose={onClose} onHelp={vi.fn()} initialMode="sign-up" />)
+  expect(screen.getByText(/Invitado con LINK-123/i)).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cambiar' }))
+  fireEvent.change(screen.getByLabelText('Código de invitación (opcional)'), { target: { value: 'manuel-77' } })
+  fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Elena' } })
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'elena@example.org' } })
+  fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'claveSegura123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+
+  await waitFor(() => expect(supabase.auth.signUp).toHaveBeenCalledWith({
+    email: 'elena@example.org',
+    password: 'claveSegura123',
+    options: {
+      emailRedirectTo: window.location.origin,
+      data: expect.objectContaining({
+        full_name: 'Elena',
+        locale: 'es',
+        referral_code: 'MANUEL-77',
+        referral_source: 'manual',
+      }),
+    },
+  }))
+  expect(onClose).toHaveBeenCalledOnce()
 })

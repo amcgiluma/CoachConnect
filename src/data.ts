@@ -1,3 +1,5 @@
+import type { CoachSocialLinks } from './lib/socialLinks'
+
 export type Mode = 'online' | 'presencial' | 'hibrido'
 
 export type Category = {
@@ -23,6 +25,7 @@ export type Coach = {
   videoProvider?: 'meet' | 'zoom' | 'custom'
   presentationVideoUrl?: string
   minBookingNoticeMinutes?: number
+  socialLinks?: CoachSocialLinks
 }
 
 export const categories: Category[] = [
