@@ -10,6 +10,41 @@ export type ReferralLandingKind =
 
 export type ReferralProgram = 'client' | 'coach'
 
+export const REFERRAL_CODE_PREFIX: Record<ReferralProgram, string> = {
+  client: 'CLI-',
+  coach: 'COA-',
+}
+
+export function stripReferralPrefix(code: string, program: ReferralProgram): string {
+  const upper = (code || '').trim().toUpperCase()
+  const prefix = REFERRAL_CODE_PREFIX[program]
+  return upper.startsWith(prefix) ? upper.slice(prefix.length) : upper
+}
+
+export function normalizeReferralCodeForProgram(
+  raw: string | null | undefined,
+  program: ReferralProgram,
+): string | null {
+  const cleaned = (raw ?? '').trim().toUpperCase()
+  if (!cleaned) return null
+  const prefix = REFERRAL_CODE_PREFIX[program]
+  const otherPrefix = program === 'client' ? REFERRAL_CODE_PREFIX.coach : REFERRAL_CODE_PREFIX.client
+  if (cleaned.startsWith(otherPrefix)) return null
+  const suffix = cleaned.startsWith(prefix) ? cleaned.slice(prefix.length) : cleaned
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,18}[A-Z0-9]$/.test(suffix)) return null
+  return `${prefix}${suffix}`
+}
+
+export function formatCoachQualificationCopy(minSessions: number, minClients: number): string {
+  if (minSessions <= 1 && minClients <= 1) {
+    return 'Cuando verifique su perfil y complete su primera sesión pagada.'
+  }
+  if (minClients <= 1) {
+    return `Cuando verifique su perfil y complete ${minSessions} sesiones pagadas.`
+  }
+  return `Cuando verifique su perfil e imparta ${minSessions} sesiones a ${minClients} clientes distintos.`
+}
+
 export type StoredReferral = {
   code: string
   source: 'manual' | 'link' | 'metadata'
@@ -86,6 +121,8 @@ export type ReferralProgramSummary = {
 }
 
 export type ClientReferralProgram = ReferralProgramSummary & {
+  code?: string
+  is_custom?: boolean
   earned_cents: number
   entitlements: {
     shared_stats: boolean
@@ -105,6 +142,8 @@ export type CoachReferralCreditUse = {
 }
 
 export type CoachReferralProgram = ReferralProgramSummary & {
+  code?: string
+  is_custom?: boolean
   commission_credit_balance_cents: number
   commission_credit_earned_cents: number
   commission_credit_used_cents: number
@@ -443,9 +482,15 @@ export function getCachedReferralState(userId?: string | null): MyReferralState 
   return referralCache.data ?? null
 }
 
-export function getCachedReferralCode(userId?: string | null): string | null {
-  if (!userId || referralCache?.userId !== userId) return null
-  return referralCache.data?.code ?? null
+export function getCachedReferralCode(
+  userId?: string | null,
+  program: ReferralProgram = 'client',
+): string | null {
+  if (!userId || referralCache?.userId !== userId || !referralCache.data) return null
+  if (program === 'coach') {
+    return referralCache.data.coach_program?.code ?? referralCache.data.code ?? null
+  }
+  return referralCache.data.client_program?.code ?? referralCache.data.code ?? null
 }
 
 function getSafeSessionStorage(): Storage | null {
@@ -512,13 +557,41 @@ export function clearReferralCache() {
   referralCache = undefined
 }
 
-export async function updateMyReferralCode(userId: string, code: string): Promise<{ code: string; is_custom: boolean }> {
-  const updated = await api<{ code: string; is_custom: boolean }>('/api/v1/referrals/code', {
+export async function updateMyReferralCode(
+  userId: string,
+  code: string,
+  program: ReferralProgram = 'client',
+): Promise<{ code: string; is_custom: boolean; program?: ReferralProgram }> {
+  const updated = await api<{ code: string; is_custom: boolean; program?: ReferralProgram }>('/api/v1/referrals/code', {
     method: 'PATCH',
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, program }),
   })
   if (referralCache?.userId === userId && referralCache.data) {
-    referralCache.data = { ...referralCache.data, code: updated.code, is_custom: updated.is_custom }
+    if (program === 'coach' && referralCache.data.coach_program) {
+      referralCache.data = {
+        ...referralCache.data,
+        coach_program: {
+          ...referralCache.data.coach_program,
+          code: updated.code,
+          is_custom: updated.is_custom,
+        },
+      }
+    } else {
+      referralCache.data = {
+        ...referralCache.data,
+        code: updated.code,
+        is_custom: updated.is_custom,
+        ...(referralCache.data.client_program
+          ? {
+              client_program: {
+                ...referralCache.data.client_program,
+                code: updated.code,
+                is_custom: updated.is_custom,
+              },
+            }
+          : {}),
+      }
+    }
   }
   return updated
 }

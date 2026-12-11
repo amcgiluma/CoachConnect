@@ -18,9 +18,12 @@ import { euroPrice } from '../data'
 import {
   buildShareUrl,
   clearReferralCache,
+  formatCoachQualificationCopy,
   getCachedReferralState,
-  normalizeReferralCodeInput,
+  normalizeReferralCodeForProgram,
   prefetchMyReferralState,
+  REFERRAL_CODE_PREFIX,
+  stripReferralPrefix,
   updateCoachCommissionCreditToggle,
   updateMyReferralCode,
   type MyReferralState,
@@ -46,7 +49,12 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
   const [attempt, setAttempt] = useState(0)
   const [toggling, setToggling] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [codeDraft, setCodeDraft] = useState(() => getCachedReferralState(userId)?.code ?? '')
+  const [codeDraft, setCodeDraft] = useState(() =>
+    stripReferralPrefix(
+      getCachedReferralState(userId)?.coach_program?.code ?? getCachedReferralState(userId)?.code ?? '',
+      'coach',
+    ),
+  )
   const [savingCode, setSavingCode] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
@@ -57,7 +65,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
       .then((next) => {
         if (!active) return
         setState(next)
-        setCodeDraft(next.code)
+        setCodeDraft(stripReferralPrefix(next.coach_program?.code ?? next.code, 'coach'))
         setFailed(false)
       })
       .catch(() => {
@@ -96,6 +104,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
   const coachProgram = state.coach_program
   const config = state.config
   if (!coachProgram) return null
+  const activeCoachCode = coachProgram.code ?? state.code
 
   const LevelIcon = coachProgram.current_level
     ? getCatalogIcon(coachProgram.current_level.icon_key, Award)
@@ -131,7 +140,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(state.code)
+      await navigator.clipboard.writeText(activeCoachCode)
       setCopiedCode(true)
       toast.success('Código copiado')
       window.setTimeout(() => setCopiedCode(false), 1800)
@@ -142,7 +151,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
 
   const copyCoachInviteLink = async () => {
     try {
-      const link = buildShareUrl(`/entrenadores/${userId}`, state.code, undefined, 'coach')
+      const link = buildShareUrl(`/entrenadores/${userId}`, activeCoachCode)
       await navigator.clipboard.writeText(link)
       setCopiedLink(true)
       toast.success('Enlace profesional copiado')
@@ -154,17 +163,28 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
 
   const saveCustomCode = async (event: FormEvent) => {
     event.preventDefault()
-    const normalized = normalizeReferralCodeInput(codeDraft)
+    const normalized = normalizeReferralCodeForProgram(codeDraft, 'coach')
     if (!normalized) {
-      return toast.error('Usa entre 4 y 24 letras o números.')
+      return toast.error(`Tras ${REFERRAL_CODE_PREFIX.coach}, usa entre 2 y 20 letras o números.`)
     }
     setSavingCode(true)
     try {
-      const updated = await updateMyReferralCode(userId, normalized)
-      setState((prev) => (prev ? { ...prev, code: updated.code, is_custom: updated.is_custom } : prev))
-      setCodeDraft(updated.code)
+      const updated = await updateMyReferralCode(userId, normalized, 'coach')
+      setState((prev) =>
+        prev?.coach_program
+          ? {
+              ...prev,
+              coach_program: {
+                ...prev.coach_program,
+                code: updated.code,
+                is_custom: updated.is_custom,
+              },
+            }
+          : prev,
+      )
+      setCodeDraft(stripReferralPrefix(updated.code, 'coach'))
       setEditing(false)
-      toast.success('Código actualizado')
+      toast.success('Código profesional actualizado')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar el código.')
     } finally {
@@ -251,7 +271,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
 
           {!editing ? (
             <div className="referral-code-controls">
-              <code className="referral-code-pill">{state.code}</code>
+              <code className="referral-code-pill">{activeCoachCode}</code>
               <button
                 type="button"
                 className="referral-icon-btn"
@@ -264,7 +284,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
               <button
                 type="button"
                 className="referral-icon-btn"
-                onClick={() => { setCodeDraft(state.code); setEditing(true) }}
+                onClick={() => { setCodeDraft(stripReferralPrefix(activeCoachCode, 'coach')); setEditing(true) }}
                 aria-label="Personalizar código"
                 title="Personalizar código"
               >
@@ -277,14 +297,17 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
             </div>
           ) : (
             <form className="referral-edit-form" onSubmit={saveCustomCode}>
-              <input
-                aria-label="Nuevo código de invitación"
-                value={codeDraft}
-                onChange={(event) => setCodeDraft(event.target.value.toUpperCase())}
-                maxLength={24}
-                autoFocus
-                placeholder="Ej. MARCOS-PRO"
-              />
+              <span className="referral-prefix-field">
+                <span className="referral-prefix-tag" aria-hidden="true">{REFERRAL_CODE_PREFIX.coach}</span>
+                <input
+                  aria-label="Nuevo código profesional"
+                  value={codeDraft}
+                  onChange={(event) => setCodeDraft(stripReferralPrefix(event.target.value, 'coach'))}
+                  maxLength={20}
+                  autoFocus
+                  placeholder="MARCOS"
+                />
+              </span>
               <button type="submit" className="referral-share-cta" disabled={savingCode}>
                 {savingCode ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
                 <span>Guardar</span>
@@ -327,7 +350,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
                     : `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} para ti y +${euroPrice.format(config.coach_to_coach_invited_cents / 100)} para él en comisiones`}
                 </strong>
                 <span>
-                  Cuando verifique su perfil e imparta {config.coach_qualifying_min_sessions} sesiones a {config.coach_qualifying_min_clients} clientes distintos.
+                  {formatCoachQualificationCopy(config.coach_qualifying_min_sessions, config.coach_qualifying_min_clients)}
                 </span>
               </div>
             </div>

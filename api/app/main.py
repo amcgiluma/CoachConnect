@@ -566,7 +566,12 @@ async def update_my_referral_code(
     payload: ReferralCodeUpdateRequest,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
-    return await update_user_referral_code(user.id, payload.code, database=db)
+    return await update_user_referral_code(
+        user.id,
+        payload.code,
+        program=payload.program,
+        database=db,
+    )
 
 
 @app.patch("/api/v1/referrals/coach-credit-toggle", tags=["referrals"])

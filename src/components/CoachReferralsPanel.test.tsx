@@ -8,7 +8,7 @@ vi.mock('../lib/api', () => ({ api: vi.fn() }))
 const mockApi = vi.mocked(api)
 
 const mockCoachReferralState = {
-  code: 'MARCOS-PRO',
+  code: 'CLI-MARCOS',
   is_custom: true,
   attribution: null,
   can_apply_manual_code: false,
@@ -22,10 +22,12 @@ const mockCoachReferralState = {
     coach_to_client_invited_cents: 500,
     coach_to_coach_referrer_cents: 1000,
     coach_to_coach_invited_cents: 1000,
-    coach_qualifying_min_sessions: 3,
-    coach_qualifying_min_clients: 2,
+    coach_qualifying_min_sessions: 1,
+    coach_qualifying_min_clients: 1,
   },
   coach_program: {
+    code: 'COA-MARCOS',
+    is_custom: true,
     total_invited: 3,
     clients_invited: 1,
     coaches_invited: 1,
@@ -55,7 +57,7 @@ const mockCoachReferralState = {
         reward_cents: 0,
         expected_reward_cents: 1000,
         created_at: '2026-12-10T10:00:00Z',
-        coach_progress: { verified: true, valid_sessions: 2, min_sessions: 3, distinct_clients: 2, min_clients: 2 },
+        coach_progress: { verified: true, valid_sessions: 0, min_sessions: 1, distinct_clients: 0, min_clients: 1 },
       },
     ],
     recent_credit_uses: [
@@ -90,8 +92,9 @@ describe('CoachReferralsPanel', () => {
     render(<CoachReferralsPanel userId="coach-1" />)
 
     expect(await screen.findByText(/^12\s*€$/)).toBeInTheDocument()
-    expect(screen.getByText('MARCOS-PRO')).toBeInTheDocument()
-    expect(screen.getByText(/Perfil verificado · 2 de 3 sesiones · 2 de 2 clientes/)).toBeInTheDocument()
+    expect(screen.getByText('COA-MARCOS')).toBeInTheDocument()
+    expect(screen.getByText('Cuando verifique su perfil y complete su primera sesión pagada.')).toBeInTheDocument()
+    expect(screen.getByText(/Perfil verificado · 0 de 1 sesión/)).toBeInTheDocument()
     expect(screen.getByText(/-3\s*€ comisión/)).toBeInTheDocument()
 
     const toggle = screen.getByRole('switch', { name: 'Usar en próximas reservas' })

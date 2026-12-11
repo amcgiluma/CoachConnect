@@ -26,8 +26,8 @@ const mockOverview = {
     coach_milestone_25_cents: 5000,
     coach_milestone_50_cents: 10000,
     coach_milestone_50_label: '',
-    coach_qualifying_min_sessions: 3,
-    coach_qualifying_min_clients: 2,
+    coach_qualifying_min_sessions: 1,
+    coach_qualifying_min_clients: 1,
   },
   metrics: {
     total_attributions: 12,

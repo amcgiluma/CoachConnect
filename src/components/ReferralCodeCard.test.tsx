@@ -20,13 +20,13 @@ afterEach(() => {
 it('shows referral code, allows customization and applying a manual code within 24h', async () => {
   mockApi
     .mockResolvedValueOnce({
-      code: 'ELENA-4K8P',
+      code: 'CLI-ELENA-4K8P',
       is_custom: false,
       attribution: null,
       can_apply_manual_code: true,
       summary: { total_invited: 2, qualified_count: 1, pending_count: 1, blocked_or_revoked_count: 0 },
     })
-    .mockResolvedValueOnce({ code: 'ELENA-FIT', is_custom: true })
+    .mockResolvedValueOnce({ code: 'CLI-ELENA-FIT', is_custom: true, program: 'client' })
     .mockResolvedValueOnce({
       claimed: true,
       already_attributed: false,
@@ -47,14 +47,14 @@ it('shows referral code, allows customization and applying a manual code within 
 
   render(<ReferralCodeCard userId="u1" />)
 
-  expect(await screen.findByText('ELENA-4K8P')).toBeInTheDocument()
+  expect(await screen.findByText('CLI-ELENA-4K8P')).toBeInTheDocument()
   expect(screen.getByText('1 invitación completada')).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Personalizar código' }))
   fireEvent.change(screen.getByLabelText('Nuevo código de invitación'), { target: { value: 'elena-fit' } })
   fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
-  await waitFor(() => expect(screen.getByText('ELENA-FIT')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('CLI-ELENA-FIT')).toBeInTheDocument())
 
   fireEvent.click(screen.getByRole('button', { name: '¿Te invitó alguien? Añadir código' }))
   fireEvent.change(screen.getByLabelText('Código de quien te invitó'), { target: { value: 'ana-2026' } })
@@ -122,10 +122,12 @@ it('renders client referral milestones (1 to 50), reward offers, and invitations
       coach_to_client_invited_cents: 500,
       coach_to_coach_referrer_cents: 1000,
       coach_to_coach_invited_cents: 1000,
-      coach_qualifying_min_sessions: 3,
-      coach_qualifying_min_clients: 2,
+      coach_qualifying_min_sessions: 1,
+      coach_qualifying_min_clients: 1,
     },
     client_program: {
+      code: 'CLI-ANA-2026',
+      is_custom: true,
       total_invited: 2,
       clients_invited: 1,
       coaches_invited: 0,
@@ -153,6 +155,7 @@ it('renders client referral milestones (1 to 50), reward offers, and invitations
   render(<ReferralCodeCard userId="u-client-milestones" />)
 
   expect(await screen.findByText(/Invita a un amigo: \+5\s*€ de saldo para cada uno/)).toBeInTheDocument()
+  expect(screen.getByText('Cuando verifique su perfil y complete su primera sesión pagada.')).toBeInTheDocument()
   expect(screen.getByText('Niveles por invitaciones')).toBeInTheDocument()
   expect(screen.getByText('Marta R.')).toBeInTheDocument()
   expect(screen.getByText('Pedro L.')).toBeInTheDocument()

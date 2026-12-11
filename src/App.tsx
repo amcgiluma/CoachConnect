@@ -3647,8 +3647,11 @@ function Rewards({ onAuth }: { onAuth: () => void }) {
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
   return (
     <div className="rewards-page-stack">
-      <ReferralCodeCard key={`ref-${user.id}`} userId={user.id} />
-      <ClientRewards key={user.id} userId={user.id} />
+      <ClientRewards
+        key={user.id}
+        userId={user.id}
+        referralSection={<ReferralCodeCard key={`ref-${user.id}`} userId={user.id} />}
+      />
     </div>
   )
 }

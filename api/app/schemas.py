@@ -759,7 +759,8 @@ class AdminCommunityProposalModerateRequest(BaseModel):
 
 
 class ReferralCodeUpdateRequest(BaseModel):
-    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=24)]
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=24)]
+    program: Literal["client", "coach"] = "client"
 
 
 class ReferralClaimRequest(BaseModel):
@@ -794,7 +795,7 @@ class ReferralSettingsUpdateRequest(BaseModel):
     coach_milestone_25_cents: int = Field(default=5000, ge=0, le=250000)
     coach_milestone_50_cents: int = Field(default=10000, ge=0, le=500000)
     coach_milestone_50_label: str = Field(default="", max_length=160)
-    coach_qualifying_min_sessions: int = Field(default=3, ge=1, le=50)
-    coach_qualifying_min_clients: int = Field(default=2, ge=1, le=50)
+    coach_qualifying_min_sessions: int = Field(default=1, ge=1, le=50)
+    coach_qualifying_min_clients: int = Field(default=1, ge=1, le=50)
 
 

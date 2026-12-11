@@ -24,6 +24,13 @@ REFERRAL_LINK_WINDOW_DAYS = 30
 MANUAL_POST_SIGNUP_WINDOW_HOURS = 24
 REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 REFERRAL_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9_-]{2,22}[A-Z0-9]$")
+REFERRAL_SUFFIX_RE = re.compile(r"^[A-Z0-9][A-Z0-9_-]{0,18}[A-Z0-9]$")
+CLIENT_CODE_PREFIX = "CLI-"
+COACH_CODE_PREFIX = "COA-"
+PROGRAM_CODE_PREFIX: dict[str, str] = {
+    "client": CLIENT_CODE_PREFIX,
+    "coach": COACH_CODE_PREFIX,
+}
 ATTENDED_OUTCOMES: frozenset[str] = frozenset({"attended", "attended_with_issues", "assumed_attended"})
 VALID_PAID_STATUSES: frozenset[str] = frozenset({"paid", "partially_refunded"})
 CONSUMED_PAYMENT_STATUSES: frozenset[str] = frozenset({"pending", "authorized", "paid", "partially_refunded"})
@@ -70,8 +77,8 @@ DEFAULT_REFERRAL_SETTINGS: dict[str, Any] = {
     "coach_milestone_25_cents": 5000,
     "coach_milestone_50_cents": 10000,
     "coach_milestone_50_label": "",
-    "coach_qualifying_min_sessions": 3,
-    "coach_qualifying_min_clients": 2,
+    "coach_qualifying_min_sessions": 1,
+    "coach_qualifying_min_clients": 1,
 }
 
 CLIENT_MILESTONE_DEFS: tuple[dict[str, Any], ...] = (
@@ -369,6 +376,36 @@ def normalize_referral_code(raw: str) -> str:
     return cleaned
 
 
+def infer_program_from_code(code: str | None) -> ReferralProgram | None:
+    if not code:
+        return None
+    upper = code.strip().upper()
+    if upper.startswith(COACH_CODE_PREFIX):
+        return "coach"
+    if upper.startswith(CLIENT_CODE_PREFIX):
+        return "client"
+    return None
+
+
+def normalize_referral_code_for_program(raw: str, program: ReferralProgram = "client") -> str:
+    cleaned = raw.strip().upper()
+    prefix = PROGRAM_CODE_PREFIX[program]
+    other_prefix = COACH_CODE_PREFIX if program == "client" else CLIENT_CODE_PREFIX
+
+    if cleaned.startswith(other_prefix):
+        role_name = "cliente" if program == "client" else "entrenador"
+        raise ValueError(f"Los códigos de {role_name} deben empezar por {prefix}.")
+
+    suffix = cleaned[len(prefix):] if cleaned.startswith(prefix) else cleaned
+    if not REFERRAL_SUFFIX_RE.match(suffix):
+        raise ValueError(
+            f"Tras {prefix}, usa entre 2 y 20 caracteres (letras, números, guion o guion bajo)."
+        )
+    if suffix in RESERVED_REFERRAL_CODES:
+        raise ValueError("Ese código está reservado. Elige otro distinto.")
+    return f"{prefix}{suffix}"
+
+
 def canonicalize_email(email: str | None) -> str | None:
     if not email or "@" not in email:
         return None
@@ -382,14 +419,18 @@ def canonicalize_email(email: str | None) -> str | None:
     return f"{local}@{domain}"
 
 
-def generate_default_referral_code(display_name: str | None = None) -> str:
+def generate_default_referral_code(
+    display_name: str | None = None,
+    program: ReferralProgram = "client",
+) -> str:
+    prefix = PROGRAM_CODE_PREFIX.get(program, CLIENT_CODE_PREFIX)
     decomposed = unicodedata.normalize("NFKD", (display_name or "").upper())
     ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    prefix = re.sub(r"[^A-Z0-9]+", "", ascii_only)[:8]
-    if len(prefix) < 2:
-        prefix = "CC"
+    name_part = re.sub(r"[^A-Z0-9]+", "", ascii_only)[:8]
+    if len(name_part) < 2:
+        name_part = "USER" if program == "client" else "PRO"
     suffix = "".join(secrets.choice(REFERRAL_ALPHABET) for _ in range(4))
-    return f"{prefix}-{suffix}"
+    return f"{prefix}{name_part}-{suffix}"
 
 
 def _parse_uuid_or_none(value: str | None) -> str | None:
@@ -478,10 +519,12 @@ async def ensure_user_referral_code(
     user_id: str,
     display_name: str | None = None,
     *,
+    program: ReferralProgram = "client",
     database: Any = None,
 ) -> dict[str, Any]:
     db = database or default_db
-    existing = await db.select("referral_codes", user_id=f"eq.{user_id}", limit="1")
+    existing_all = await db.select("referral_codes", user_id=f"eq.{user_id}")
+    existing = [row for row in existing_all if (row.get("program") or "client") == program]
     if existing:
         return existing[0]
 
@@ -490,18 +533,19 @@ async def ensure_user_referral_code(
         display_name = profiles[0].get("display_name") if profiles else None
 
     for _ in range(6):
-        candidate = generate_default_referral_code(display_name)
+        candidate = generate_default_referral_code(display_name, program=program)
         collisions = await db.select("referral_codes", select="user_id", code=f"ilike.{candidate}", limit="1")
         if collisions:
             continue
         try:
             return await db.insert(
                 "referral_codes",
-                {"user_id": user_id, "code": candidate, "is_custom": False},
+                {"user_id": user_id, "program": program, "code": candidate, "is_custom": False},
             )
         except HTTPException as exc:
             if exc.status_code == 409:
-                retry_existing = await db.select("referral_codes", user_id=f"eq.{user_id}", limit="1")
+                retry_all = await db.select("referral_codes", user_id=f"eq.{user_id}")
+                retry_existing = [row for row in retry_all if (row.get("program") or "client") == program]
                 if retry_existing:
                     return retry_existing[0]
                 continue
@@ -513,24 +557,33 @@ async def update_user_referral_code(
     user_id: str,
     raw_code: str,
     *,
+    program: ReferralProgram = "client",
     database: Any = None,
 ) -> dict[str, Any]:
     db = database or default_db
+    if program == "coach":
+        coaches = await db.select("coach_profiles", select="user_id", user_id=f"eq.{user_id}", limit="1")
+        if not coaches:
+            raise HTTPException(404, "Necesitas un perfil profesional para tener un código de entrenador.")
+
     try:
-        code = normalize_referral_code(raw_code)
+        code = normalize_referral_code_for_program(raw_code, program)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    collisions = await db.select("referral_codes", select="user_id,code", code=f"ilike.{code}", limit="1")
-    if collisions and collisions[0]["user_id"] != user_id:
+    collisions = await db.select("referral_codes", select="user_id,program,code", code=f"ilike.{code}", limit="1")
+    if collisions and (
+        collisions[0]["user_id"] != user_id
+        or (collisions[0].get("program") or "client") != program
+    ):
         raise HTTPException(409, "Ese código ya está en uso. Prueba con otro.")
 
     now_iso = datetime.now(timezone.utc).isoformat()
     try:
         return await db.upsert(
             "referral_codes",
-            {"user_id": user_id, "code": code, "is_custom": True, "updated_at": now_iso},
-            "user_id",
+            {"user_id": user_id, "program": program, "code": code, "is_custom": True, "updated_at": now_iso},
+            "user_id,program",
         )
     except HTTPException as exc:
         if exc.status_code == 409:
@@ -1003,7 +1056,18 @@ def _build_program_milestones(
         reached = total_qualified >= threshold or earned_cents is not None
         label_key = item.get("label_key")
         custom_benefit = str(cfg.get(label_key) or "").strip() if label_key else ""
-        benefit = custom_benefit or item.get("benefit")
+        if threshold == 1 and program == "client":
+            benefit = (
+                f"Bonificación por invitación (+{_format_euros(cfg['client_to_client_referrer_cents'])} amigo / "
+                f"+{_format_euros(cfg['client_to_coach_referrer_cents'])} entrenador) y estadísticas compartidas con amigos"
+            )
+        elif threshold == 1 and program == "coach":
+            benefit = (
+                f"Crédito en comisiones por invitación (+{_format_euros(cfg['coach_to_client_referrer_cents'])} cliente / "
+                f"+{_format_euros(cfg['coach_to_coach_referrer_cents'])} entrenador)"
+            )
+        else:
+            benefit = custom_benefit or item.get("benefit")
         result.append({
             "threshold": threshold,
             "code": item["code"],
@@ -1077,7 +1141,7 @@ async def get_my_referral_state(
         ledger_rows,
         coach_payments,
     ) = await asyncio.gather(
-        db.select("referral_codes", user_id=f"eq.{user_id}", limit="1"),
+        db.select("referral_codes", user_id=f"eq.{user_id}"),
         db.select("profiles", select="display_name,created_at", id=f"eq.{user_id}", limit="1"),
         db.select("referral_attributions", invited_user_id=f"eq.{user_id}", limit="1"),
         db.select(
@@ -1100,11 +1164,38 @@ async def get_my_referral_state(
     )
 
     profile = profile_rows[0] if profile_rows else {}
-    code_row = code_rows[0] if code_rows else await ensure_user_referral_code(
-        user_id,
-        display_name=profile.get("display_name"),
-        database=db,
+    existing_client_code = next(
+        (row for row in code_rows if (row.get("program") or "client") == "client"),
+        None,
     )
+    existing_coach_code = next(
+        (row for row in code_rows if row.get("program") == "coach"),
+        None,
+    )
+
+    async def _resolve_client_code() -> dict[str, Any]:
+        if existing_client_code:
+            return existing_client_code
+        return await ensure_user_referral_code(
+            user_id,
+            display_name=profile.get("display_name"),
+            program="client",
+            database=db,
+        )
+
+    async def _resolve_coach_code() -> dict[str, Any] | None:
+        if not coach_rows:
+            return None
+        if existing_coach_code:
+            return existing_coach_code
+        return await ensure_user_referral_code(
+            user_id,
+            display_name=profile.get("display_name"),
+            program="coach",
+            database=db,
+        )
+
+    code_row, coach_code_row = await asyncio.gather(_resolve_client_code(), _resolve_coach_code())
     inbound = inbound_rows[0] if inbound_rows else None
 
     # Only check post-signup manual code eligibility if unattributed AND within the 24h window.
@@ -1238,6 +1329,8 @@ async def get_my_referral_state(
     client_total = client_block["total_qualified"]
     client_program = {
         **client_block,
+        "code": code_row["code"],
+        "is_custom": bool(code_row.get("is_custom")),
         "earned_cents": client_earned_cents,
         "entitlements": {
             "shared_stats": client_total >= 1,
@@ -1271,6 +1364,8 @@ async def get_my_referral_state(
         ][:10]
         coach_program = {
             **coach_block,
+            "code": coach_code_row["code"] if coach_code_row else code_row["code"],
+            "is_custom": bool(coach_code_row.get("is_custom")) if coach_code_row else False,
             "commission_credit_balance_cents": balance_cents,
             "commission_credit_earned_cents": earned_cents,
             "commission_credit_used_cents": used_cents,
@@ -1477,11 +1572,17 @@ async def claim_referral_attribution(
         if not allowed:
             raise HTTPException(409, reason or "Ya no es posible aplicar un código de invitación en esta cuenta.")
 
-    code_rows = await db.select("referral_codes", select="user_id,code", code=f"ilike.{code}", limit="1")
+    code_rows = await db.select("referral_codes", select="user_id,code,program", code=f"ilike.{code}", limit="1")
     if not code_rows:
         raise HTTPException(404, "No encontramos ese código de invitación.")
 
     referrer_user_id = code_rows[0]["user_id"]
+    code_program_raw = code_rows[0].get("program")
+    inferred_code_program: ReferralProgram | None = (
+        code_program_raw
+        if code_program_raw in {"client", "coach"}
+        else infer_program_from_code(code_rows[0].get("code"))
+    )
     if referrer_user_id == invited_user_id:
         raise HTTPException(409, "No puedes usar tu propio código de invitación.")
 
@@ -1502,7 +1603,7 @@ async def claim_referral_attribution(
         if not services:
             landing_service_id = None
 
-    resolved_program = referrer_program
+    resolved_program = inferred_code_program or referrer_program
     if resolved_program is None:
         ref_coach = await db.select("coach_profiles", select="user_id", user_id=f"eq.{referrer_user_id}", limit="1")
         resolved_program = "coach" if (ref_coach and resolved_kind in {"coach_profile", "training", "group_training"} and landing_coach_id == referrer_user_id) else "client"

@@ -7,9 +7,13 @@ import {
   buildShareUrl,
   claimReferralCode,
   emitReferralClaimed,
+  formatCoachQualificationCopy,
   getCachedReferralState,
+  normalizeReferralCodeForProgram,
   normalizeReferralCodeInput,
   prefetchMyReferralState,
+  REFERRAL_CODE_PREFIX,
+  stripReferralPrefix,
   updateMyReferralCode,
   type MyReferralState,
 } from '../lib/referrals'
@@ -21,7 +25,9 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
   const [state, setState] = useState<MyReferralState | null>(() => initialCached)
   const [settled, setSettled] = useState(() => Boolean(initialCached))
   const [editing, setEditing] = useState(false)
-  const [codeDraft, setCodeDraft] = useState(() => initialCached?.code ?? '')
+  const [codeDraft, setCodeDraft] = useState(() =>
+    stripReferralPrefix(initialCached?.client_program?.code ?? initialCached?.code ?? '', 'client'),
+  )
   const [savingCode, setSavingCode] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
@@ -35,7 +41,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
       .then((next) => {
         if (!active) return
         setState(next)
-        setCodeDraft(next?.code ?? '')
+        setCodeDraft(stripReferralPrefix(next?.client_program?.code ?? next?.code ?? '', 'client'))
         setSettled(true)
       })
       .catch(() => {
@@ -67,13 +73,14 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
   }
 
   const clientProgram = state.client_program
+  const activeClientCode = clientProgram?.code ?? state.code
   const totalInvited = clientProgram ? clientProgram.total_invited : (state.summary?.total_invited ?? 0)
   const qualifiedCount = clientProgram ? clientProgram.total_qualified : (state.summary?.qualified_count ?? 0)
   const config = state.config
 
   const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(state.code)
+      await navigator.clipboard.writeText(activeClientCode)
       setCopiedCode(true)
       toast.success('Código copiado')
       window.setTimeout(() => setCopiedCode(false), 1800)
@@ -84,7 +91,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   const copyInviteLink = async () => {
     try {
-      const link = buildShareUrl('/', state.code, undefined, 'client')
+      const link = buildShareUrl('/', activeClientCode)
       await navigator.clipboard.writeText(link)
       setCopiedLink(true)
       toast.success('Enlace de invitación copiado')
@@ -96,15 +103,20 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   const saveCustomCode = async (event: FormEvent) => {
     event.preventDefault()
-    const normalized = normalizeReferralCodeInput(codeDraft)
+    const normalized = normalizeReferralCodeForProgram(codeDraft, 'client')
     if (!normalized) {
-      return toast.error('Usa entre 4 y 24 letras o números.')
+      return toast.error(`Tras ${REFERRAL_CODE_PREFIX.client}, usa entre 2 y 20 letras o números.`)
     }
     setSavingCode(true)
     try {
-      const updated = await updateMyReferralCode(userId, normalized)
-      setState((prev) => (prev ? { ...prev, code: updated.code, is_custom: updated.is_custom } : prev))
-      setCodeDraft(updated.code)
+      const updated = await updateMyReferralCode(userId, normalized, 'client')
+      setState((prev) => (prev ? {
+        ...prev,
+        code: updated.code,
+        is_custom: updated.is_custom,
+        ...(prev.client_program ? { client_program: { ...prev.client_program, code: updated.code, is_custom: updated.is_custom } } : {}),
+      } : prev))
+      setCodeDraft(stripReferralPrefix(updated.code, 'client'))
       setEditing(false)
       toast.success('Código actualizado')
     } catch (error) {
@@ -166,7 +178,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
         {!editing ? (
           <div className="referral-code-controls">
-            <code className="referral-code-pill">{state.code}</code>
+            <code className="referral-code-pill">{activeClientCode}</code>
             <button
               type="button"
               className="referral-icon-btn"
@@ -179,7 +191,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             <button
               type="button"
               className="referral-icon-btn"
-              onClick={() => { setCodeDraft(state.code); setEditing(true) }}
+              onClick={() => { setCodeDraft(stripReferralPrefix(activeClientCode, 'client')); setEditing(true) }}
               aria-label="Personalizar código"
               title="Personalizar código"
             >
@@ -196,14 +208,17 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
           </div>
         ) : (
           <form className="referral-edit-form" onSubmit={saveCustomCode}>
-            <input
-              aria-label="Nuevo código de invitación"
-              value={codeDraft}
-              onChange={(event) => setCodeDraft(event.target.value.toUpperCase())}
-              maxLength={24}
-              autoFocus
-              placeholder="Ej. ANA-2026"
-            />
+            <span className="referral-prefix-field">
+              <span className="referral-prefix-tag" aria-hidden="true">{REFERRAL_CODE_PREFIX.client}</span>
+              <input
+                aria-label="Nuevo código de invitación"
+                value={codeDraft}
+                onChange={(event) => setCodeDraft(stripReferralPrefix(event.target.value, 'client'))}
+                maxLength={20}
+                autoFocus
+                placeholder="ANA-2026"
+              />
+            </span>
             <button type="submit" className="referral-share-cta" disabled={savingCode}>
               {savingCode ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
               <span>Guardar</span>
@@ -246,7 +261,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
                 Invita a un entrenador: +{euroPrice.format(config.client_to_coach_referrer_cents / 100)} de saldo para ti y +{euroPrice.format(config.client_to_coach_invited_cents / 100)} en comisiones para él
               </strong>
               <span>
-                Cuando verifique su perfil e imparta {config.coach_qualifying_min_sessions} sesiones a {config.coach_qualifying_min_clients} clientes distintos.
+                {formatCoachQualificationCopy(config.coach_qualifying_min_sessions, config.coach_qualifying_min_clients)}
               </span>
             </div>
           </div>

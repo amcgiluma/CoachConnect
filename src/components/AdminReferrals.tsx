@@ -114,8 +114,8 @@ export function AdminReferrals() {
       coach_milestone_25_cents: cents('coach_milestone_25_cents'),
       coach_milestone_50_cents: cents('coach_milestone_50_cents'),
       coach_milestone_50_label: String(form.get('coach_milestone_50_label') || '').trim(),
-      coach_qualifying_min_sessions: Math.max(1, Math.round(Number(form.get('coach_qualifying_min_sessions') || 3))),
-      coach_qualifying_min_clients: Math.max(1, Math.round(Number(form.get('coach_qualifying_min_clients') || 2))),
+      coach_qualifying_min_sessions: Math.max(1, Math.round(Number(form.get('coach_qualifying_min_sessions') || 1))),
+      coach_qualifying_min_clients: Math.max(1, Math.round(Number(form.get('coach_qualifying_min_clients') || 1))),
     }
 
     setError('')
