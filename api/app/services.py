@@ -24,6 +24,7 @@ from .schemas import CheckoutOptions
 
 logger = logging.getLogger(__name__)
 
+LOYALTY_MIN_FEE_BPS = 800
 CLIENT_SESSION_MILESTONES = (10, 25, 50, 100)
 
 
@@ -36,7 +37,9 @@ async def client_reward_terms(user_id: str) -> dict[str, Any]:
     rows = await db.select("loyalty_wallets", consumer_id=f"eq.{user_id}", limit="1")
     reward = rows[0] if rows else {}
     sessions = int(reward.get("attended_sessions") or 0)
-    threshold = next((n for n in CLIENT_SESSION_MILESTONES if n > sessions), None)
+    tier = reward.get("tier") or "standard"
+    lifetime_sessions = max(sessions, {"bronze": 10, "silver": 25, "gold": 50, "platinum": 100}.get(tier, 0))
+    threshold = next((n for n in CLIENT_SESSION_MILESTONES if n > lifetime_sessions), None)
     milestone = int(reward.get("review_milestone") or 0)
     return {
         "attended_sessions": sessions,
@@ -47,7 +50,7 @@ async def client_reward_terms(user_id: str) -> dict[str, Any]:
             "vote_weight": 2 if milestone >= 25 else 1.5 if milestone >= 15 else 1 if milestone >= 5 else 0,
             "can_propose": milestone >= 75, "permanent_recognition": milestone >= 100,
         },
-        "tier": reward.get("tier") or "standard",
+        "tier": tier,
         "balance_cents": int(reward.get("balance_cents") or 0),
         "next_tier_at": threshold,
         "next_session_credit_cents": int(reward.get("next_session_credit_cents") or 0),
@@ -649,7 +652,7 @@ async def prepare_checkout_payment(
             "idempotency_key": f"checkout:{entity_id}", "showcase_kind": options.showcase_kind,
             "showcase_session": str(options.showcase_session) if options.showcase_session else None,
         },
-        "p_requested_credit": options.credit_cents, "p_floor_bps": terms["min_fee_floor_bps"],
+        "p_requested_credit": options.credit_cents, "p_floor_bps": max(LOYALTY_MIN_FEE_BPS, terms["min_fee_floor_bps"]),
     })
     if payment.get("credit_changed"):
         raise HTTPException(409, "El saldo disponible ha cambiado. Revisa el importe y vuelve a reservar.")

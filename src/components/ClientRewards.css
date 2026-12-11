@@ -396,3 +396,13 @@
     transition: none;
   }
 }
+
+.client-rewards [data-tone="platinum"] { --reward-tone: var(--tier-platinum); }
+
+.reward-attendance-total {
+  margin: -8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.reward-attendance-total strong { color: var(--ink); }

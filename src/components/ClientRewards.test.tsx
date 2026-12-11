@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
-import { ClientRewards } from './ClientRewards'
+import { ClientRewards, clearClientRewardsCache, prefetchClientRewards } from './ClientRewards'
 
 vi.mock('../lib/api', () => ({ api: vi.fn() }))
 const mockApi = vi.mocked(api)
@@ -21,13 +21,19 @@ const rewards = {
 }
 
 describe('ClientRewards', () => {
-  beforeEach(() => mockApi.mockReset())
+  beforeEach(() => {
+    mockApi.mockReset()
+    clearClientRewardsCache()
+  })
   afterEach(cleanup)
 
   it('shows both tracks and keeps earned credits separate from current settings', async () => {
     mockApi.mockResolvedValue(rewards)
-    render(<ClientRewards />)
+    const prefetched = prefetchClientRewards('client-1')
+    render(<ClientRewards userId="client-1" />)
+    await prefetched
 
+    expect(mockApi).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Saldo promocional')).toBeInTheDocument()
     expect(screen.getByText(/^12\s*€$/)).toBeInTheDocument()
     const sessions = within(screen.getByRole('region', { name: 'Sesiones asistidas' }))
@@ -52,7 +58,7 @@ describe('ClientRewards', () => {
 
   it('offers a retry instead of showing an empty balance if the request fails', async () => {
     mockApi.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(rewards)
-    render(<ClientRewards />)
+    render(<ClientRewards userId="client-1" />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar tus recompensas.')
     expect(screen.queryByText('Saldo promocional')).not.toBeInTheDocument()

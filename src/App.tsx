@@ -13,7 +13,7 @@ import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminMatching } from './components/AdminMatching'
-import { ClientRewards, clientTierLabels, type ClientTier } from './components/ClientRewards'
+import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
@@ -2933,6 +2933,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    clearClientRewardsCache()
     inFlightRef.current = {}
     fetchedAtRef.current = {}
     setProfile(null)
@@ -3108,7 +3109,8 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
-    if (section === 'trainings') void loadTrainings()
+    if (section === 'rewards') void prefetchClientRewards(userId).catch(() => undefined)
+    else if (section === 'trainings') void loadTrainings()
     else if (section === 'messages') void loadMessages()
     else if (section === 'notifications') {
       void loadNotifications()
@@ -3121,6 +3123,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const warmAllSections = useCallback(() => {
     if (!userId) return
+    void prefetchClientRewards(userId).catch(() => undefined)
     void loadFeedbackSummary()
     void loadTrainings()
     void loadMessages()
@@ -3386,7 +3389,7 @@ function Rewards({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
-  return <ClientRewards key={user.id} />
+  return <ClientRewards key={user.id} userId={user.id} />
 }
 
 export function Trainings({ onAuth }: { onAuth: () => void }) {

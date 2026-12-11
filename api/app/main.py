@@ -101,6 +101,7 @@ from .recognition import (
 )
 from .seed import CATEGORIES, COACHES
 from .services import (
+    LOYALTY_MIN_FEE_BPS,
     MAX_TOTP_FACTORS,
     auth_admin_delete_user_factor,
     auth_admin_list_user_factors,
@@ -478,7 +479,7 @@ async def loyalty_quote(service_id: UUID, user: AuthUser = Depends(current_user)
     service = services[0]
     price = service["price_cents"]
     wallet, terms = await asyncio.gather(client_reward_terms(user.id), effective_platform_fee_terms(user.id, service["coach_id"], price))
-    floor = (price * terms["min_fee_floor_bps"] + 9999) // 10000
+    floor = (price * max(LOYALTY_MIN_FEE_BPS, terms["min_fee_floor_bps"]) + 9999) // 10000
     return {"credit_cents": max(0, min(wallet["balance_cents"], terms["platform_fee_cents"] - floor)), "price_cents": price}
 
 

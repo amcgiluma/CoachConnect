@@ -6,13 +6,14 @@ import { getCatalogIcon } from './icons/iconCatalog'
 import './CoachRecognitionPanel.css'
 import './ClientRewards.css'
 
-export type ClientTier = 'standard' | 'bronze' | 'silver' | 'gold'
+export type ClientTier = 'standard' | 'bronze' | 'silver' | 'gold' | 'platinum'
 
 export const clientTierLabels: Record<ClientTier, string> = {
   standard: 'Estándar',
   bronze: 'Bronce',
   silver: 'Plata',
   gold: 'Oro',
+  platinum: 'Platino',
 }
 
 type RewardsData = {
@@ -26,6 +27,26 @@ type RewardsData = {
     earned_credit_cents: number | null
     configured_credit_cents: number
   }>
+}
+
+let rewardsRequest: { userId: string; expiresAt: number; promise: Promise<RewardsData>; data?: RewardsData } | undefined
+
+export function prefetchClientRewards(userId: string) {
+  if (rewardsRequest?.userId === userId && rewardsRequest.expiresAt > Date.now()) return rewardsRequest.promise
+
+  const promise = api<RewardsData>('/api/v1/loyalty', { cache: 'no-store' }).then(data => {
+    if (rewardsRequest?.promise === promise) rewardsRequest.data = data
+    return data
+  }).catch(error => {
+    if (rewardsRequest?.promise === promise) rewardsRequest = undefined
+    throw error
+  })
+  rewardsRequest = { userId, expiresAt: Date.now() + 10_000, promise }
+  return promise
+}
+
+export function clearClientRewardsCache() {
+  rewardsRequest = undefined
 }
 
 type RewardStep = {
@@ -44,9 +65,10 @@ const tierIcons: Record<ClientTier, string> = {
   bronze: 'medal',
   silver: 'award',
   gold: 'trophy',
+  platinum: 'crown',
 }
 
-const sessionTiers: Record<number, ClientTier | undefined> = { 10: 'bronze', 25: 'silver', 50: 'gold' }
+const sessionTiers: Record<number, ClientTier | undefined> = { 10: 'bronze', 25: 'silver', 50: 'gold', 100: 'platinum' }
 
 const reviewSteps = [
   { threshold: 1, label: 'Primera aportación', icon: 'star', credit: 0, planned: 'Estadísticas personales' },
@@ -148,18 +170,20 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
   )
 }
 
-export function ClientRewards() {
-  const [data, setData] = useState<RewardsData | null>(null)
+export function ClientRewards({ userId }: { userId: string }) {
+  const [data, setData] = useState<RewardsData | null>(() =>
+    rewardsRequest?.userId === userId && rewardsRequest.expiresAt > Date.now() ? rewardsRequest.data ?? null : null,
+  )
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    const controller = new AbortController()
-    void api<RewardsData>('/api/v1/loyalty', { cache: 'no-store', signal: controller.signal })
-      .then(rewards => { if (!controller.signal.aborted) setData(rewards) })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
-    return () => controller.abort()
-  }, [attempt])
+    let active = true
+    void prefetchClientRewards(userId)
+      .then(rewards => { if (active) setData(rewards) })
+      .catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [attempt, userId])
 
   const TierIcon = data ? getCatalogIcon(tierIcons[data.tier], Award) : null
   const sessionSteps: RewardStep[] = data ? [
@@ -209,6 +233,7 @@ export function ClientRewards() {
           </div>
         </div>
         <RewardTrack kind="sessions" count={data.attended_sessions} steps={sessionSteps} />
+        <p className="reward-attendance-total"><strong>{euroPrice.format(sessionSteps.reduce((total, step) => total + step.credit, 0) / 100)}</strong> en premios por asistencia hasta Platino</p>
         <RewardTrack kind="reviews" count={data.qualifying_review_count} steps={reviewSteps.map(step => ({
           ...step, reached: data.review_milestone >= step.threshold,
         }))} />

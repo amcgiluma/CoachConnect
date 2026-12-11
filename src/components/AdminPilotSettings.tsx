@@ -11,8 +11,8 @@ const showcaseFields: Field[] = [
   { key: 'exposure_days', label: 'Historial de impresiones (días)', min: 1, max: 365 },
   { key: 'relevance_percent', label: 'Peso del encaje (%)', min: 0, max: 100 },
 ]
-const loyaltyFields: Field[] = [10, 25, 50, 100].map(n => ({
-  key: 'sessions_' + n, label: n + ' sesiones (€)', min: 0, max: 1000,
+const loyaltyFields: Field[] = ([[10, 'Bronce'], [25, 'Plata'], [50, 'Oro'], [100, 'Platino']] as const).map(([n, level]) => ({
+  key: 'sessions_' + n, label: `${level} · ${n} sesiones (€)`, min: 0, max: 1000,
 }))
 type Metric = { kind?: string; impressions?: number; visits?: number; bookings?: number; pilot?: boolean; clients?: number; repeat_clients?: number }
 type Config = Record<string, number | boolean>

@@ -3211,3 +3211,5 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   gap: 0.55rem 0.9rem;
   margin-top: 0.55rem;
 }
+
+.client-tier.tier-platinum { background: var(--tier-platinum); color: var(--on-acid); }
