@@ -1435,6 +1435,20 @@
   gap: 16px;
 }
 
+.wizard-summary-top {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.wizard-summary-cover {
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
 .wizard-summary-head {
   display: flex;
   align-items: flex-start;
@@ -1870,12 +1884,47 @@
 
 .pro-content .service-manager-list article {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto;
+  grid-template-columns: 176px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 16px;
+  gap: 16px 20px;
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 20px 24px;
+}
+
+.pro-content .service-manager-cover {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.service-manager-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.service-manager-tags .service-specialty-tag {
+  margin-bottom: 0;
+}
+
+.service-cover-removed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger-ink) 32%, var(--line));
+  background: color-mix(in srgb, var(--danger-ink) 8%, var(--surface));
+  color: var(--danger-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.service-cover-removed-pill svg {
+  width: 13px;
+  height: 13px;
 }
 
 .pro-content .service-manager-icon {
@@ -2035,6 +2084,7 @@
   .wizard-two-col,
   .wizard-choice-grid.three-cols,
   .wizard-choice-grid.two-cols,
+  .wizard-summary-top,
   .wizard-summary-grid,
   .coach-profile-grid,
   .pro-kpi-grid,
@@ -2042,12 +2092,11 @@
     grid-template-columns: 1fr;
   }
   .pro-content .service-manager-list article {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     padding: 16px;
   }
-  .pro-content .service-manager-icon {
-    width: 44px;
-    height: 44px;
+  .pro-content .service-manager-cover {
+    width: 100%;
   }
   .pro-content .service-manager-actions {
     grid-column: 1 / -1;

@@ -17,7 +17,69 @@ const categoryVisuals: Record<string, ResponsiveImage> = {
   wellbeing: { avif: '/images/categories/wellbeing.avif', src: '/images/categories/wellbeing.webp', objectPosition: '64% 38%' },
 }
 
+const disciplineRootKeywords: Array<[string, string[]]> = [
+  ['martial', ['boxeo', 'muay', 'karate', 'judo', 'mma', 'kickboxing', 'taekwondo', 'kung fu', 'jiu', 'defensa']],
+  ['running', ['running', 'trail', 'ciclismo', 'natacion', 'natación', 'triatlon', 'triatlón', 'atletismo', 'maraton', 'maratón']],
+  ['mobility', ['yoga', 'pilates', 'movilidad', 'flexibilidad', 'estiramiento', 'postura']],
+  ['sport', ['futbol', 'fútbol', 'padel', 'pádel', 'tenis', 'baloncesto', 'rendimiento', 'golf', 'escalada', 'bulder', 'búlder']],
+  ['dance', ['danza', 'baile', 'ballet', 'salsa', 'bachata', 'urbana', 'contemporaneo', 'contemporáneo']],
+  ['outdoor', ['parque', 'exterior', 'aire libre', 'grupo', 'bootcamp', 'senderismo', 'calistenia']],
+  ['wellbeing', ['nutricion', 'nutrición', 'habitos', 'hábitos', 'recuperacion', 'recuperación', 'bienestar', 'respiracion', 'respiración']],
+  ['fitness', ['fuerza', 'musculacion', 'musculación', 'funcional', 'hiit', 'crossfit', 'peso', 'hipertrofia', 'fitness']],
+]
+
+export function resolveRootCategorySlug(categorySlug?: string | null, discipline?: string | null): string {
+  const direct = (categorySlug || '').trim().toLowerCase()
+  if (direct && categoryVisuals[direct]) return direct
+
+  const haystack = `${direct} ${(discipline || '').trim().toLowerCase()}`
+  for (const [root, keywords] of disciplineRootKeywords) {
+    if (keywords.some((word) => haystack.includes(word))) return root
+  }
+  return 'fitness'
+}
+
 export function getCategoryVisual(categoryId: string, imageUrl?: string | null, imageHidden?: boolean): ResponsiveImage | null {
   if (imageHidden) return null
   return imageUrl ? { src: imageUrl } : categoryVisuals[categoryId] ?? null
+}
+
+export type TrainingCoverVisual = ResponsiveImage & {
+  isCustom: boolean
+}
+
+export function getTrainingCoverVisual(options: {
+  coverUrl?: string | null
+  coverThumbUrl?: string | null
+  variant?: 'cover' | 'thumb'
+  categorySlug?: string | null
+  discipline?: string | null
+  categoryImageUrl?: string | null
+  categoryImageHidden?: boolean
+}): TrainingCoverVisual {
+  const {
+    coverUrl,
+    coverThumbUrl,
+    variant = 'cover',
+    categorySlug,
+    discipline,
+    categoryImageUrl,
+    categoryImageHidden,
+  } = options
+
+  const customSrc = variant === 'thumb' ? (coverThumbUrl || coverUrl) : (coverUrl || coverThumbUrl)
+  if (customSrc) {
+    return {
+      src: customSrc,
+      objectPosition: '50% 50%',
+      isCustom: true,
+    }
+  }
+
+  const rootSlug = resolveRootCategorySlug(categorySlug, discipline)
+  const fallback = getCategoryVisual(rootSlug, categoryImageUrl, categoryImageHidden) || categoryVisuals.fitness
+  return {
+    ...fallback,
+    isCustom: false,
+  }
 }

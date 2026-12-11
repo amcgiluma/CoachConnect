@@ -73,6 +73,12 @@ class MatchTraining(BaseModel):
     offer_type: str = "single"
     recurring_schedule_mode: Literal["fixed", "flexible"] | None = None
     cadence_weeks: int | None = None
+    cover_url: str | None = None
+    cover_thumb_url: str | None = None
+
+
+class AdminRemoveServiceCoverRequest(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
 
 
 class PublicMilestone(BaseModel):

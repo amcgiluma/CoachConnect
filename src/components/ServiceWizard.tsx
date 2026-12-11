@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,6 +14,13 @@ import {
   Zap,
 } from 'lucide-react'
 import type { Mode } from '../data'
+import {
+  buildServiceCoverUpload,
+  computeCoverPreviewLayout,
+  type ServiceCoverDraft,
+} from '../lib/serviceCover'
+import { ServiceCoverField, type CoverEditorSelection } from './ServiceCoverField'
+import { TrainingCoverMedia } from './TrainingCoverMedia'
 import { Button } from './ui/button'
 import {
   ServiceSpecialtyPicker,
@@ -45,6 +52,11 @@ export type ServiceWizardRecord = {
   categories?: { slug?: string; name_es?: string } | null
   location_policy?: 'fixed_private' | 'travel' | 'agreed'
   public_area_label?: string | null
+  cover_url?: string | null
+  cover_thumb_url?: string | null
+  cover_updated_at?: string | null
+  cover_removed_by_admin_at?: string | null
+  cover_removal_reason?: string | null
   private_location?: {
     address_line: string
     locality: string
@@ -59,7 +71,7 @@ type ServiceWizardProps = {
   busy: boolean
   canCancel: boolean
   onCancel: () => void
-  onSubmit: (payload: Record<string, unknown>) => Promise<void> | void
+  onSubmit: (payload: Record<string, unknown>, cover?: ServiceCoverDraft) => Promise<void> | void
 }
 
 const WEEKDAY_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
@@ -139,6 +151,18 @@ export function ServiceWizard({
   // Step 1 fields
   const [categoryId, setCategoryId] = useState(editing?.category_id || '')
   const [selectedSpecialty, setSelectedSpecialty] = useState<ServiceSpecialtyItem | null>(null)
+  const [coverSelection, setCoverSelection] = useState<CoverEditorSelection | null>(null)
+  const [coverRemoved, setCoverRemoved] = useState(false)
+  const [preparingCover, setPreparingCover] = useState(false)
+  const coverUrlRef = useRef<string | null>(null)
+  coverUrlRef.current = coverSelection?.sourceUrl ?? null
+  useEffect(() => {
+    return () => {
+      if (coverUrlRef.current?.startsWith('blob:')) {
+        URL.revokeObjectURL(coverUrlRef.current)
+      }
+    }
+  }, [])
   const [name, setName] = useState(editing?.name || '')
   const [description, setDescription] = useState(editing?.description || '')
   const [serviceMode, setServiceMode] = useState<Mode>(editing?.mode || 'online')
@@ -322,7 +346,28 @@ export function ServiceWizard({
       ...(offerType === 'recurring_plan' ? { recurring_schedule_mode: recurringScheduleMode } : {}),
     }
 
-    await onSubmit(payload)
+    let coverDraft: ServiceCoverDraft | undefined
+    if (coverSelection) {
+      setPreparingCover(true)
+      try {
+        const encoded = await buildServiceCoverUpload(coverSelection.sourceUrl, coverSelection.crop)
+        coverDraft = { status: 'upload', ...encoded }
+      } catch (error) {
+        setStepError(error instanceof Error ? error.message : 'No pudimos preparar la portada.')
+        setStep(1)
+        return
+      } finally {
+        setPreparingCover(false)
+      }
+    } else if (coverRemoved && editing?.cover_url) {
+      coverDraft = { status: 'remove' }
+    }
+
+    if (coverDraft) {
+      await onSubmit(payload, coverDraft)
+    } else {
+      await onSubmit(payload)
+    }
   }
 
   const toggleWeekday = (dayIndex: number) => {
@@ -405,6 +450,19 @@ export function ServiceWizard({
               setSelectedSpecialty(item)
               clearFieldError('category_id')
             }}
+          />
+
+          <ServiceCoverField
+            existingCoverUrl={editing?.cover_url}
+            categorySlug={resolvedSpecialty?.parentSlug || editing?.categories?.slug}
+            discipline={resolvedSpecialty?.name || editing?.categories?.name_es}
+            removedByAdminAt={editing?.cover_removed_by_admin_at}
+            removalReason={editing?.cover_removal_reason}
+            selection={coverSelection}
+            removed={coverRemoved}
+            disabled={busy || preparingCover}
+            onSelectionChange={setCoverSelection}
+            onRemovedChange={setCoverRemoved}
           />
 
           <div className="wizard-field-group">
@@ -923,11 +981,44 @@ export function ServiceWizard({
           </div>
 
           <section className="wizard-summary-card" aria-label="Resumen de la oferta">
-            <div className="wizard-summary-head">
-              <h4>{name.trim() || 'Resumen de la oferta'}</h4>
-              <strong className="wizard-summary-price">
-                {Number.isFinite(parsedPrice) && parsedPrice > 0 ? formatEur(parsedPrice) : '—'}
-              </strong>
+            <div className="wizard-summary-top">
+              <div className="wizard-summary-cover">
+                {coverSelection ? (() => {
+                  const layout = computeCoverPreviewLayout(
+                    coverSelection.naturalWidth,
+                    coverSelection.naturalHeight,
+                    coverSelection.crop,
+                  )
+                  return (
+                    <div className="training-cover-media">
+                      <img
+                        src={coverSelection.sourceUrl}
+                        alt=""
+                        className="service-cover-crop-img"
+                        style={{
+                          width: `${layout.widthPercent}%`,
+                          height: `${layout.heightPercent}%`,
+                          transform: `translate3d(${layout.translateXPercent}%, ${layout.translateYPercent}%, 0)`,
+                        }}
+                      />
+                    </div>
+                  )
+                })() : (
+                  <TrainingCoverMedia
+                    coverUrl={coverRemoved ? null : editing?.cover_url}
+                    coverThumbUrl={coverRemoved ? null : editing?.cover_thumb_url}
+                    variant="cover"
+                    categorySlug={resolvedSpecialty?.parentSlug || editing?.categories?.slug}
+                    discipline={resolvedSpecialty?.name || editing?.categories?.name_es}
+                  />
+                )}
+              </div>
+              <div className="wizard-summary-head">
+                <h4>{name.trim() || 'Resumen de la oferta'}</h4>
+                <strong className="wizard-summary-price">
+                  {Number.isFinite(parsedPrice) && parsedPrice > 0 ? formatEur(parsedPrice) : '—'}
+                </strong>
+              </div>
             </div>
             <dl className="wizard-summary-grid">
               <div>
@@ -986,8 +1077,8 @@ export function ServiceWizard({
           {step < 3 ? (
             <>
               {isEditing && (
-                <button key="wizard-save-early" type="submit" className="wizard-save-early-btn" disabled={busy}>
-                  {busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar cambios
+                <button key="wizard-save-early" type="submit" className="wizard-save-early-btn" disabled={busy || preparingCover}>
+                  {(busy || preparingCover) && <LoaderCircle className="spin" aria-hidden="true" />} Guardar cambios
                 </button>
               )}
               <Button key="wizard-next" type="button" onClick={goNext}>
@@ -995,8 +1086,8 @@ export function ServiceWizard({
               </Button>
             </>
           ) : (
-            <Button key="wizard-submit" type="submit" disabled={busy}>
-              {busy && <LoaderCircle className="spin" aria-hidden="true" />}
+            <Button key="wizard-submit" type="submit" disabled={busy || preparingCover}>
+              {(busy || preparingCover) && <LoaderCircle className="spin" aria-hidden="true" />}
               {isEditing ? 'Guardar cambios' : 'Crear oferta'}
             </Button>
           )}
