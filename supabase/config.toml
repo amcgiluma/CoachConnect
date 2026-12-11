@@ -249,7 +249,7 @@ otp_expiry = 3600
 # sender_name = "Admin"
 
 [auth.email.template.confirmation]
-subject = '''{{- $redirect := printf "%s" .RedirectTo -}}{{- $english := false -}}{{- range $index := len $redirect -}}{{- if eq (slice $redirect $index) "signup-language=en" -}}{{- $english = true -}}{{- break -}}{{- end -}}{{- end -}}{{- if $english -}}Confirm your CoachConnect account{{- else -}}Confirma tu cuenta de CoachConnect{{- end -}}'''
+subject = '''{{$r := printf "%s" .RedirectTo}}{{$e := false}}{{range $i := len $r}}{{if eq (slice $r $i) "signup-language=en"}}{{$e = true}}{{break}}{{end}}{{end}}{{if $e}}Confirm your CoachConnect account{{else}}Confirma tu cuenta de CoachConnect{{end}}'''
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
