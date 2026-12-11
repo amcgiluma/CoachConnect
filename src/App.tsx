@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminMatching } from './components/AdminMatching'
+import { AdminWorkspace, getAdminSection } from './components/AdminWorkspace'
 import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
 import { ClientStatsPanel, clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
 import { CoachStatsPanel } from './components/CoachStatsPanel'
@@ -6686,7 +6687,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
   const [mfaTargetUser, setMfaTargetUser] = useState<AdminMfaTargetUser | null>(null)
   const [moderationView, setModerationView] = useState<'reports' | 'covers'>('reports')
   const coachId = params.get('coach')
-  const tab = coachId ? 'validation' : params.get('tab') || 'validation'
+  const tab = coachId ? 'validation' : getAdminSection(params.get('tab'))
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000 ? requestedPage : 1
 
@@ -6840,33 +6841,12 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
   }
   const activeSanctions = sanctions.filter((item) => !item.revoked_at && new Date(item.expires_at) > new Date())
   return (
-    <section className="admin-screen">
-      <h1>Operaciones.</h1>
+    <AdminWorkspace section={tab}>
       {adminError && (
         <p className="form-error" role="alert">
           {adminError}
         </p>
       )}
-      <nav className="admin-tabs" aria-label="Secciones de administración">
-        {[
-          ['validation', 'Validación'],
-          ['users', 'Usuarios'],
-          ['moderation', 'Moderación'],
-          ['sessions', 'Incidencias'],
-          ['feedback', 'Feedback'],
-          ['voting', 'Votaciones'],
-          ['catalog', 'Categorías'],
-          ['recognition', 'Reconocimiento'],
-          ['matching', 'Matching'],
-          ['showcases', 'Escaparates'],
-          ['loyalty', 'Fidelización'],
-          ['business', 'Reservas y pagos'],
-        ].map(([key, label]) => (
-          <Link to={key === 'validation' ? '/admin' : `/admin?tab=${key}`} aria-current={tab === key ? 'page' : undefined} key={key}>
-            {label}
-          </Link>
-        ))}
-      </nav>
       {canManageAdmins && permissionChange && <ConfirmDialog
         kind="decision"
         title={adminPermissionActions[permissionChange.action].title}
@@ -7126,7 +7106,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
           </div>
         </div>
       )}
-    </section>
+    </AdminWorkspace>
   )
 }
 

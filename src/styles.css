@@ -320,7 +320,7 @@ a { color: inherit; text-decoration: none; }
 .chat-composer button:disabled { cursor: not-allowed; opacity: .48; }
 .chat-open-link { border-top: 1px solid var(--line); color: var(--muted); display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 8px 16px; font-size: 9px; font-weight: 700; }
 .chat-open-link svg { width: 13px; }
-.account-screen, .messages-screen, .admin-screen { min-height: calc(100vh - 80px); max-width: 1160px; margin: auto; padding: 48px 4vw 64px; }
+.account-screen, .messages-screen { min-height: calc(100vh - 80px); max-width: 1160px; margin: auto; padding: 48px 4vw 64px; }
 .account-shell { min-height: calc(100vh - 80px); max-width: 1160px; margin: auto; padding: 48px 4vw 64px; }
 .account-shell-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
 .account-shell-identity { display: flex; align-items: center; gap: 16px; min-width: 0; }
@@ -331,7 +331,7 @@ a { color: inherit; text-decoration: none; }
 .account-section-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
 .account-section-copy h2 { font: 700 clamp(24px, 2.6vw, 34px)/1.02 var(--display); letter-spacing: -.07em; margin-bottom: 0; }
 .account-head { display: flex; align-items: end; justify-content: space-between; gap: 32px; }
-.account-head h1, .messages-head h1, .admin-screen > h1 { font: 700 clamp(43px, 6vw, 78px)/.96 var(--display); letter-spacing: -.1em; margin-bottom: 0; }
+.account-head h1, .messages-head h1 { font: 700 clamp(43px, 6vw, 78px)/.96 var(--display); letter-spacing: -.1em; margin-bottom: 0; }
 .account-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin: 48px 0 32px; }
 .account-shell > .account-tabs { margin: 24px 0 32px; }
 .account-tabs a { min-height: 40px; display: inline-flex; align-items: center; font-size: 12px; color: var(--muted); padding: 8px 0 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; white-space: nowrap; flex: 0 0 auto; transition: color .15s ease-out, border-color .15s ease-out; }
@@ -520,16 +520,81 @@ a { color: inherit; text-decoration: none; }
 .auth-required > p, .access-denied p { color: var(--muted); font-size: 13px; line-height: 1.7; max-width: 480px; }
 .auth-required .button { margin-top: 20px; }
 .access-denied > svg { width: 42px; height: 42px; color: var(--success-ink); margin-bottom: 16px; }
-.admin-list { display: grid; gap: 8px; margin-top: 40px; }
+.admin-list { display: grid; gap: 8px; }
 .admin-list article { background: var(--surface); display: flex; align-items: center; gap: 16px; padding: 16px; }
 .admin-list article > div:first-child { flex: 1; display: grid; gap: 4px; }
 .admin-list .dispute-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-list span { color: var(--muted); font-size: 9px; }.admin-list button { border: 1px solid var(--line); background: none; padding: 8px 12px; font-size: 10px; }
-.admin-screen > h2 { font: 700 24px var(--display); letter-spacing: -.06em; margin-top: 40px; }
-.admin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 40px 0; border-bottom: 1px solid var(--line); }
-.admin-tabs a { padding: 12px 16px; color: var(--muted); }
-.admin-tabs a:hover, .admin-tabs a[aria-current="page"] { color: var(--ink); }
-.admin-tabs a[aria-current="page"] { border-bottom: 2px solid var(--ink); font-weight: 600; }
+/* Clipping the main overflow without creating a scroll container keeps the sidebar sticky. */
+.app-shell > main:has(> .admin-screen) { overflow-x: clip; }
+.admin-screen {
+  min-height: calc(100vh - var(--topbar-height));
+  max-width: 1360px;
+  margin: auto;
+  padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 48px) 64px;
+}
+.admin-screen > h1 {
+  margin: 0 0 24px;
+  font: 700 clamp(28px, 4vw, 48px)/1.1 var(--display);
+  letter-spacing: -.055em;
+}
+.admin-layout { display: grid; gap: 24px; align-items: start; grid-template-columns: minmax(0, 1fr); }
+.admin-nav-groups { display: none; }
+.admin-nav-picker { display: grid; gap: 8px; color: var(--ink); font-size: .875rem; font-weight: 600; }
+.admin-nav-select { position: relative; }
+.admin-nav-select select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 40px 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  background: var(--control-fill);
+  color: var(--ink);
+  font-size: 1rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--acid-deep) 24%, transparent);
+}
+.admin-nav-select svg {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+@media (min-width: 1100px) {
+  .admin-layout { grid-template-columns: 216px minmax(0, 1fr); gap: 32px; }
+  .admin-nav { position: sticky; top: calc(var(--topbar-height) + 24px); }
+  .admin-nav-picker { display: none; }
+  .admin-nav-groups {
+    display: block;
+    max-height: calc(100dvh - var(--topbar-height) - 48px);
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--surface);
+  }
+  .admin-nav-group + .admin-nav-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .admin-nav-group > p { margin: 4px 12px; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+  .admin-nav-group ul { margin: 0; padding: 0; display: grid; gap: 2px; list-style: none; }
+  .admin-nav-group a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--ink);
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+  }
+  .admin-nav-group a:hover { background: var(--surface-hover); }
+  .admin-nav-group a[aria-current="page"] { background: var(--success-surface); color: var(--success-ink); font-weight: 700; }
+  .admin-nav-group a:focus-visible { outline-offset: -2px; box-shadow: none; }
+}
 .account-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .admin-validation { display: grid; gap: 20px; }
@@ -1070,7 +1135,7 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 
 @media (max-width: 850px) {
   .real-map .leaflet-map { height: 340px; }
-  .account-screen, .messages-screen, .admin-screen { min-height: calc(100vh - 67px); padding-left: 20px; padding-right: 20px; }
+  .account-screen, .messages-screen { min-height: calc(100vh - 67px); padding-left: 20px; padding-right: 20px; }
   .account-shell { min-height: calc(100vh - 67px); padding: 24px 20px 64px; }
   .account-shell-head { align-items: flex-start; flex-direction: column; gap: 16px; }
   .account-shell-avatar { width: 48px; height: 48px; font-size: 13px; }
