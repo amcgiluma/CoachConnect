@@ -90,7 +90,7 @@ export type ProTabsStore = {
   integrationsReady: boolean
   loadIntegrations: (options?: { force?: boolean }) => Promise<void>
   prefetchTab: (tab: ProTabKey) => void
-  warmAllTabs: () => void
+  warmAllTabs: (hasCoachProfile?: boolean) => void
 }
 
 const DEFAULT_INTEGRATIONS: ProIntegrationStatus = {
@@ -500,15 +500,17 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
     ],
   )
 
-  const warmAllTabs = useCallback(() => {
+  const warmAllTabs = useCallback((hasCoachProfile = false) => {
     if (!userId) return
     void loadRequests()
     void loadReviews()
-    void loadRecognition()
     void loadCatalog()
     void loadAvailability()
-    void loadCredentials()
     void loadIntegrations()
+    if (hasCoachProfile) {
+      void loadRecognition()
+      void loadCredentials()
+    }
     const week = currentWeekRange()
     void loadCalendarRange(week.key, week.fromISO, week.toISO).catch(() => undefined)
   }, [

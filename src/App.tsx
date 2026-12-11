@@ -4360,6 +4360,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const localProTabs = useProTabsStore(inShell ? null : userId)
   const proTabs = inShell ? workspace!.proTabs : localProTabs
   const overviewData = inShell ? workspace!.proOverview : localOverviewData
+  const hasCoachProfile = Boolean(overviewData?.coachProfile?.user_id)
   const setOverviewData = inShell ? workspace!.setProOverview : setLocalOverviewData
   const proReady = inShell ? workspace!.proReady : Boolean(userId && localLoadedUserId === userId)
   const loadProOverview = workspace?.loadProOverview
@@ -4391,8 +4392,8 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
 
   useEffect(() => {
     if (!userId || !proReady) return
-    proTabs.warmAllTabs()
-  }, [userId, proReady, proTabs])
+    proTabs.warmAllTabs(hasCoachProfile)
+  }, [userId, proReady, proTabs, hasCoachProfile])
 
   if (!inShell && (loading || (user && !proReady))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Gestiona tu perfil profesional" coach />
@@ -4419,6 +4420,11 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     { key: 'integrations', label: 'Pagos y vídeo', icon: CreditCard },
   ]
 
+  const needsProfile = !hasCoachProfile && (tab === 'recognition' || tab === 'validation')
+  const prefetchTab = (next: ProTabKey) => {
+    if (hasCoachProfile || (next !== 'recognition' && next !== 'validation')) proTabs.prefetchTab(next)
+  }
+
   const shellBody = !proReady ? (
     <LoadingBlock label="Preparando tu panel profesional" />
   ) : (
@@ -4440,8 +4446,8 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
                 type="button"
                 className={active ? 'active' : ''}
                 aria-current={active ? 'page' : undefined}
-                onMouseEnter={() => proTabs.prefetchTab(item.key)}
-                onFocus={() => proTabs.prefetchTab(item.key)}
+                onMouseEnter={() => prefetchTab(item.key)}
+                onFocus={() => prefetchTab(item.key)}
                 onClick={() => setTab(item.key)}
                 key={item.key}
               >
@@ -4479,7 +4485,16 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             />
           )}
           {tab === 'reviews' && <CoachReviewsPanel store={proTabs} />}
-          {tab === 'recognition' && <CoachRecognitionPanel store={proTabs} />}
+          {needsProfile && (
+            <Empty
+              title="Completa tu perfil de entrenador"
+              copy={tab === 'recognition'
+                ? 'Guarda tu perfil para consultar tus niveles e hitos.'
+                : 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.'}
+              action={<Link className="button button-primary button-md" to="/profesional?tab=overview">Ir a Resumen</Link>}
+            />
+          )}
+          {tab === 'recognition' && hasCoachProfile && <CoachRecognitionPanel store={proTabs} />}
           {tab === 'profile' && (
             <CoachOnboarding
               accountProfile={profile}
@@ -4518,7 +4533,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
               store={proTabs}
             />
           )}
-          {tab === 'validation' && <CredentialForm userId={user.id} store={proTabs} />}
+          {tab === 'validation' && hasCoachProfile && <CredentialForm userId={user.id} store={proTabs} />}
           {tab === 'integrations' && <Integrations store={proTabs} />}
         </div>
       </div>

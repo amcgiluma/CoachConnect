@@ -305,6 +305,24 @@ describe('profile loading transitions', () => {
     expect(screen.queryByText('Cargando tu perfil')).not.toBeInTheDocument()
   })
 
+  it('guides accounts without a coach profile to the overview and hides uploads', async () => {
+    render(<MemoryRouter initialEntries={['/profesional?tab=recognition']}><ProPortal onAuth={vi.fn()} /></MemoryRouter>)
+    await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta', role: 'consumer' })
+    await resolveRequest('/api/v1/coach/profile', null)
+    await resolveRequest('/api/v1/coach/services', [])
+    await resolveRequest('/api/v1/bookings?perspective=coach', [])
+
+    expect(await screen.findByRole('heading', { name: 'Completa tu perfil de entrenador' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Validación' }))
+    expect(screen.getByText('Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.')).toBeVisible()
+    expect(document.querySelector('input[type="file"]')).toBeNull()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/v1/coach/recognition')
+    expect(apiMock).not.toHaveBeenCalledWith('/api/v1/coach/credentials/status')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ir a Resumen' }))
+    expect(screen.getByText('Completa tu perfil y especialidad')).toBeVisible()
+  })
+
   it('switches instantly across all professional tabs without repeated loading screens and renders Spanish labels + inline review reply', async () => {
     window.history.replaceState(null, '', '/profesional')
     apiMock.mockImplementation(async (path: string) => {
