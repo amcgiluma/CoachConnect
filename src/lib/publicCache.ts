@@ -68,6 +68,7 @@ export type SearchPayload = {
   subcategory?: string | null
   city?: string | null
   mode?: string
+  format?: 'individual' | 'group'
   max_price?: number
   languages: string[]
   search_session_id?: string
@@ -84,6 +85,7 @@ export function searchCacheKey(payload: SearchPayload) {
     subcategory: payload.subcategory || null,
     city: payload.city || null,
     mode: payload.mode || null,
+    format: payload.format || null,
     max_price: payload.max_price ?? null,
     languages: payload.languages,
     search_session_id: payload.search_session_id ?? null,

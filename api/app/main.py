@@ -23,7 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 
 from .config import settings
-from .dependencies import close_auth_client, current_user, current_user_pending_mfa
+from .dependencies import close_auth_client, current_user, current_user_pending_mfa, optional_current_user
 from .schemas import (
     AuthUser,
     ShowcaseEvent, ShowcaseSettings, LoyaltySettings,
@@ -33,6 +33,7 @@ from .schemas import (
     AdminCommunityProposalModerateRequest,
     AdminDistinctionTypeStatusRequest,
     AdminDistinctionTypeWriteRequest,
+    AdminGroupSessionSettingsRequest,
     AdminRemoveServiceCoverRequest,
     AdminMatchResponse,
     AdminOutcomeResolutionRequest,
@@ -65,6 +66,11 @@ from .schemas import (
     ConversationCreateRequest,
     CredentialCreateRequest,
     CustomVideoLinkRequest,
+    GroupScheduleBatchCreateRequest,
+    GroupScheduleCreateRequest,
+    GroupSeatCheckoutRequest,
+    GroupSessionCreateRequest,
+    GroupSessionDecisionRequest,
     MatchRequest,
     MatchResponse,
     MatchTraining,
@@ -98,6 +104,24 @@ from .schemas import (
 )
 from .matching import rank_coaches
 from .communications import process_communication_queue, publish_event, schedule_due_communications
+from .group_sessions import (
+    create_group_schedule,
+    create_group_schedules_batch,
+    create_group_seat_checkout,
+    create_one_off_group_session,
+    decide_group_session,
+    delete_group_schedule,
+    evaluate_due_group_sessions,
+    get_admin_group_analytics,
+    get_group_session_settings,
+    handle_group_seat_cancelled,
+    handle_group_seat_confirmed,
+    list_coach_group_sessions,
+    list_public_group_sessions,
+    reconcile_pending_booking_checkouts,
+    update_group_session_settings,
+    validate_coach_group_cutoffs,
+)
 from .recognition import (
     evaluate_and_persist_coach,
     evaluate_due_coaches,
@@ -353,6 +377,7 @@ PUBLIC_COACH_SELECT = (
     "coach_services(id,category_id,name,description,mode,duration_minutes,price_cents,regular_price_cents,package_size,active,"
     "offer_type,booking_mode,expiry_days,cadence_weeks,acceptance_window_hours,request_booking_notice_minutes,"
     "booking_window_days,available_weekdays,available_start_time,available_end_time,recurring_schedule_mode,"
+    "service_format,min_participants,max_participants,group_min_check_hours,group_final_confirm_hours,"
     "cover_image_path,cover_thumb_path,"
     "categories(id,slug,name_es,parent_id,icon_key))"
 )
@@ -363,7 +388,8 @@ async def remote_coaches() -> list[CoachSummary]:
         if settings.demo_mode and settings.environment in {"development", "test", "testing"}:
             return COACHES
         raise HTTPException(503, "La base de datos no está configurada")
-    rows, category_rows = await asyncio.gather(
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rows, category_rows, upcoming_group_rows = await asyncio.gather(
         db.select(
             "coach_profiles",
             select=(f"{PUBLIC_COACH_SELECT},matching_metrics_for_coach("
@@ -371,7 +397,34 @@ async def remote_coaches() -> list[CoachSummary]:
             verification_status="eq.verified",
         ),
         db.select("categories", select="id,slug,parent_id", active="eq.true"),
+        db.select(
+            "group_sessions",
+            select="id,service_id,starts_at,max_participants,status",
+            status="in.(open,awaiting_coach_decision,confirmed,confirmed_reduced)",
+            starts_at=f"gt.{now_iso}",
+            order="starts_at.asc",
+        ),
     )
+    upcoming_group_ids = [item["id"] for item in upcoming_group_rows]
+    active_group_bookings = (
+        await db.select(
+            "bookings",
+            select="group_session_id",
+            group_session_id=f"in.({','.join(upcoming_group_ids)})",
+            status="in.(pending_payment,confirmed)",
+        )
+        if upcoming_group_ids
+        else []
+    )
+    seats_by_group_session: dict[str, int] = {}
+    for b in active_group_bookings:
+        gid = b.get("group_session_id")
+        if gid:
+            seats_by_group_session[gid] = seats_by_group_session.get(gid, 0) + 1
+    groups_by_service: dict[str, list[dict[str, Any]]] = {}
+    for gs in upcoming_group_rows:
+        groups_by_service.setdefault(gs["service_id"], []).append(gs)
+
     categories_by_id = {item["id"]: item for item in category_rows}
     recognition_by_coach = await get_public_recognition_map([row["user_id"] for row in rows], database=db)
 
@@ -386,6 +439,17 @@ async def remote_coaches() -> list[CoachSummary]:
             category = service.get("categories") or {}
             parent = categories_by_id.get(category.get("parent_id"))
             package_size = service.get("package_size") or 1
+            service_format = service.get("service_format") or "individual"
+            service_groups = groups_by_service.get(service["id"], [])
+            next_group = next(
+                (gs for gs in service_groups if seats_by_group_session.get(gs["id"], 0) < int(gs["max_participants"])),
+                service_groups[0] if service_groups else None,
+            )
+            next_group_seats_left = (
+                max(0, int(next_group["max_participants"]) - seats_by_group_session.get(next_group["id"], 0))
+                if next_group
+                else None
+            )
             training = MatchTraining(
                 id=service["id"],
                 name=service["name"],
@@ -395,6 +459,12 @@ async def remote_coaches() -> list[CoachSummary]:
                 price_cents=service["price_cents"],
                 package_size=package_size,
                 offer_type=service.get("offer_type") or ("flex_pack" if package_size > 1 else "single"),
+                service_format="group" if service_format == "group" else "individual",
+                min_participants=service.get("min_participants"),
+                max_participants=service.get("max_participants"),
+                next_group_session_at=next_group["starts_at"] if next_group else None,
+                next_group_seats_left=next_group_seats_left,
+                upcoming_group_sessions_count=len(service_groups),
                 recurring_schedule_mode=service.get("recurring_schedule_mode"),
                 cadence_weeks=service.get("cadence_weeks"),
                 cover_url=service_cover_url(service.get("cover_image_path")),
@@ -673,6 +743,15 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
     if not services:
         raise HTTPException(404, "Servicio no encontrado")
     service = services[0]
+    if service.get("service_format") == "group":
+        group_data = await list_public_group_sessions(coach_id, service_id=service_id, database=db)
+        return {
+            "items": [
+                {"starts_at": item["starts_at"], "ends_at": item["ends_at"], "group_session_id": item["id"]}
+                for item in group_data["items"]
+                if item.get("seats_remaining", 0) > 0
+            ]
+        }
     service_horizon_days = int(service.get("booking_window_days") or 31)
     requested_days = min(days or service_horizon_days, service_horizon_days)
     service_weekdays = set(service.get("available_weekdays") or range(7))
@@ -682,7 +761,7 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
     now = datetime.now(timezone.utc)
     anchor_horizon = now + timedelta(days=requested_days)
     horizon = anchor_horizon
-    rules, coach_profiles, exceptions, reservations = await asyncio.gather(
+    rules, coach_profiles, exceptions, reservations, group_sessions = await asyncio.gather(
         db.select("availability_rules", select="weekday,starts_at,ends_at,timezone", coach_id=f"eq.{coach_id}"),
         db.select("coach_profiles", select="min_booking_notice_minutes", user_id=f"eq.{coach_id}"),
         db.select(
@@ -700,6 +779,14 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
             starts_at=f"lte.{horizon.isoformat()}",
             status="in.(pending_payment,confirmed)",
         ),
+        db.select(
+            "group_sessions",
+            select="starts_at,ends_at",
+            coach_id=f"eq.{coach_id}",
+            ends_at=f"gte.{now.isoformat()}",
+            starts_at=f"lte.{horizon.isoformat()}",
+            status="in.(open,awaiting_coach_decision,confirmed,confirmed_reduced)",
+        ),
     )
 
     blocked = [
@@ -707,7 +794,7 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
             datetime.fromisoformat(item["starts_at"].replace("Z", "+00:00")),
             datetime.fromisoformat(item["ends_at"].replace("Z", "+00:00")),
         )
-        for item in [*reservations, *(item for item in exceptions if not item["available"])]
+        for item in [*reservations, *group_sessions, *(item for item in exceptions if not item["available"])]
     ]
     windows: list[tuple[datetime, datetime]] = []
     for offset in range(requested_days + 1):
@@ -1023,8 +1110,11 @@ async def create_service(payload: ServiceCreateRequest, user: AuthUser = Depends
     )
     if not profiles:
         raise HTTPException(409, "Completa tu perfil de entrenador antes de crear un servicio.")
-    if not profiles[0].get("availability_rules"):
-        raise HTTPException(409, "Guarda al menos una franja horaria en Agenda antes de crear un servicio.")
+    if payload.service_format != "group" and not profiles[0].get("availability_rules"):
+        raise HTTPException(409, "Guarda al menos una franja horaria en Agenda antes de crear un servicio individual.")
+    if payload.service_format == "group":
+        cfg = await get_group_session_settings(db)
+        validate_coach_group_cutoffs(payload.group_min_check_hours, payload.group_final_confirm_hours, cfg)
 
     service_data = payload.model_dump(mode="json")
     private_location = {
@@ -1060,6 +1150,9 @@ async def my_services(user: AuthUser = Depends(current_user)) -> list[dict[str, 
 
 @app.put("/api/v1/coach/services/{service_id}", tags=["coach"])
 async def update_service(service_id: str, payload: ServiceCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    if payload.service_format == "group":
+        cfg = await get_group_session_settings(db)
+        validate_coach_group_cutoffs(payload.group_min_check_hours, payload.group_final_confirm_hours, cfg)
     service_data = payload.model_dump(mode="json")
     private_location = {
         "address_line": service_data.pop("private_address_line"),
@@ -1267,17 +1360,36 @@ async def coach_calendar(
         raise HTTPException(422, "El final del calendario debe ser posterior al inicio")
     if date_to - date_from > timedelta(days=62):
         raise HTTPException(422, "El rango del calendario no puede superar 62 días")
-    return {
-        "bookings": await db.select(
+    calendar_bookings = await db.select(
+        "bookings",
+        select="*,coach_services(name,description,duration_minutes,mode,service_format),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+        coach_id=f"eq.{user.id}",
+        starts_at=f"lt.{date_to.isoformat()}",
+        ends_at=f"gt.{date_from.isoformat()}",
+        order="starts_at.asc",
+    )
+    pending_calendar_ids = [item["id"] for item in calendar_bookings if item.get("status") == "pending_payment"]
+    if pending_calendar_ids and await reconcile_pending_booking_checkouts(pending_calendar_ids, database=db):
+        calendar_bookings = await db.select(
             "bookings",
-            select="*,coach_services(name,description,duration_minutes,mode),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+            select="*,coach_services(name,description,duration_minutes,mode,service_format),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+            coach_id=f"eq.{user.id}",
+            starts_at=f"lt.{date_to.isoformat()}",
+            ends_at=f"gt.{date_from.isoformat()}",
+            order="starts_at.asc",
+        )
+    return {
+        "bookings": calendar_bookings,
+        "exceptions": await db.select(
+            "availability_exceptions",
             coach_id=f"eq.{user.id}",
             starts_at=f"lt.{date_to.isoformat()}",
             ends_at=f"gt.{date_from.isoformat()}",
             order="starts_at.asc",
         ),
-        "exceptions": await db.select(
-            "availability_exceptions",
+        "group_sessions": await db.select(
+            "group_sessions",
+            select="id,service_id,starts_at,ends_at,min_participants,max_participants,status,coach_services(name,mode)",
             coach_id=f"eq.{user.id}",
             starts_at=f"lt.{date_to.isoformat()}",
             ends_at=f"gt.{date_from.isoformat()}",
@@ -1500,11 +1612,18 @@ async def run_lifecycle(x_cron_secret: str = Header(default="")) -> dict[str, An
     if not settings.internal_cron_secret or x_cron_secret != settings.internal_cron_secret:
         raise HTTPException(401, "Credencial interna no válida")
     lifecycle = await advance_training_lifecycle()
+    group_sessions_summary = await evaluate_due_group_sessions()
     await reconcile_checkout_holds()
     recognition = await evaluate_due_coaches(force_monthly_cycle=False)
     scheduled = await schedule_due_communications()
     communication = await process_communication_queue()
-    return {"lifecycle": lifecycle, "recognition": recognition, "scheduled": scheduled, "communication": communication}
+    return {
+        "lifecycle": lifecycle,
+        "group_sessions": group_sessions_summary,
+        "recognition": recognition,
+        "scheduled": scheduled,
+        "communication": communication,
+    }
 
 
 @app.post("/api/v1/packages/book", tags=["bookings"])
@@ -1566,6 +1685,7 @@ async def bookings(
     user: AuthUser = Depends(current_user),
 ) -> list[dict[str, Any]]:
     await advance_training_lifecycle()
+    await evaluate_due_group_sessions()
     role_filter = (
         {"consumer_id": f"eq.{user.id}"}
         if perspective == "consumer"
@@ -1573,18 +1693,45 @@ async def bookings(
         if perspective == "coach"
         else {"or_": f"(consumer_id.eq.{user.id},coach_id.eq.{user.id})"}
     )
+    bookings_select = "*,payments(promo_credit_cents,coach_commission_credit_cents,settlement_mode,transfer_status,stripe_fee_loss_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label,service_format,min_participants,max_participants),group_sessions(id,status,min_participants,max_participants,min_check_at,final_confirm_at,coach_decision,video_url),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)"
     rows = await db.select(
         "bookings",
-        select="*,payments(promo_credit_cents,coach_commission_credit_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)",
+        select=bookings_select,
         **role_filter,
         order="starts_at.desc",
     )
+    pending_ids = [item["id"] for item in rows if item.get("status") == "pending_payment"]
+    if pending_ids and await reconcile_pending_booking_checkouts(pending_ids, database=db):
+        rows = await db.select(
+            "bookings",
+            select=bookings_select,
+            **role_filter,
+            order="starts_at.desc",
+        )
     confirmed_ids = [item["id"] for item in rows if item["status"] == "confirmed"]
     locations = await db.select("booking_private_locations", booking_id=f"in.({','.join(confirmed_ids)})") if confirmed_ids else []
     locations_by_booking = {item["booking_id"]: item for item in locations}
     for item in rows:
         item["private_location"] = locations_by_booking.get(item["id"])
     return rows
+
+
+@app.post("/api/v1/bookings/{booking_id}/sync-checkout", tags=["payments"])
+async def sync_booking_checkout(
+    booking_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    found = await db.select("bookings", select="id,consumer_id,coach_id,status", id=f"eq.{booking_id}", limit="1")
+    if not found:
+        raise HTTPException(404, "Reserva no encontrada")
+    booking = found[0]
+    if user.id not in {booking["consumer_id"], booking["coach_id"]}:
+        raise HTTPException(403, "No tienes permiso sobre esta reserva")
+    reconciled = 0
+    if booking.get("status") == "pending_payment":
+        reconciled = await reconcile_pending_booking_checkouts([str(booking_id)], database=db)
+    refreshed = await db.select("bookings", select="id,status", id=f"eq.{booking_id}", limit="1")
+    return {"booking_id": str(booking_id), "status": refreshed[0]["status"] if refreshed else booking["status"], "reconciled": reconciled > 0}
 
 
 @app.get("/api/v1/feedback/pending", tags=["reviews"])
@@ -1667,6 +1814,15 @@ async def cancel_booking(booking_id: str, payload: CancellationRequest, user: Au
     booking = rows[0]
     if booking["status"] not in {"pending_payment", "confirmed"}:
         raise HTTPException(409, "Esta sesión ya no se puede cancelar")
+    if booking.get("group_session_id"):
+        group_cancel = await handle_group_seat_cancelled(
+            booking,
+            cancelled_by=user.id,
+            reason=payload.reason,
+            database=db,
+        )
+        await advance_training_lifecycle()
+        return group_cancel
     starts_at = datetime.fromisoformat(booking["starts_at"].replace("Z", "+00:00"))
     remaining = starts_at - datetime.now(timezone.utc)
     if remaining < timedelta(hours=24):
@@ -2636,7 +2792,6 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
         elif booking_id:
             payment_intent = obj.get("payment_intent")
             card_fp = stripe_card_fingerprint(payment_intent)
-            await db.update("bookings", {"status": "confirmed", "stripe_payment_intent_id": payment_intent, "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
             paid_payments = await db.update(
                 "payments",
                 {
@@ -2647,10 +2802,19 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 },
                 booking_id=f"eq.{booking_id}",
+                status="eq.pending",
             )
-            bookings_found = await db.select("bookings", id=f"eq.{booking_id}")
-            if bookings_found:
-                if paid_payments:
+            await db.update(
+                "bookings",
+                {"status": "confirmed", "stripe_payment_intent_id": payment_intent, "updated_at": datetime.now(timezone.utc).isoformat()},
+                id=f"eq.{booking_id}",
+                status="eq.pending_payment",
+            )
+            if paid_payments:
+                bookings_found = await db.select("bookings", id=f"eq.{booking_id}")
+                if bookings_found:
+                    if bookings_found[0].get("group_session_id"):
+                        await handle_group_seat_confirmed(booking_id, database=db)
                     await evaluate_referral_for_payment(
                         consumer_id=bookings_found[0]["consumer_id"],
                         payment_id=paid_payments[0]["id"],
@@ -2658,10 +2822,10 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                         card_fingerprint=card_fp,
                         database=db,
                     )
-                await publish_event(
-                    "booking.confirmed", "booking", booking_id, f"booking.confirmed:stripe:{event_id}",
-                    actor_id=bookings_found[0]["consumer_id"], payload={"stripe_event_id": event_id},
-                )
+                    await publish_event(
+                        "booking.confirmed", "booking", booking_id, f"booking.confirmed:stripe:{event_id}",
+                        actor_id=bookings_found[0]["consumer_id"], payload={"stripe_event_id": event_id},
+                    )
         elif package_id:
             payment_intent = obj.get("payment_intent")
             card_fp = stripe_card_fingerprint(payment_intent)
@@ -4139,3 +4303,108 @@ async def admin_voting_moderate_proposal(
         poll_type=payload.poll_type,
         poll_options=[opt.model_dump() for opt in payload.poll_options] if payload.poll_options is not None else None,
     )
+
+
+# ---------------------------------------------------------------------------
+# COA-55: Group Training Sessions
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/v1/group-sessions/settings", tags=["catalog"])
+async def public_group_session_settings() -> dict[str, Any]:
+    return await get_group_session_settings(db)
+
+
+@app.get("/api/v1/coaches/{coach_id}/group-sessions", tags=["catalog"])
+async def public_coach_group_sessions(
+    coach_id: str,
+    service_id: str | None = Query(default=None),
+    user: AuthUser | None = Depends(optional_current_user),
+) -> dict[str, Any]:
+    return await list_public_group_sessions(
+        coach_id,
+        service_id=service_id,
+        viewer_user_id=user.id if user else None,
+        database=db,
+    )
+
+
+@app.post("/api/v1/group-sessions/{session_id}/checkout", response_model=CheckoutResponse, tags=["payments"])
+async def group_session_checkout(
+    session_id: UUID,
+    payload: GroupSeatCheckoutRequest,
+    request: Request,
+    user: AuthUser = Depends(current_user),
+) -> CheckoutResponse:
+    return CheckoutResponse(
+        **await create_group_seat_checkout(
+            user.id,
+            str(session_id),
+            payload,
+            frontend_url_for_request(request),
+            database=db,
+        )
+    )
+
+
+@app.get("/api/v1/coach/group-sessions", tags=["coach"])
+async def coach_group_sessions(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await list_coach_group_sessions(user.id, database=db)
+
+
+@app.post("/api/v1/coach/group-sessions", tags=["coach"])
+async def coach_create_group_session(
+    payload: GroupSessionCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await create_one_off_group_session(user.id, payload, database=db)
+
+
+@app.post("/api/v1/coach/group-schedules", tags=["coach"])
+async def coach_create_group_schedule(
+    payload: GroupScheduleCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await create_group_schedule(user.id, payload, database=db)
+
+
+@app.post("/api/v1/coach/group-schedules/batch", tags=["coach"])
+async def coach_create_group_schedules_batch(
+    payload: GroupScheduleBatchCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await create_group_schedules_batch(user.id, payload, database=db)
+
+
+@app.delete("/api/v1/coach/group-schedules/{schedule_id}", tags=["coach"])
+async def coach_delete_group_schedule(
+    schedule_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await delete_group_schedule(user.id, str(schedule_id), database=db)
+
+
+@app.post("/api/v1/coach/group-sessions/{session_id}/decision", tags=["coach"])
+async def coach_decide_group_session(
+    session_id: UUID,
+    payload: GroupSessionDecisionRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await decide_group_session(user.id, str(session_id), payload, database=db)
+
+
+@app.get("/api/v1/admin/group-sessions/settings", tags=["admin"], include_in_schema=False)
+async def admin_group_sessions_settings(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await get_admin_group_analytics(db)
+
+
+@app.put("/api/v1/admin/group-sessions/settings", tags=["admin"], include_in_schema=False)
+async def admin_save_group_sessions_settings(
+    payload: AdminGroupSessionSettingsRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    updated = await update_group_session_settings(user.id, payload, db)
+    analytics = await get_admin_group_analytics(db)
+    return {**analytics, "settings": updated}

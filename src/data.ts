@@ -14,6 +14,10 @@ export type CoachService = {
   id?: string; name: string; detail: string; price: number; regularPrice?: number; duration?: number; packageSize?: number
   description?: string; mode?: Mode; discipline?: string; iconKey?: string
   coverUrl?: string; coverThumbUrl?: string
+  serviceFormat?: 'individual' | 'group'
+  minParticipants?: number | null; maxParticipants?: number | null
+  groupMinCheckHours?: number | null; groupFinalConfirmHours?: number | null
+  nextGroupSessionAt?: string | null; nextGroupSeatsLeft?: number | null; upcomingGroupSessionsCount?: number
   offerType?: 'single' | 'flex_pack' | 'recurring_plan'; bookingMode?: 'instant' | 'request'; recurringScheduleMode?: 'fixed' | 'flexible'
   expiryDays?: number | null; cadenceWeeks?: number | null; bookingWindowDays?: number; availableWeekdays?: number[]
   availableStartTime?: string; availableEndTime?: string; requestBookingNoticeMinutes?: number; acceptanceWindowHours?: number

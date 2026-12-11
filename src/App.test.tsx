@@ -136,6 +136,8 @@ describe('CoachConnect', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     expect(screen.getByRole('heading', { name: /qué tipo de entrenamiento buscas/i })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
+    expect(screen.getByRole('heading', { name: /prefieres entrenar solo o en grupo/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /grupal/i }))
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
   })
 
@@ -185,11 +187,13 @@ describe('CoachConnect', () => {
     expect(searchCalls.every(([, options]) => JSON.parse(String(options?.body)).search_session_id === sessionId)).toBe(true)
   })
 
-  it('moves directly from specialty to mode without asking for a goal', () => {
+  it('moves directly from specialty to format and mode without asking for a goal', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('radio', { name: /danza y movimiento/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /danza urbana/i }))
+    expect(screen.getByRole('heading', { name: /prefieres entrenar solo o en grupo/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /me da igual/i }))
     expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
     expect(screen.queryByText(/objetivo/i)).not.toBeInTheDocument()
   })
@@ -259,7 +263,7 @@ describe('CoachConnect', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
 
-    expect(screen.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /prefieres entrenar solo o en grupo/i })).toBeInTheDocument()
     expect(scrollTo).not.toHaveBeenCalled()
   })
 
@@ -283,6 +287,7 @@ describe('CoachConnect', () => {
     fireEvent.click(screen.getByRole('radio', { name: /artes marciales/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /muay thai/i }))
+    fireEvent.click(screen.getByRole('button', { name: /individual/i }))
     fireEvent.click(screen.getByRole('button', { name: /^presencial$/i }))
 
     const location = screen.getByLabelText(/ciudad, municipio, barrio o código postal/i)
@@ -297,6 +302,8 @@ describe('CoachConnect', () => {
     fireEvent.click(screen.getByRole('radio', { name: /fitness y fuerza/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Buscar entrenadores' }))
     fireEvent.click(screen.getByRole('button', { name: /musculación/i }))
+    expect(screen.getByRole('button', { name: /grupal/i }).querySelector('svg')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /me da igual/i }))
 
     const online = screen.getByRole('button', { name: /online/i })
     const inPerson = screen.getByRole('button', { name: /presencial/i })

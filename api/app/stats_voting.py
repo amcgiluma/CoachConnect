@@ -577,6 +577,7 @@ def compute_coach_stats_payload(
         category = service.get("categories") or {}
         attended.append({
             "id": item.get("id"),
+            "session_key": str(item.get("group_session_id") or item.get("id") or ""),
             "consumer_id": item.get("consumer_id"),
             "dt": dt,
             "duration_minutes": _booking_duration_minutes(item),
@@ -590,12 +591,17 @@ def compute_coach_stats_payload(
     # Repeat client calculations (90d and all-time)
     clients_90d: Counter[str] = Counter()
     clients_all: Counter[str] = Counter()
+    seen_client_all: set[tuple[str, str]] = set()
+    seen_client_90d: set[tuple[str, str]] = set()
     for b in attended:
         cid = b["consumer_id"]
         if not cid:
             continue
-        clients_all[cid] += 1
-        if b["dt"] >= cutoff_90d:
+        if (cid, b["session_key"]) not in seen_client_all:
+            seen_client_all.add((cid, b["session_key"]))
+            clients_all[cid] += 1
+        if b["dt"] >= cutoff_90d and (cid, b["session_key"]) not in seen_client_90d:
+            seen_client_90d.add((cid, b["session_key"]))
             clients_90d[cid] += 1
 
     unique_clients_90d = len(clients_90d)
@@ -619,17 +625,14 @@ def compute_coach_stats_payload(
     weekday_counts = [0] * 7
     weekday_counts_90d = [0] * 7
     service_map: dict[str, dict[str, Any]] = {}
+    unique_sessions_by_key: dict[str, dict[str, Any]] = {}
 
     for b in attended:
         mk = f"{b['dt'].year:04d}-{b['dt'].month:02d}"
-        month_sessions[mk] += 1
-        month_minutes[mk] += b["duration_minutes"]
+        s_key = b["session_key"]
         if b["consumer_id"]:
             month_clients[mk].add(b["consumer_id"])
             month_client_counts[mk][b["consumer_id"]] += 1
-        weekday_counts[b["dt"].weekday()] += 1
-        if b["dt"] >= cutoff_90d:
-            weekday_counts_90d[b["dt"].weekday()] += 1
 
         s_entry = service_map.setdefault(
             b["service_name"],
@@ -643,9 +646,17 @@ def compute_coach_stats_payload(
                 "_minutes": 0,
             },
         )
-        s_entry["sessions"] += 1
-        s_entry["_minutes"] += b["duration_minutes"]
         s_entry["net_cents"] += max(0, b["amount_cents"] - b["platform_fee_cents"])
+
+        if s_key not in unique_sessions_by_key:
+            unique_sessions_by_key[s_key] = b
+            month_sessions[mk] += 1
+            month_minutes[mk] += b["duration_minutes"]
+            weekday_counts[b["dt"].weekday()] += 1
+            if b["dt"] >= cutoff_90d:
+                weekday_counts_90d[b["dt"].weekday()] += 1
+            s_entry["sessions"] += 1
+            s_entry["_minutes"] += b["duration_minutes"]
 
     gross_90d = 0
     net_90d = 0
@@ -712,9 +723,10 @@ def compute_coach_stats_payload(
         for (yr, _mo, mk, label) in month_buckets
     ]
 
-    total_sessions = len(attended)
-    total_hours = round(sum(b["duration_minutes"] for b in attended) / 60.0, 1)
-    hours_90d = round(sum(b["duration_minutes"] for b in attended if b["dt"] >= cutoff_90d) / 60.0, 1)
+    unique_sessions = list(unique_sessions_by_key.values())
+    total_sessions = len(unique_sessions)
+    total_hours = round(sum(b["duration_minutes"] for b in unique_sessions) / 60.0, 1)
+    hours_90d = round(sum(b["duration_minutes"] for b in unique_sessions if b["dt"] >= cutoff_90d) / 60.0, 1)
 
     service_breakdown = [
         {
@@ -771,7 +783,7 @@ def compute_coach_stats_payload(
         "note": "Estas métricas son orientativas para ayudarte a entender tu actividad y fidelización. No condicionan ni bloquean tu nivel en Reconocimiento.",
         "summary": {
             "total_sessions": total_sessions,
-            "sessions_90d": sum(1 for b in attended if b["dt"] >= cutoff_90d),
+            "sessions_90d": sum(1 for b in unique_sessions if b["dt"] >= cutoff_90d),
             "total_hours": total_hours,
             "hours_90d": hours_90d,
             "unique_clients": unique_clients_all,
@@ -809,7 +821,7 @@ async def build_coach_stats(user_id: str) -> dict[str, Any]:
         db.select(
             "bookings",
             select=(
-                "id,consumer_id,coach_id,service_id,starts_at,ends_at,status,outcome_status,outcome_finalized_at,"
+                "id,consumer_id,coach_id,service_id,group_session_id,starts_at,ends_at,status,outcome_status,outcome_finalized_at,"
                 "amount_cents,platform_fee_cents,"
                 "coach_services(id,name,duration_minutes,mode,category_id,categories(id,name_es,icon_key))"
             ),

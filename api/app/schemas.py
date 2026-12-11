@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
@@ -12,6 +12,9 @@ class ServiceMode(StrEnum):
     online = "online"
     in_person = "presencial"
     hybrid = "hibrido"
+
+
+ServiceFormat = Literal["individual", "group"]
 
 
 class Category(BaseModel):
@@ -30,6 +33,7 @@ class MatchRequest(BaseModel):
     category: str
     subcategory: str | None = None
     mode: ServiceMode | None = None
+    format: ServiceFormat | None = None
     city: str | None = None
     max_price: float | None = Field(default=None, gt=0)
     languages: list[str] = Field(default_factory=list)
@@ -73,6 +77,12 @@ class MatchTraining(BaseModel):
     price_cents: int
     package_size: int = 1
     offer_type: str = "single"
+    service_format: ServiceFormat = "individual"
+    min_participants: int | None = None
+    max_participants: int | None = None
+    next_group_session_at: str | None = None
+    next_group_seats_left: int | None = None
+    upcoming_group_sessions_count: int = 0
     recurring_schedule_mode: Literal["fixed", "flexible"] | None = None
     cadence_weeks: int | None = None
     cover_url: str | None = None
@@ -226,6 +236,11 @@ class ServiceCreateRequest(BaseModel):
     name: str = Field(min_length=3, max_length=100)
     description: str = Field(default="", max_length=500)
     mode: ServiceMode
+    service_format: ServiceFormat = "individual"
+    min_participants: int | None = Field(default=None, ge=2, le=100)
+    max_participants: int | None = Field(default=None, ge=2, le=100)
+    group_min_check_hours: int | None = Field(default=None, ge=12, le=168)
+    group_final_confirm_hours: int | None = Field(default=None, ge=12, le=168)
     duration_minutes: int = Field(ge=20, le=240)
     price_cents: int = Field(ge=500, le=100000)
     regular_price_cents: int | None = Field(default=None, ge=500, le=100000)
@@ -275,6 +290,28 @@ class ServiceCreateRequest(BaseModel):
         if self.mode != ServiceMode.online and self.location_policy == "fixed_private":
             if not self.private_address_line or not self.private_locality:
                 raise ValueError("La ubicación fija necesita dirección y localidad privadas")
+        if self.service_format == "group":
+            if self.min_participants is None or self.max_participants is None:
+                raise ValueError("Indica el mínimo y máximo de participantes para un entrenamiento grupal")
+            if self.max_participants < self.min_participants:
+                raise ValueError("El aforo máximo debe ser mayor o igual que el mínimo")
+            if (
+                self.group_min_check_hours is not None
+                and self.group_final_confirm_hours is not None
+                and self.group_min_check_hours < self.group_final_confirm_hours
+            ):
+                raise ValueError("La comprobación del mínimo debe ocurrir antes o a la vez que la confirmación definitiva")
+            self.offer_type = "single"
+            self.package_size = 1
+            self.booking_mode = "instant"
+            self.expiry_days = None
+            self.cadence_weeks = None
+            self.recurring_schedule_mode = "fixed"
+            return self
+        self.min_participants = None
+        self.max_participants = None
+        self.group_min_check_hours = None
+        self.group_final_confirm_hours = None
         if self.offer_type == "single":
             if self.package_size != 1:
                 raise ValueError("Una sesión individual debe incluir una sesión")
@@ -773,6 +810,113 @@ class ReferralClaimRequest(BaseModel):
     post_signup_manual: bool = False
 
 
+class GroupSessionCreateRequest(BaseModel):
+    service_id: UUID
+    starts_at: datetime
+    notes: str = Field(default="", max_length=500)
+    meeting_provider: Literal["meet", "zoom", "custom"] = "meet"
+    min_check_hours: int | None = Field(default=None, ge=12, le=168)
+    final_confirm_hours: int | None = Field(default=None, ge=12, le=168)
+
+    @model_validator(mode="after")
+    def validate_hours(self):
+        if (
+            self.min_check_hours is not None
+            and self.final_confirm_hours is not None
+            and self.min_check_hours < self.final_confirm_hours
+        ):
+            raise ValueError("La comprobación del mínimo debe ser anterior o igual a la confirmación definitiva")
+        return self
+
+
+class GroupScheduleCreateRequest(BaseModel):
+    service_id: UUID
+    weekday: int = Field(ge=0, le=6)
+    starts_at: str
+    timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
+    horizon_weeks: int = Field(default=8, ge=1, le=26)
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_schedule(self):
+        try:
+            time.fromisoformat(self.starts_at)
+        except ValueError as exc:
+            raise ValueError("La hora de inicio no es válida") from exc
+        if self.start_date and self.end_date:
+            if self.end_date < self.start_date:
+                raise ValueError("La fecha final debe ser posterior o igual a la fecha inicial")
+            if (self.end_date - self.start_date).days > 185:
+                raise ValueError("El rango máximo para programar sesiones recurrentes es de 6 meses")
+        return self
+
+
+class GroupScheduleBatchCreateRequest(BaseModel):
+    service_id: UUID
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+    starts_at: str
+    timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
+    horizon_weeks: int = Field(default=8, ge=1, le=26)
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_batch(self):
+        try:
+            time.fromisoformat(self.starts_at)
+        except ValueError as exc:
+            raise ValueError("La hora de inicio no es válida") from exc
+        cleaned = sorted(set(self.weekdays))
+        if not cleaned or any(day < 0 or day > 6 for day in cleaned):
+            raise ValueError("Los días de la semana deben estar entre lunes (0) y domingo (6)")
+        self.weekdays = cleaned
+        if self.start_date and self.end_date:
+            if self.end_date < self.start_date:
+                raise ValueError("La fecha final debe ser posterior o igual a la fecha inicial")
+            if (self.end_date - self.start_date).days > 185:
+                raise ValueError("El rango máximo para programar sesiones recurrentes es de 6 meses")
+        return self
+
+
+class GroupSeatCheckoutRequest(CheckoutOptions):
+    accept_reduced_group: bool = False
+    notes: str = Field(default="", max_length=500)
+    meeting_provider: Literal["meet", "zoom", "custom"] = "meet"
+
+
+class GroupSessionDecisionRequest(BaseModel):
+    decision: Literal["proceed_reduced", "cancel"]
+    reason: str = Field(default="", max_length=500)
+
+
+class AdminGroupSessionSettingsRequest(BaseModel):
+    default_min_check_hours: int = Field(ge=12, le=168)
+    default_final_confirm_hours: int = Field(ge=12, le=168)
+    min_allowed_min_check_hours: int = Field(ge=12, le=168)
+    max_allowed_min_check_hours: int = Field(ge=12, le=168)
+    min_allowed_final_confirm_hours: int = Field(ge=12, le=168)
+    max_allowed_final_confirm_hours: int = Field(ge=12, le=168)
+    stripe_fee_percent_bps: int = Field(default=150, ge=0, le=1000)
+    stripe_fee_fixed_cents: int = Field(default=25, ge=0, le=500)
+
+    @model_validator(mode="after")
+    def validate_bounds(self):
+        if self.min_allowed_final_confirm_hours < 12:
+            raise ValueError("La confirmación definitiva nunca puede ser inferior a 12 horas antes de la sesión")
+        if not (self.min_allowed_min_check_hours <= self.default_min_check_hours <= self.max_allowed_min_check_hours):
+            raise ValueError("El valor por defecto de comprobación del mínimo debe quedar dentro de los límites permitidos")
+        if not (
+            self.min_allowed_final_confirm_hours
+            <= self.default_final_confirm_hours
+            <= self.max_allowed_final_confirm_hours
+        ):
+            raise ValueError("El valor por defecto de confirmación definitiva debe quedar dentro de los límites permitidos")
+        if self.default_min_check_hours < self.default_final_confirm_hours:
+            raise ValueError("La comprobación del mínimo no puede ser posterior a la confirmación definitiva")
+        return self
+
+
 class CoachCommissionCreditToggleRequest(BaseModel):
     apply_commission_credit: bool
 
@@ -797,5 +941,3 @@ class ReferralSettingsUpdateRequest(BaseModel):
     coach_milestone_50_label: str = Field(default="", max_length=160)
     coach_qualifying_min_sessions: int = Field(default=1, ge=1, le=50)
     coach_qualifying_min_clients: int = Field(default=1, ge=1, le=50)
-
-

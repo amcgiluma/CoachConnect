@@ -158,3 +158,13 @@ async def current_user(authorization: str | None = Header(default=None)) -> Auth
 
 async def current_user_pending_mfa(authorization: str | None = Header(default=None)) -> tuple[AuthUser, str | None]:
     return await _authenticate_token(authorization, require_mfa_ready=False)
+
+
+async def optional_current_user(authorization: str | None = Header(default=None)) -> AuthUser | None:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        user, _ = await _authenticate_token(authorization, require_mfa_ready=True)
+        return user
+    except HTTPException:
+        return None

@@ -461,7 +461,7 @@ def test_coach_calendar_is_scoped_to_owner_and_range(monkeypatch) -> None:
 
     result = asyncio.run(main_module.coach_calendar(date_from, date_to, AuthUser(id="coach-1")))
 
-    assert result == {"bookings": [], "exceptions": []}
+    assert result == {"bookings": [], "exceptions": [], "group_sessions": []}
     assert all(filters["coach_id"] == "eq.coach-1" for _, filters in database.calls)
     assert database.calls[0][1]["starts_at"].startswith("lt.2026-08-03")
 
