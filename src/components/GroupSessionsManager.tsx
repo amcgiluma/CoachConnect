@@ -41,9 +41,51 @@ const WEEKDAYS = [
   { idx: 6, short: 'D', name: 'Domingo' },
 ]
 
+const HOURS_24 = Array.from({ length: 24 }, (_, idx) => String(idx).padStart(2, '0'))
+const MINUTES_STEP = ['00', '15', '30', '45']
+
 function defaultDateInput(): string {
   const dt = new Date(Date.now() + 48 * 3600 * 1000)
-  return dt.toISOString().slice(0, 10)
+  const year = dt.getFullYear()
+  const month = String(dt.getMonth() + 1).padStart(2, '0')
+  const day = String(dt.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function GroupTime24Select({
+  value,
+  onChange,
+  label,
+}: {
+  value: string
+  onChange: (next: string) => void
+  label: string
+}) {
+  const [hour = '19', minute = '00'] = value.slice(0, 5).split(':')
+  const minuteOptions = MINUTES_STEP.includes(minute) ? MINUTES_STEP : [...MINUTES_STEP, minute].sort()
+  return (
+    <span className="group-time-24" role="group" aria-label={label}>
+      <select
+        aria-label={`${label}: hora`}
+        value={hour}
+        onChange={(event) => onChange(`${event.target.value}:${minute}`)}
+      >
+        {HOURS_24.map((h) => (
+          <option key={h} value={h}>{h}</option>
+        ))}
+      </select>
+      <span aria-hidden="true">:</span>
+      <select
+        aria-label={`${label}: minutos`}
+        value={minute}
+        onChange={(event) => onChange(`${hour}:${event.target.value}`)}
+      >
+        {minuteOptions.map((m) => (
+          <option key={m} value={m}>{m}</option>
+        ))}
+      </select>
+    </span>
+  )
 }
 
 export function GroupSessionsManager({
@@ -56,11 +98,12 @@ export function GroupSessionsManager({
   const [data, setData] = useState<CoachGroupSessionsPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [mode, setMode] = useState<'single' | 'recurring'>('single')
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [mode, setMode] = useState<'recurring' | 'single'>('recurring')
   const [serviceId, setServiceId] = useState('')
   const [dateStr, setDateStr] = useState(defaultDateInput)
   const [timeStr, setTimeStr] = useState('19:00')
-  const [weekday, setWeekday] = useState(1)
+  const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>([1, 3])
   const [horizonWeeks, setHorizonWeeks] = useState(8)
   const [saving, setSaving] = useState(false)
   const [busySessionId, setBusySessionId] = useState<string | null>(null)
@@ -113,6 +156,16 @@ export function GroupSessionsManager({
 
   if (groupServicesCount === 0) return null
 
+  const showComposer = composerOpen || (!loading && upcomingSessions.length === 0)
+
+  const toggleWeekday = (dayIdx: number) => {
+    setSelectedWeekdays((current) =>
+      current.includes(dayIdx)
+        ? current.filter((d) => d !== dayIdx)
+        : [...current, dayIdx].sort((a, b) => a - b),
+    )
+  }
+
   const handleCreate = async (event: FormEvent) => {
     event.preventDefault()
     if (!serviceId) {
@@ -133,21 +186,44 @@ export function GroupSessionsManager({
         })
         toast.success('Sesión grupal publicada')
       } else {
-        const result = await createCoachGroupSchedule({
-          service_id: serviceId,
-          weekday,
-          starts_at: timeStr,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid',
-          horizon_weeks: horizonWeeks,
-        })
-        const createdCount = result.created_sessions.length
-        const skippedCount = result.skipped_conflicts.length
+        if (!selectedWeekdays.length) {
+          toast.error('Elige al menos un día de la semana.')
+          return
+        }
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid'
+        const results = await Promise.allSettled(
+          selectedWeekdays.map((day) =>
+            createCoachGroupSchedule({
+              service_id: serviceId,
+              weekday: day,
+              starts_at: timeStr,
+              timezone: tz,
+              horizon_weeks: horizonWeeks,
+            }),
+          ),
+        )
+        let createdCount = 0
+        let skippedCount = 0
+        let failedCount = 0
+        for (const res of results) {
+          if (res.status === 'fulfilled') {
+            createdCount += res.value.created_sessions.length
+            skippedCount += res.value.skipped_conflicts.length
+          } else {
+            failedCount += 1
+          }
+        }
+        if (createdCount === 0 && failedCount > 0) {
+          toast.error('Ya existe un horario igual o las fechas solapan con otra sesión.')
+          return
+        }
         toast.success(
           skippedCount > 0
             ? `${createdCount} sesiones creadas (${skippedCount} omitidas por solapamiento)`
             : `${createdCount} sesiones programadas`,
         )
       }
+      setComposerOpen(false)
       await load()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo programar la sesión')
@@ -191,6 +267,9 @@ export function GroupSessionsManager({
     }
   }
 
+  const hasMultipleServices = (data?.services.length || 0) > 1
+  const singleService = data?.services.length === 1 ? data.services[0] : null
+
   return (
     <section className="group-manager" aria-label="Calendario de sesiones grupales">
       <div className="group-manager-head">
@@ -201,26 +280,18 @@ export function GroupSessionsManager({
             <span className="group-count-chip">{upcomingSessions.length} próximas</span>
           )}
         </div>
-        <div className="group-mode-switch" role="tablist" aria-label="Modo de programación">
+
+        {upcomingSessions.length > 0 && (
           <button
             type="button"
-            role="tab"
-            aria-selected={mode === 'single'}
-            className={mode === 'single' ? 'is-active' : ''}
-            onClick={() => setMode('single')}
+            className={`group-add-toggle${showComposer ? ' is-open' : ''}`}
+            aria-expanded={showComposer}
+            onClick={() => setComposerOpen((current) => !current)}
           >
-            <CalendarDays aria-hidden="true" /> Fecha puntual
+            {showComposer ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
+            {showComposer ? 'Cerrar' : 'Añadir fechas'}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'recurring'}
-            className={mode === 'recurring' ? 'is-active' : ''}
-            onClick={() => setMode('recurring')}
-          >
-            <Repeat aria-hidden="true" /> Horario semanal
-          </button>
-        </div>
+        )}
       </div>
 
       {loadError && (
@@ -231,76 +302,113 @@ export function GroupSessionsManager({
         </div>
       )}
 
-      {data && data.services.length > 0 && (
-        <form className="group-scheduler-form" onSubmit={handleCreate}>
-          <label className="group-field">
-            <span>Entrenamiento</span>
-            <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}>
-              {data.services.map((svc) => (
-                <option key={svc.id} value={svc.id}>
-                  {svc.name} ({svc.min_participants}–{svc.max_participants} pl. · {formatCentsEur(svc.price_cents)})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {mode === 'single' ? (
-            <label className="group-field">
-              <span>Fecha</span>
-              <input
-                type="date"
-                required
-                value={dateStr}
-                onChange={(event) => setDateStr(event.target.value)}
-              />
-            </label>
-          ) : (
-            <div className="group-field group-weekday-field">
-              <span>Día</span>
-              <div className="group-weekday-pills" role="radiogroup" aria-label="Día de la semana">
-                {WEEKDAYS.map((day) => (
-                  <button
-                    key={day.idx}
-                    type="button"
-                    role="radio"
-                    aria-checked={weekday === day.idx}
-                    aria-label={day.name}
-                    className={weekday === day.idx ? 'is-active' : ''}
-                    onClick={() => setWeekday(day.idx)}
-                  >
-                    {day.short}
-                  </button>
-                ))}
-              </div>
+      {showComposer && data && data.services.length > 0 && (
+        <form className="group-scheduler-card" onSubmit={handleCreate}>
+          <div className="group-scheduler-top">
+            <div className="group-mode-switch" role="tablist" aria-label="Tipo de horario">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'recurring'}
+                className={mode === 'recurring' ? 'is-active' : ''}
+                onClick={() => setMode('recurring')}
+              >
+                <Repeat aria-hidden="true" /> Cada semana
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'single'}
+                className={mode === 'single' ? 'is-active' : ''}
+                onClick={() => setMode('single')}
+              >
+                <CalendarDays aria-hidden="true" /> Fecha puntual
+              </button>
             </div>
-          )}
+            {singleService && (
+              <span className="group-single-service-tag">
+                {singleService.name} · {singleService.min_participants}–{singleService.max_participants} plazas
+              </span>
+            )}
+          </div>
 
-          <label className="group-field group-time-field">
-            <span>Hora</span>
-            <input
-              type="time"
-              required
-              value={timeStr}
-              onChange={(event) => setTimeStr(event.target.value)}
-            />
-          </label>
+          <div
+            className={`group-scheduler-grid ${mode === 'single' ? 'is-single' : 'is-recurring'}${
+              hasMultipleServices ? ' has-service-select' : ''
+            }`}
+          >
+            {hasMultipleServices && (
+              <label className="group-field group-service-field">
+                <span>Entrenamiento</span>
+                <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}>
+                  {data.services.map((svc) => (
+                    <option key={svc.id} value={svc.id}>
+                      {svc.name} ({svc.min_participants}–{svc.max_participants} pl. · {formatCentsEur(svc.price_cents)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
-          {mode === 'recurring' && (
-            <label className="group-field group-horizon-field">
-              <span>Semanas</span>
-              <select value={horizonWeeks} onChange={(event) => setHorizonWeeks(Number(event.target.value))}>
-                <option value={4}>4 semanas</option>
-                <option value={8}>8 semanas</option>
-                <option value={12}>12 semanas</option>
-                <option value={16}>16 semanas</option>
-              </select>
-            </label>
-          )}
+            {mode === 'single' ? (
+              <label className="group-field">
+                <span>Fecha</span>
+                <input
+                  type="date"
+                  required
+                  value={dateStr}
+                  onChange={(event) => setDateStr(event.target.value)}
+                />
+              </label>
+            ) : (
+              <div className="group-field group-weekday-field">
+                <span>Días de la semana</span>
+                <div className="group-weekday-pills" role="group" aria-label="Días de la semana">
+                  {WEEKDAYS.map((day) => {
+                    const active = selectedWeekdays.includes(day.idx)
+                    return (
+                      <button
+                        key={day.idx}
+                        type="button"
+                        aria-pressed={active}
+                        aria-label={day.name}
+                        className={active ? 'is-active' : ''}
+                        onClick={() => toggleWeekday(day.idx)}
+                      >
+                        {day.short}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
 
-          <Button type="submit" disabled={saving} className="group-scheduler-submit">
-            {saving ? <LoaderCircle className="spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
-            {mode === 'single' ? 'Publicar sesión' : 'Crear horario'}
-          </Button>
+            <div className="group-field group-time-field">
+              <span>Hora (24 h)</span>
+              <GroupTime24Select
+                label="Hora de la sesión grupal"
+                value={timeStr}
+                onChange={setTimeStr}
+              />
+            </div>
+
+            {mode === 'recurring' && (
+              <label className="group-field group-horizon-field">
+                <span>Durante</span>
+                <select value={horizonWeeks} onChange={(event) => setHorizonWeeks(Number(event.target.value))}>
+                  <option value={4}>4 semanas</option>
+                  <option value={8}>8 semanas</option>
+                  <option value={12}>12 semanas</option>
+                  <option value={16}>16 semanas</option>
+                </select>
+              </label>
+            )}
+
+            <Button type="submit" disabled={saving} className="group-scheduler-submit">
+              {saving ? <LoaderCircle className="spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+              {mode === 'single' ? 'Añadir fecha' : 'Crear horario'}
+            </Button>
+          </div>
         </form>
       )}
 
@@ -312,7 +420,7 @@ export function GroupSessionsManager({
               <span key={sched.id} className="group-schedule-chip">
                 <Repeat aria-hidden="true" />
                 <strong>{formatGroupWeekday(sched.weekday)} {sched.starts_at.slice(0, 5)}</strong>
-                {svc && <span>· {svc.name}</span>}
+                {svc && hasMultipleServices && <span>· {svc.name}</span>}
                 <button
                   type="button"
                   aria-label={`Eliminar horario ${formatGroupWeekday(sched.weekday)} ${sched.starts_at.slice(0, 5)}`}
@@ -327,10 +435,10 @@ export function GroupSessionsManager({
       )}
 
       {loading && !data ? (
-        <p className="group-manager-empty" role="status">Cargando calendario grupal…</p>
+        <p className="group-manager-empty" role="status">Cargando sesiones grupales…</p>
       ) : upcomingSessions.length === 0 ? (
         <p className="group-manager-empty">
-          Publica una fecha puntual o un horario semanal para empezar a recibir plazas.
+          Todavía no hay fechas publicadas. Elige días semanales o una fecha puntual arriba.
         </p>
       ) : (
         <div className="group-sessions-list">
@@ -388,10 +496,10 @@ export function GroupSessionsManager({
                     <div className="group-session-deadlines">
                       <span>
                         <Clock3 aria-hidden="true" />
-                        Mínimo: {formatShortDateTime(session.min_check_at)}
+                        Aviso: {formatShortDateTime(session.min_check_at)}
                       </span>
                       <span>
-                        Confirmación: {formatShortDateTime(session.final_confirm_at)}
+                        Límite: {formatShortDateTime(session.final_confirm_at)}
                       </span>
                     </div>
                   </div>

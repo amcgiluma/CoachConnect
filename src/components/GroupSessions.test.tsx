@@ -155,6 +155,7 @@ describe('COA-55 group trainings UI', () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     const payload = onSubmit.mock.calls[0][0]
+    const groupSchedule = onSubmit.mock.calls[0][2]
     expect(payload).toMatchObject({
       name: 'Funcional grupal',
       service_format: 'group',
@@ -166,6 +167,12 @@ describe('COA-55 group trainings UI', () => {
       booking_mode: 'instant',
       group_min_check_hours: 24,
       group_final_confirm_hours: 12,
+    })
+    expect(groupSchedule).toEqual({
+      mode: 'recurring',
+      weekdays: [1, 3],
+      startsAt: '19:00',
+      horizonWeeks: 8,
     })
   })
 })

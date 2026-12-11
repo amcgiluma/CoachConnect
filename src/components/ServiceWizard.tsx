@@ -9,11 +9,13 @@ import {
   Layers,
   LoaderCircle,
   MapPin,
+  Plus,
   Repeat,
   ShieldCheck,
   Sparkles,
   UserRound,
   Users,
+  X,
   Zap,
 } from 'lucide-react'
 import type { Mode } from '../data'
@@ -78,6 +80,10 @@ export type ServiceWizardRecord = {
   } | null
 }
 
+export type InitialGroupScheduleDraft =
+  | { mode: 'recurring'; weekdays: number[]; startsAt: string; horizonWeeks: number }
+  | { mode: 'single'; dates: Array<{ date: string; time: string }> }
+
 type ServiceWizardProps = {
   groups: ServiceCategoryGroup[]
   editing: ServiceWizardRecord | null
@@ -85,7 +91,11 @@ type ServiceWizardProps = {
   canCancel: boolean
   groupOnlyAllowed?: boolean
   onCancel: () => void
-  onSubmit: (payload: Record<string, unknown>, cover?: ServiceCoverDraft) => Promise<void> | void
+  onSubmit: (
+    payload: Record<string, unknown>,
+    cover?: ServiceCoverDraft,
+    groupSchedule?: InitialGroupScheduleDraft,
+  ) => Promise<void> | void
 }
 
 const WEEKDAY_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
@@ -150,6 +160,21 @@ function formatExampleClock(hoursBefore: number): string {
   const hh = String(target.getHours()).padStart(2, '0')
   const mm = String(target.getMinutes()).padStart(2, '0')
   return `${weekday} ${hh}:${mm}`
+}
+
+function defaultFutureDateInput(): string {
+  const dt = new Date(Date.now() + 48 * 3600 * 1000)
+  const year = dt.getFullYear()
+  const month = String(dt.getMonth() + 1).padStart(2, '0')
+  const day = String(dt.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatDateChip(dateStr: string, timeStr: string): string {
+  const dt = new Date(`${dateStr}T${timeStr}:00`)
+  if (Number.isNaN(dt.getTime())) return `${dateStr} ${timeStr}`
+  const label = dt.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
+  return `${label.charAt(0).toUpperCase() + label.slice(1)} · ${timeStr}`
 }
 
 const STEPS = [
@@ -250,6 +275,13 @@ export function ServiceWizard({
   )
 
   // Step 3 fields
+  const [groupScheduleKind, setGroupScheduleKind] = useState<'recurring' | 'single'>('recurring')
+  const [groupWeekdays, setGroupWeekdays] = useState<number[]>([1, 3])
+  const [groupTime, setGroupTime] = useState('19:00')
+  const [groupHorizonWeeks, setGroupHorizonWeeks] = useState(8)
+  const [groupSingleDate, setGroupSingleDate] = useState(defaultFutureDateInput)
+  const [groupSingleTime, setGroupSingleTime] = useState('19:00')
+  const [groupSingleDates, setGroupSingleDates] = useState<Array<{ date: string; time: string }>>([])
   const [availableWeekdays, setAvailableWeekdays] = useState<number[]>(
     editing?.available_weekdays || [0, 1, 2, 3, 4],
   )
@@ -335,22 +367,33 @@ export function ServiceWizard({
 
     if (targetStep === 3) {
       if (serviceFormat === 'group') {
+        if (!isEditing && groupScheduleKind === 'recurring' && groupWeekdays.length === 0) {
+          errors.group_weekdays = 'Elige al menos un día de la semana para las sesiones.'
+        }
+        if (
+          !isEditing
+          && groupScheduleKind === 'single'
+          && groupSingleDates.length === 0
+          && !groupSingleDate
+        ) {
+          errors.group_single_date = 'Indica al menos una fecha para la primera sesión.'
+        }
         if (
           !Number.isFinite(groupMinCheckHours)
           || groupMinCheckHours < groupSettings.min_allowed_min_check_hours
           || groupMinCheckHours > groupSettings.max_allowed_min_check_hours
         ) {
-          errors.group_min_check_hours = `La comprobación del mínimo debe quedar entre ${groupSettings.min_allowed_min_check_hours} y ${groupSettings.max_allowed_min_check_hours} h.`
+          errors.group_min_check_hours = `El aviso debe quedar entre ${groupSettings.min_allowed_min_check_hours} y ${groupSettings.max_allowed_min_check_hours} h antes.`
         }
         if (
           !Number.isFinite(groupFinalConfirmHours)
           || groupFinalConfirmHours < groupSettings.min_allowed_final_confirm_hours
           || groupFinalConfirmHours > groupSettings.max_allowed_final_confirm_hours
         ) {
-          errors.group_final_confirm_hours = `La confirmación definitiva debe quedar entre ${groupSettings.min_allowed_final_confirm_hours} y ${groupSettings.max_allowed_final_confirm_hours} h.`
+          errors.group_final_confirm_hours = `El límite para decidir debe quedar entre ${groupSettings.min_allowed_final_confirm_hours} y ${groupSettings.max_allowed_final_confirm_hours} h antes.`
         }
         if (groupMinCheckHours < groupFinalConfirmHours) {
-          errors.group_min_check_hours = 'La comprobación del mínimo debe ser anterior o igual a la confirmación definitiva.'
+          errors.group_min_check_hours = 'El aviso debe ocurrir antes o a la vez que el límite para decidir.'
         }
       } else {
         if (!availableWeekdays.length) {
@@ -463,8 +506,27 @@ export function ServiceWizard({
       coverDraft = { status: 'remove' }
     }
 
-    if (coverDraft) {
-      await onSubmit(payload, coverDraft)
+    const initialGroupSchedule: InitialGroupScheduleDraft | undefined =
+      isGroup && !isEditing
+        ? groupScheduleKind === 'recurring'
+          ? {
+              mode: 'recurring',
+              weekdays: groupWeekdays,
+              startsAt: groupTime,
+              horizonWeeks: groupHorizonWeeks,
+            }
+          : {
+              mode: 'single',
+              dates: groupSingleDates.length
+                ? groupSingleDates
+                : groupSingleDate
+                  ? [{ date: groupSingleDate, time: groupSingleTime }]
+                  : [],
+            }
+        : undefined
+
+    if (coverDraft || initialGroupSchedule) {
+      await onSubmit(payload, coverDraft, initialGroupSchedule)
     } else {
       await onSubmit(payload)
     }
@@ -477,6 +539,27 @@ export function ServiceWizard({
         ? current.filter((day) => day !== dayIndex)
         : [...current, dayIndex].sort((a, b) => a - b),
     )
+  }
+
+  const toggleGroupWeekday = (dayIndex: number) => {
+    clearFieldError('group_weekdays')
+    setGroupWeekdays((current) =>
+      current.includes(dayIndex)
+        ? current.filter((day) => day !== dayIndex)
+        : [...current, dayIndex].sort((a, b) => a - b),
+    )
+  }
+
+  const addSingleGroupDate = () => {
+    if (!groupSingleDate) return
+    clearFieldError('group_single_date')
+    const key = `${groupSingleDate}|${groupSingleTime}`
+    setGroupSingleDates((current) => {
+      if (current.some((item) => `${item.date}|${item.time}` === key)) return current
+      return [...current, { date: groupSingleDate, time: groupSingleTime }].sort((a, b) =>
+        `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`),
+      )
+    })
   }
 
   const offerSummaryLabel =
@@ -1098,83 +1181,245 @@ export function ServiceWizard({
       {step === 3 && (
         <div className="wizard-panel" key="step-3">
           {serviceFormat === 'group' ? (
-            <div className="wizard-subpanel">
-              <h4>Si no se alcanza el mínimo ({minParticipants} personas)</h4>
-              <div className="wizard-two-col">
-                <label className="wizard-field">
-                  <span>Aviso si faltan inscritos (horas antes)</span>
-                  <input
-                    name="group_min_check_hours"
-                    type="number"
-                    min={groupSettings.min_allowed_min_check_hours}
-                    max={groupSettings.max_allowed_min_check_hours}
-                    value={groupMinCheckHours}
-                    onChange={(event) => {
-                      setGroupMinCheckHours(Number(event.target.value))
-                      clearFieldError('group_min_check_hours')
-                    }}
-                  />
-                  <small>
-                    De {groupSettings.min_allowed_min_check_hours} a {groupSettings.max_allowed_min_check_hours} h antes.
-                  </small>
-                  {fieldErrors.group_min_check_hours && (
-                    <small className="field-error-text">{fieldErrors.group_min_check_hours}</small>
-                  )}
-                </label>
-                <label className="wizard-field">
-                  <span>Límite para decidir (horas antes)</span>
-                  <input
-                    name="group_final_confirm_hours"
-                    type="number"
-                    min={groupSettings.min_allowed_final_confirm_hours}
-                    max={groupSettings.max_allowed_final_confirm_hours}
-                    value={groupFinalConfirmHours}
-                    onChange={(event) => {
-                      setGroupFinalConfirmHours(Number(event.target.value))
-                      clearFieldError('group_final_confirm_hours')
-                    }}
-                  />
-                  <small>
-                    De {groupSettings.min_allowed_final_confirm_hours} a {groupSettings.max_allowed_final_confirm_hours} h antes.
-                  </small>
-                  {fieldErrors.group_final_confirm_hours && (
-                    <small className="field-error-text">{fieldErrors.group_final_confirm_hours}</small>
-                  )}
-                </label>
-              </div>
-              <div className="wizard-group-example" aria-label="Ejemplo con una clase el martes a las 19:00">
-                <span className="wizard-group-example-head">Ejemplo: clase el martes a las 19:00</span>
-                <ol className="wizard-group-timeline">
-                  <li>
-                    <span className="timeline-icon" aria-hidden="true"><Users /></span>
-                    <div>
-                      <strong>{formatExampleClock(groupMinCheckHours)}</strong>
-                      <small>
-                        Si hay menos de {minParticipants}, te avisamos
-                        {groupMinCheckHours === groupFinalConfirmHours ? ' y se cancela si no hay confirmación.' : '.'}
-                      </small>
+            <>
+              {!isEditing && (
+                <div className="wizard-subpanel">
+                  <h4>¿Cuándo se imparte?</h4>
+                  <div className="wizard-choice-grid two-cols">
+                    {([
+                      {
+                        id: 'recurring',
+                        label: 'Se repite cada semana',
+                        hint: 'Elige días fijos y hora; creamos las sesiones automáticamente',
+                        icon: Repeat,
+                      },
+                      {
+                        id: 'single',
+                        label: 'Fechas concretas',
+                        hint: 'Publica uno o varios días sueltos en el calendario',
+                        icon: CalendarDays,
+                      },
+                    ] as const).map((option) => {
+                      const Icon = option.icon
+                      const active = groupScheduleKind === option.id
+                      return (
+                        <button
+                          type="button"
+                          key={option.id}
+                          className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            setGroupScheduleKind(option.id)
+                            clearFieldError('group_weekdays')
+                            clearFieldError('group_single_date')
+                          }}
+                        >
+                          <Icon aria-hidden="true" />
+                          <strong>{option.label}</strong>
+                          <small>{option.hint}</small>
+                          {active && <Check className="choice-check" aria-hidden="true" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {groupScheduleKind === 'recurring' ? (
+                    <>
+                      <fieldset className="service-weekdays wizard-group-weekdays">
+                        <legend>Días de la semana</legend>
+                        <div>
+                          {WEEKDAY_SHORT.map((label, index) => (
+                            <button
+                              type="button"
+                              key={label}
+                              className={groupWeekdays.includes(index) ? 'active' : ''}
+                              aria-pressed={groupWeekdays.includes(index)}
+                              onClick={() => toggleGroupWeekday(index)}
+                            >
+                              <span>{label}</span>
+                              <small>{WEEKDAY_NAMES[index]}</small>
+                              <Check aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
+                        {fieldErrors.group_weekdays && (
+                          <small className="field-error-text">{fieldErrors.group_weekdays}</small>
+                        )}
+                      </fieldset>
+
+                      <div className="wizard-two-col">
+                        <label className="wizard-field">
+                          <span>Hora de inicio (24 h)</span>
+                          <Time24Control
+                            label="Hora de inicio del grupo"
+                            value={groupTime}
+                            onChange={setGroupTime}
+                          />
+                        </label>
+                        <label className="wizard-field">
+                          <span>Publicar sesiones para las próximas</span>
+                          <select
+                            value={groupHorizonWeeks}
+                            onChange={(event) => setGroupHorizonWeeks(Number(event.target.value))}
+                          >
+                            <option value={4}>4 semanas</option>
+                            <option value={8}>8 semanas</option>
+                            <option value={12}>12 semanas</option>
+                            <option value={16}>16 semanas</option>
+                          </select>
+                        </label>
+                      </div>
+                      {groupWeekdays.length > 0 && (
+                        <p className="wizard-schedule-preview">
+                          Se publicarán sesiones cada <strong>{formatWeekdaysSummary(groupWeekdays)}</strong> a las{' '}
+                          <strong>{groupTime}</strong> durante {groupHorizonWeeks} semanas.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <div className="wizard-single-dates">
+                      <div className="wizard-single-dates-row">
+                        <label className="wizard-field">
+                          <span>Fecha</span>
+                          <input
+                            type="date"
+                            value={groupSingleDate}
+                            onChange={(event) => {
+                              setGroupSingleDate(event.target.value)
+                              clearFieldError('group_single_date')
+                            }}
+                          />
+                        </label>
+                        <label className="wizard-field">
+                          <span>Hora (24 h)</span>
+                          <Time24Control
+                            label="Hora de la sesión"
+                            value={groupSingleTime}
+                            onChange={setGroupSingleTime}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="wizard-add-date-btn"
+                          onClick={addSingleGroupDate}
+                        >
+                          <Plus aria-hidden="true" /> Añadir fecha
+                        </button>
+                      </div>
+                      {fieldErrors.group_single_date && (
+                        <small className="field-error-text">{fieldErrors.group_single_date}</small>
+                      )}
+                      {groupSingleDates.length > 0 ? (
+                        <div className="wizard-date-chips">
+                          {groupSingleDates.map((item) => {
+                            const key = `${item.date}|${item.time}`
+                            return (
+                              <span key={key} className="wizard-date-chip">
+                                <CalendarDays aria-hidden="true" />
+                                {formatDateChip(item.date, item.time)}
+                                <button
+                                  type="button"
+                                  aria-label={`Quitar ${formatDateChip(item.date, item.time)}`}
+                                  onClick={() =>
+                                    setGroupSingleDates((current) =>
+                                      current.filter((entry) => `${entry.date}|${entry.time}` !== key),
+                                    )
+                                  }
+                                >
+                                  <X aria-hidden="true" />
+                                </button>
+                              </span>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <small>Se creará la fecha seleccionada al guardar, o pulsa «Añadir fecha» para programar varias.</small>
+                      )}
                     </div>
-                  </li>
-                  {groupMinCheckHours > groupFinalConfirmHours && (
+                  )}
+                </div>
+              )}
+
+              <div className="wizard-subpanel">
+                <h4>Si no se alcanza el mínimo ({minParticipants} personas)</h4>
+                <div className="wizard-two-col">
+                  <label className="wizard-field">
+                    <span>Aviso si faltan inscritos (horas antes)</span>
+                    <input
+                      name="group_min_check_hours"
+                      type="number"
+                      min={groupSettings.min_allowed_min_check_hours}
+                      max={groupSettings.max_allowed_min_check_hours}
+                      value={groupMinCheckHours}
+                      onChange={(event) => {
+                        setGroupMinCheckHours(Number(event.target.value))
+                        clearFieldError('group_min_check_hours')
+                      }}
+                    />
+                    <small>
+                      De {groupSettings.min_allowed_min_check_hours} a {groupSettings.max_allowed_min_check_hours} h antes.
+                    </small>
+                    {fieldErrors.group_min_check_hours && (
+                      <small className="field-error-text">{fieldErrors.group_min_check_hours}</small>
+                    )}
+                  </label>
+                  <label className="wizard-field">
+                    <span>Límite para decidir (horas antes)</span>
+                    <input
+                      name="group_final_confirm_hours"
+                      type="number"
+                      min={groupSettings.min_allowed_final_confirm_hours}
+                      max={groupSettings.max_allowed_final_confirm_hours}
+                      value={groupFinalConfirmHours}
+                      onChange={(event) => {
+                        setGroupFinalConfirmHours(Number(event.target.value))
+                        clearFieldError('group_final_confirm_hours')
+                      }}
+                    />
+                    <small>
+                      De {groupSettings.min_allowed_final_confirm_hours} a {groupSettings.max_allowed_final_confirm_hours} h antes.
+                    </small>
+                    {fieldErrors.group_final_confirm_hours && (
+                      <small className="field-error-text">{fieldErrors.group_final_confirm_hours}</small>
+                    )}
+                  </label>
+                </div>
+                <div className="wizard-group-example" aria-label="Ejemplo con una clase el martes a las 19:00">
+                  <span className="wizard-group-example-head">Ejemplo: clase el martes a las 19:00</span>
+                  <ol className="wizard-group-timeline">
                     <li>
-                      <span className="timeline-icon" aria-hidden="true"><Clock3 /></span>
+                      <span className="timeline-icon" aria-hidden="true"><Users /></span>
                       <div>
-                        <strong>{formatExampleClock(groupFinalConfirmHours)}</strong>
-                        <small>Tope para seguir con menos gente o cancelar sin penalización.</small>
+                        <strong>{formatExampleClock(groupMinCheckHours)}</strong>
+                        <small>
+                          Si hay menos de {minParticipants}, te avisamos
+                          {groupMinCheckHours === groupFinalConfirmHours ? ' y se cancela si no hay confirmación.' : '.'}
+                        </small>
                       </div>
                     </li>
-                  )}
-                  <li>
-                    <span className="timeline-icon is-start" aria-hidden="true"><CalendarDays /></span>
-                    <div>
-                      <strong>Martes 19:00</strong>
-                      <small>Empieza la sesión.</small>
-                    </div>
-                  </li>
-                </ol>
+                    {groupMinCheckHours > groupFinalConfirmHours && (
+                      <li>
+                        <span className="timeline-icon" aria-hidden="true"><Clock3 /></span>
+                        <div>
+                          <strong>{formatExampleClock(groupFinalConfirmHours)}</strong>
+                          <small>Tope para seguir con menos gente o cancelar sin penalización.</small>
+                        </div>
+                      </li>
+                    )}
+                    <li>
+                      <span className="timeline-icon is-start" aria-hidden="true"><CalendarDays /></span>
+                      <div>
+                        <strong>Martes 19:00</strong>
+                        <small>Empieza la sesión.</small>
+                      </div>
+                    </li>
+                  </ol>
+                </div>
+                {isEditing && (
+                  <small>Puedes añadir o cancelar fechas concretas en «Sesiones grupales» debajo de tus servicios.</small>
+                )}
               </div>
-              <small>Al guardar podrás añadir fechas concretas o un horario semanal.</small>
-            </div>
+            </>
           ) : (
             <>
               <fieldset className="service-weekdays">

@@ -39,7 +39,7 @@ import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
 import { MilestoneBadge, PublicFeaturedBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
 import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
-import { ServiceWizard } from './components/ServiceWizard'
+import { ServiceWizard, type InitialGroupScheduleDraft } from './components/ServiceWizard'
 import { GroupSessionPicker } from './components/GroupSessionPicker'
 import { GroupSessionsManager } from './components/GroupSessionsManager'
 import { TrainingCoverMedia } from './components/TrainingCoverMedia'
@@ -48,6 +48,8 @@ import { getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
 import {
+  createCoachGroupSchedule,
+  createCoachGroupSession,
   createGroupSeatCheckout,
   fetchPublicCoachGroupSessions,
   formatShortDateTime,
@@ -6085,7 +6087,11 @@ function ServicesForm({
     return map
   }, [store.catalogGroups])
 
-  const submitService = async (payload: Record<string, unknown>, coverDraft?: ServiceCoverDraft) => {
+  const submitService = async (
+    payload: Record<string, unknown>,
+    coverDraft?: ServiceCoverDraft,
+    groupSchedule?: InitialGroupScheduleDraft,
+  ) => {
     setBusy(true)
     try {
       let item = await api<CoachServiceRecord>(
@@ -6130,13 +6136,60 @@ function ServicesForm({
           return
         }
       }
+      let createdGroupSessions = 0
+      let failedGroupSchedules = 0
+      if (!editing && groupSchedule) {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid'
+        if (groupSchedule.mode === 'recurring') {
+          const results = await Promise.allSettled(
+            groupSchedule.weekdays.map((day) =>
+              createCoachGroupSchedule({
+                service_id: item.id,
+                weekday: day,
+                starts_at: groupSchedule.startsAt,
+                timezone: tz,
+                horizon_weeks: groupSchedule.horizonWeeks,
+              }),
+            ),
+          )
+          for (const res of results) {
+            if (res.status === 'fulfilled') createdGroupSessions += res.value.created_sessions.length
+            else failedGroupSchedules += 1
+          }
+        } else {
+          const results = await Promise.allSettled(
+            groupSchedule.dates.map(({ date, time }) =>
+              createCoachGroupSession({
+                service_id: item.id,
+                starts_at: new Date(`${date}T${time}:00`).toISOString(),
+              }),
+            ),
+          )
+          for (const res of results) {
+            if (res.status === 'fulfilled') createdGroupSessions += 1
+            else failedGroupSchedules += 1
+          }
+        }
+      }
       setServices((items) =>
         editing ? items.map((current) => (current.id === item.id ? item : current)) : [...items, item],
       )
       setGroupRefreshToken((n) => n + 1)
       setEditing(null)
       setFormOpen(false)
-      toast.success(editing ? 'Servicio actualizado' : 'Servicio añadido')
+      if (editing) {
+        toast.success('Servicio actualizado')
+      } else if (createdGroupSessions > 0 && failedGroupSchedules === 0) {
+        toast.success(`Servicio añadido con ${createdGroupSessions} ${createdGroupSessions === 1 ? 'sesión programada' : 'sesiones programadas'}`)
+      } else if (failedGroupSchedules > 0) {
+        toast.warning(
+          createdGroupSessions > 0
+            ? `Servicio guardado con ${createdGroupSessions} sesiones; alguna fecha solapaba o no cumplía antelación.`
+            : 'Servicio guardado, pero no se pudieron programar las fechas elegidas. Puedes añadirlas en «Sesiones grupales».',
+        )
+      } else {
+        toast.success('Servicio añadido')
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar')
     } finally {
@@ -6324,7 +6377,7 @@ function ServicesForm({
                         <span>{item.mode === 'hibrido' ? 'Híbrido' : item.mode === 'presencial' ? 'Presencial' : 'Online'}</span>
                         {!isGroupOffer && item.expiry_days && <span>Caduca en {item.expiry_days} días</span>}
                         {isGroupOffer ? (
-                          <span>Mín. -{item.group_min_check_hours || 24} h · Cierre -{item.group_final_confirm_hours || 12} h</span>
+                          <span>Aviso {item.group_min_check_hours || 24} h · Límite {item.group_final_confirm_hours || 12} h</span>
                         ) : (
                           <>
                             <span>{formatServiceWeekdays(item.available_weekdays || [0, 1, 2, 3, 4, 5, 6])}</span>

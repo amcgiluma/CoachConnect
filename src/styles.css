@@ -3636,3 +3636,107 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   line-height: 1.35;
   color: var(--muted);
 }
+
+.wizard-group-weekdays {
+  margin-top: 12px;
+}
+
+.wizard-schedule-preview {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.wizard-single-dates {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.wizard-single-dates-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) auto auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.wizard-add-date-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wizard-add-date-btn:hover {
+  background: var(--surface-hover);
+}
+
+.wizard-add-date-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.wizard-date-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wizard-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.wizard-date-chip > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--acid-deep);
+}
+
+.wizard-date-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.wizard-date-chip button:hover {
+  background: var(--danger-surface);
+  color: var(--danger-ink);
+}
+
+.wizard-date-chip button svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (max-width: 640px) {
+  .wizard-single-dates-row {
+    grid-template-columns: 1fr;
+  }
+}
