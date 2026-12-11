@@ -871,6 +871,15 @@ async def coach_recognition(user: AuthUser = Depends(current_user)) -> dict[str,
 
 @app.post("/api/v1/coach/services", tags=["coach"])
 async def create_service(payload: ServiceCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    profiles = await db.select(
+        "coach_profiles", select="user_id,availability_rules(weekday)", user_id=f"eq.{user.id}",
+        **{"availability_rules.limit": 1},
+    )
+    if not profiles:
+        raise HTTPException(409, "Completa tu perfil de entrenador antes de crear un servicio.")
+    if not profiles[0].get("availability_rules"):
+        raise HTTPException(409, "Guarda al menos una franja horaria en Agenda antes de crear un servicio.")
+
     service_data = payload.model_dump(mode="json")
     private_location = {
         "address_line": service_data.pop("private_address_line"),

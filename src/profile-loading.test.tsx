@@ -319,8 +319,39 @@ describe('profile loading transitions', () => {
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/coach/recognition')
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/coach/credentials/status')
 
+    fireEvent.click(screen.getByRole('button', { name: 'Servicios' }))
+    expect(screen.getByText('Guarda tu perfil para empezar a ofrecer servicios.')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Servicios y precios' })).not.toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('link', { name: 'Ir a Resumen' }))
     expect(screen.getByText('Completa tu perfil y especialidad')).toBeVisible()
+  })
+
+  it('puts availability before services in the overview and unlocks service creation after saving', async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta', role: 'coach' }
+      if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', headline: 'Fuerza', bio: 'Entrenamiento funcional', city: 'Madrid', availability_rules: [] }
+      if (path === '/api/v1/coach/availability') return { rules: [], exceptions: [] }
+      if (path.startsWith('/api/v1/coach/calendar')) return { bookings: [], exceptions: [] }
+      return []
+    })
+    render(<MemoryRouter initialEntries={['/profesional']}><ProPortal onAuth={vi.fn()} /></MemoryRouter>)
+
+    const agendaStep = await screen.findByText('Configura tu disponibilidad')
+    const serviceStep = screen.getByText('Añade un servicio con precio')
+    expect(agendaStep.compareDocumentPosition(serviceStep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Servicios' }))
+    expect(screen.getByRole('heading', { name: 'Configura tu agenda' })).toBeVisible()
+    fireEvent.click(screen.getByRole('link', { name: 'Ir a Agenda' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar disponibilidad' }))
+
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith(
+      '/api/v1/coach/availability',
+      expect.objectContaining({ method: 'PUT' }),
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Servicios' }))
+    expect(await screen.findByRole('heading', { name: 'Servicios y precios' })).toBeVisible()
   })
 
   it('switches instantly across all professional tabs without repeated loading screens and renders Spanish labels + inline review reply', async () => {

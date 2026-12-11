@@ -144,6 +144,11 @@ def test_booking_schedule_enforces_service_hours() -> None:
 
 def test_single_service_does_not_send_unmigrated_recurring_column(monkeypatch) -> None:
     class ServiceDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            assert table == "coach_profiles"
+            assert filters["user_id"] == "eq.coach-1"
+            return [{"user_id": "coach-1", "availability_rules": [{"weekday": 0}]}]
+
         async def insert(self, table: str, payload: dict):
             assert table == "coach_services"
             assert "recurring_schedule_mode" not in payload
@@ -158,6 +163,32 @@ def test_single_service_does_not_send_unmigrated_recurring_column(monkeypatch) -
     result = asyncio.run(main_module.create_service(payload, AuthUser(id="coach-1")))
 
     assert result["name"] == "Tenis con el lete"
+
+
+@pytest.mark.parametrize(
+    ("profiles", "message"),
+    [
+        ([], "Completa tu perfil"),
+        ([{"user_id": "coach-1", "availability_rules": []}], "Guarda al menos una franja"),
+    ],
+)
+def test_create_service_requires_profile_and_availability(monkeypatch, profiles, message) -> None:
+    class ServiceDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            assert table == "coach_profiles"
+            return profiles
+
+    monkeypatch.setattr(main_module, "db", ServiceDatabase())
+    payload = ServiceCreateRequest(
+        category_id="tennis", name="Clases de tenis", mode=ServiceMode.in_person,
+        duration_minutes=60, price_cents=2000,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(main_module.create_service(payload, AuthUser(id="coach-1")))
+
+    assert error.value.status_code == 409
+    assert message in error.value.detail
 
 
 def test_coach_cannot_checkout_their_own_service(monkeypatch) -> None:

@@ -4414,15 +4414,25 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
     { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
     { key: 'profile', label: 'Perfil', icon: UserRound },
-    { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
     { key: 'availability', label: 'Agenda', icon: CalendarDays },
+    { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
     { key: 'validation', label: 'Validación', icon: BadgeCheck },
     { key: 'integrations', label: 'Pagos y vídeo', icon: CreditCard },
   ]
 
-  const needsProfile = !hasCoachProfile && (tab === 'recognition' || tab === 'validation')
+  const profilePrerequisites: Partial<Record<ProTabKey, string>> = {
+    recognition: 'Guarda tu perfil para consultar tus niveles e hitos.',
+    validation: 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.',
+    availability: 'Guarda tu perfil para configurar tu disponibilidad.',
+    services: 'Guarda tu perfil para empezar a ofrecer servicios.',
+  }
+  const needsProfile = !hasCoachProfile && Boolean(profilePrerequisites[tab])
+  const hasAvailability = Boolean(overviewData?.coachProfile?.availability_rules?.length)
+  const agendaLink = (
+    <Link className="button button-primary button-md" to="/profesional?tab=availability">Ir a Agenda</Link>
+  )
   const prefetchTab = (next: ProTabKey) => {
-    if (hasCoachProfile || (next !== 'recognition' && next !== 'validation')) proTabs.prefetchTab(next)
+    if (hasCoachProfile || !profilePrerequisites[next]) proTabs.prefetchTab(next)
   }
 
   const shellBody = !proReady ? (
@@ -4488,9 +4498,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
           {needsProfile && (
             <Empty
               title="Completa tu perfil de entrenador"
-              copy={tab === 'recognition'
-                ? 'Guarda tu perfil para consultar tus niveles e hitos.'
-                : 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.'}
+              copy={profilePrerequisites[tab] || ''}
               action={<Link className="button button-primary button-md" to="/profesional?tab=overview">Ir a Resumen</Link>}
             />
           )}
@@ -4509,8 +4517,12 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
               }}
             />
           )}
-          {tab === 'services' && (
+          {tab === 'services' && hasCoachProfile && !hasAvailability && servicesCount === 0 && (
+            <Empty title="Configura tu agenda" copy="Guarda al menos una franja horaria para crear un servicio." action={agendaLink} />
+          )}
+          {tab === 'services' && hasCoachProfile && (hasAvailability || servicesCount > 0) && (
             <ServicesForm
+              agendaLink={hasAvailability ? null : agendaLink}
               services={overviewData?.services || []}
               setServices={(updater) =>
                 setOverviewData((data) =>
@@ -4520,7 +4532,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
               store={proTabs}
             />
           )}
-          {tab === 'availability' && (
+          {tab === 'availability' && hasCoachProfile && (
             <AvailabilityForm
               coachProfile={overviewData?.coachProfile || null}
               onProfilePatched={(patch) =>
@@ -4609,16 +4621,16 @@ function ProOverview({
       done: Boolean(coachProfile?.headline && coachProfile?.bio && coachProfile?.city),
     },
     {
-      label: 'Añade un servicio con precio',
-      hint: 'Sesión suelta, bono flexible o plan de sesiones',
-      tab: 'services',
-      done: services.length > 0,
-    },
-    {
       label: 'Configura tu disponibilidad',
       hint: 'Horario habitual y margen mínimo de reserva',
       tab: 'availability',
       done: Boolean(coachProfile?.availability_rules?.length),
+    },
+    {
+      label: 'Añade un servicio con precio',
+      hint: 'Sesión suelta, bono flexible o plan de sesiones',
+      tab: 'services',
+      done: services.length > 0,
     },
     {
       label: 'Sube tu título para revisión',
@@ -5494,10 +5506,12 @@ function CoachOnboarding({
 }
 
 function ServicesForm({
+  agendaLink,
   services,
   setServices,
   store,
 }: {
+  agendaLink: React.ReactNode
   services: CoachServiceRecord[]
   setServices: (updater: (current: CoachServiceRecord[]) => CoachServiceRecord[]) => void
   store: ProTabsStore
@@ -5595,12 +5609,14 @@ function ServicesForm({
     <section className="services-manager">
       <div className="section-title services-heading">
         <h2 className="form-title">Servicios y precios</h2>
-        {!formOpen && (
+        {!formOpen && (agendaLink || (
           <Button onClick={openCreate}>
             <Plus aria-hidden="true" /> Nueva oferta
           </Button>
-        )}
+        ))}
       </div>
+
+      {agendaLink && <p>Guarda al menos una franja horaria para crear un servicio.</p>}
 
       {store.catalogError && (
         <p className="form-error" role="alert">
@@ -5608,7 +5624,7 @@ function ServicesForm({
         </p>
       )}
 
-      {formOpen && (
+      {formOpen && (editing || !agendaLink) && (
         <PortalTo target={editing ? editorTarget : null} waitForTarget={Boolean(editing)}>
           <ServiceWizard
             key={editing?.id || 'new-service'}

@@ -348,7 +348,7 @@ const featuredCoach = {
   kind: 'featured', mode: 'presencial', city: 'Madrid', service_id: 'boxeo', service_name: 'Boxeo técnico', discipline: 'martial',
 }
 
-test('muestra los escaparates bajo el selector y enlaza el servicio con su origen', async ({ page }) => {
+test('muestra los escaparates bajo el selector y enlaza el perfil general con su origen', async ({ page }) => {
   const events: string[] = []
   await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [
     featuredCoach, { ...featuredCoach, kind: 'rising', coach_id: 'a829a70b-80f8-44c8-be4a-9b82f89dba83',
@@ -372,7 +372,7 @@ test('muestra los escaparates bajo el selector y enlaza el servicio con su orige
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
   await coachLink.focus()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/entrenadores\/c829a70b.*training=boxeo&source=home_featured&session=/)
+  await expect(page).toHaveURL(/entrenadores\/c829a70b[^?]*\?source=home_featured&session=/)
   await expect.poll(() => events.includes('profile_click')).toBe(true)
   await page.getByRole('link', { name: 'Volver al inicio' }).click()
   await expect(page).toHaveURL(/\/$/)

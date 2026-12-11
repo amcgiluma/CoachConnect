@@ -122,7 +122,7 @@ function ShowcaseCard({ item, session, offset }: { item: Placement; session: str
   const Icon = getTrainingIcon(item.service_name, item.discipline, item.icon_key)
   const online = item.mode === 'online'
   const PlaceIcon = online ? Video : MapPin
-  const params = new URLSearchParams({ training: item.service_id, source: 'home_' + kind, session })
+  const params = new URLSearchParams({ source: 'home_' + kind, session })
   const initials = item.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')
   return (
     <li ref={tile}>
