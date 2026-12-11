@@ -7,33 +7,33 @@ select
   ('c0420001-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid as service_id,
   ('coach-demo-' || n || '@example.invalid') as email,
   first_name || ' ' || family_name || ' (demo)' as name,
-  n, city, category, service, avatar
+  n, city, category, subcategory, service, avatar
 from (values
- (1,'Diego','Ortiz','Madrid','fitness','Fuerza funcional','diego-ortiz'),
- (2,'Inés','Martín','Barcelona','mobility','Movilidad para deportistas','ines-martin'),
- (3,'Laura','Cano','Valencia','running','Prepara tu primer 10K','laura-cano'),
- (4,'Marcos','Sanz','Bilbao','sport','Rendimiento en pista','marcos-sanz'),
- (5,'Clara','Vidal','Sevilla','dance','Danza contemporánea',null),
- (6,'Álvaro','Paz','Málaga','martial','Fundamentos de boxeo',null),
- (7,'Nerea','Costa','Zaragoza','outdoor','Fuerza al aire libre',null),
- (8,'Pablo','Luna','Alicante','wellbeing','Movimiento y bienestar',null),
- (9,'Sara','Mena','Madrid','fitness','Fuerza y técnica',null),
- (10,'Javier','Ríos','Barcelona','running','Plan de media maratón',null),
- (11,'Noa','Campos','Valencia','mobility','Movilidad y recuperación',null),
- (12,'David','Soto','Sevilla','sport','Preparación para competición',null),
- (13,'Alba','Torres','Madrid','martial','Iniciación a kickboxing',null),
- (14,'Hugo','Rey','Barcelona','fitness','Calistenia desde cero',null),
- (15,'Eva','Romero','Valencia','outdoor','Circuito en el parque',null),
- (16,'Martín','Sol','Bilbao','running','Técnica de carrera',null),
- (17,'Lucía','Ferrer','Sevilla','dance','Iniciación a danza urbana',null),
- (18,'Leo','Rubio','Málaga','mobility','Movilidad para el día a día',null),
- (19,'Marta','Sierra','Zaragoza','wellbeing','Respiración y movimiento',null),
- (20,'Adrián','Nadal','Alicante','sport','Agilidad y coordinación',null),
- (21,'Irene','Román','Madrid','running','Entrenamiento de resistencia',null),
- (22,'Pau','Durán','Barcelona','fitness','Entrenamiento personal de fuerza',null),
- (23,'Julia','Roca','Valencia','dance','Técnica y expresión corporal',null),
- (24,'Bruno','Gil','Sevilla','outdoor','Acondicionamiento al aire libre',null)
-) fixture(n,first_name,family_name,city,category,service,avatar);
+ (1,'Diego','Ortiz','Madrid','fitness','funcional','Fuerza funcional','diego-ortiz'),
+ (2,'Inés','Martín','Barcelona','mobility','movilidad','Movilidad para deportistas','ines-martin'),
+ (3,'Laura','Cano','Valencia','running','running-road','Prepara tu primer 10K','laura-cano'),
+ (4,'Marcos','Sanz','Bilbao','sport','rendimiento','Rendimiento en pista','marcos-sanz'),
+ (5,'Clara','Vidal','Sevilla','dance','contemporaneo','Danza contemporánea',null),
+ (6,'Álvaro','Paz','Málaga','martial','boxeo','Fundamentos de boxeo',null),
+ (7,'Nerea','Costa','Zaragoza','outdoor','grupo','Fuerza al aire libre',null),
+ (8,'Pablo','Luna','Alicante','wellbeing','habitos','Movimiento y bienestar',null),
+ (9,'Sara','Mena','Madrid','fitness','musculacion','Fuerza y técnica',null),
+ (10,'Javier','Ríos','Barcelona','running','running-road','Plan de media maratón',null),
+ (11,'Noa','Campos','Valencia','mobility','flexibilidad','Movilidad y recuperación',null),
+ (12,'David','Soto','Sevilla','sport','rendimiento','Preparación para competición',null),
+ (13,'Alba','Torres','Madrid','martial','muay-thai','Iniciación a muay thai',null),
+ (14,'Hugo','Rey','Barcelona','fitness','calistenia','Calistenia desde cero',null),
+ (15,'Eva','Romero','Valencia','outdoor','parque','Circuito en el parque',null),
+ (16,'Martín','Sol','Bilbao','running','running-road','Técnica de carrera',null),
+ (17,'Lucía','Ferrer','Sevilla','dance','danza-urbana','Iniciación a danza urbana',null),
+ (18,'Leo','Rubio','Málaga','mobility','movilidad','Movilidad para el día a día',null),
+ (19,'Marta','Sierra','Zaragoza','wellbeing','habitos','Respiración y movimiento',null),
+ (20,'Adrián','Nadal','Alicante','sport','rendimiento','Agilidad y coordinación',null),
+ (21,'Irene','Román','Madrid','running','running-road','Entrenamiento de resistencia',null),
+ (22,'Pau','Durán','Barcelona','fitness','funcional','Entrenamiento personal de fuerza',null),
+ (23,'Julia','Roca','Valencia','dance','contemporaneo','Técnica y expresión corporal',null),
+ (24,'Bruno','Gil','Sevilla','outdoor','grupo','Acondicionamiento al aire libre',null)
+) fixture(n,first_name,family_name,city,category,subcategory,service,avatar);
 
 insert into auth.users(id,email,role,aud,raw_user_meta_data)
 select id,email,'authenticated','authenticated',jsonb_build_object('full_name',name)
@@ -49,8 +49,11 @@ from showcase_fixtures on conflict (user_id) do nothing;
 
 insert into public.coach_services(id,coach_id,category_id,name,mode,duration_minutes,price_cents,package_size,offer_type)
 select f.service_id,f.id,c.id,f.service,'hibrido',50,8000 + f.n * 200,4,'flex_pack'
-from showcase_fixtures f join public.categories c on c.slug=f.category and c.parent_id is null and c.active
-on conflict (id) do nothing;
+from showcase_fixtures f
+join public.categories parent on parent.slug=f.category and parent.parent_id is null and parent.active
+join public.categories c on c.slug=f.subcategory and c.parent_id=parent.id and c.active
+on conflict (id) do update set category_id=excluded.category_id, name=excluded.name
+where public.coach_services.coach_id=excluded.coach_id;
 
 insert into public.coach_recognition_states(coach_id,tier,verified_since,last_evaluated_at,rising_star_active,completed_sessions_total)
 select id,case when n>12 then 'verified' else (array['destacado_s','destacado_ss','destacado_sss'])[1+(n-1)%3] end,
