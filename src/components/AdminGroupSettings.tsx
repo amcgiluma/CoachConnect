@@ -182,7 +182,7 @@ export function AdminGroupSettings() {
         <form className="admin-group-form" onSubmit={handleSubmit}>
           <div className="admin-group-form-grid">
             <fieldset>
-              <legend>Comprobación del mínimo (horas antes)</legend>
+              <legend>Aviso si faltan inscritos (horas antes)</legend>
               <div className="admin-group-triple">
                 <label>
                   <span>Por defecto</span>
@@ -218,7 +218,7 @@ export function AdminGroupSettings() {
             </fieldset>
 
             <fieldset>
-              <legend>Confirmación definitiva (mínimo 12 h)</legend>
+              <legend>Límite para decidir (mínimo 12 h antes)</legend>
               <div className="admin-group-triple">
                 <label>
                   <span>Por defecto</span>

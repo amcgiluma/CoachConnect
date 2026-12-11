@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarDays,
   Check,
+  Clock3,
   Globe2,
   Layers,
   LoaderCircle,
@@ -139,6 +140,16 @@ function Time24Control({
       </select>
     </span>
   )
+}
+
+function formatExampleClock(hoursBefore: number): string {
+  // Reference class: Tuesday at 19:00 (2026-12-15T19:00 local).
+  const base = new Date(2026, 11, 15, 19, 0, 0, 0)
+  const target = new Date(base.getTime() - Math.max(0, hoursBefore) * 3600 * 1000)
+  const weekday = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][target.getDay()]
+  const hh = String(target.getHours()).padStart(2, '0')
+  const mm = String(target.getMinutes()).padStart(2, '0')
+  return `${weekday} ${hh}:${mm}`
 }
 
 const STEPS = [
@@ -1088,10 +1099,10 @@ export function ServiceWizard({
         <div className="wizard-panel" key="step-3">
           {serviceFormat === 'group' ? (
             <div className="wizard-subpanel">
-              <h4>Plazos de confirmación</h4>
+              <h4>Si no se alcanza el mínimo ({minParticipants} personas)</h4>
               <div className="wizard-two-col">
                 <label className="wizard-field">
-                  <span>Comprobar mínimo (horas antes)</span>
+                  <span>Aviso si faltan inscritos (horas antes)</span>
                   <input
                     name="group_min_check_hours"
                     type="number"
@@ -1104,14 +1115,14 @@ export function ServiceWizard({
                     }}
                   />
                   <small>
-                    Entre {groupSettings.min_allowed_min_check_hours} y {groupSettings.max_allowed_min_check_hours} h antes.
+                    De {groupSettings.min_allowed_min_check_hours} a {groupSettings.max_allowed_min_check_hours} h antes.
                   </small>
                   {fieldErrors.group_min_check_hours && (
                     <small className="field-error-text">{fieldErrors.group_min_check_hours}</small>
                   )}
                 </label>
                 <label className="wizard-field">
-                  <span>Confirmación definitiva (horas antes)</span>
+                  <span>Límite para decidir (horas antes)</span>
                   <input
                     name="group_final_confirm_hours"
                     type="number"
@@ -1124,19 +1135,45 @@ export function ServiceWizard({
                     }}
                   />
                   <small>
-                    Entre {groupSettings.min_allowed_final_confirm_hours} y {groupSettings.max_allowed_final_confirm_hours} h antes.
+                    De {groupSettings.min_allowed_final_confirm_hours} a {groupSettings.max_allowed_final_confirm_hours} h antes.
                   </small>
                   {fieldErrors.group_final_confirm_hours && (
                     <small className="field-error-text">{fieldErrors.group_final_confirm_hours}</small>
                   )}
                 </label>
               </div>
-              <div className="wizard-group-timeline" aria-label="Secuencia de confirmación">
-                <span>-{groupMinCheckHours} h · Comprobación</span>
-                <span>-{groupFinalConfirmHours} h · Cierre definitivo</span>
-                <span>0 h · Inicio</span>
+              <div className="wizard-group-example" aria-label="Ejemplo con una clase el martes a las 19:00">
+                <span className="wizard-group-example-head">Ejemplo: clase el martes a las 19:00</span>
+                <ol className="wizard-group-timeline">
+                  <li>
+                    <span className="timeline-icon" aria-hidden="true"><Users /></span>
+                    <div>
+                      <strong>{formatExampleClock(groupMinCheckHours)}</strong>
+                      <small>
+                        Si hay menos de {minParticipants}, te avisamos
+                        {groupMinCheckHours === groupFinalConfirmHours ? ' y se cancela si no hay confirmación.' : '.'}
+                      </small>
+                    </div>
+                  </li>
+                  {groupMinCheckHours > groupFinalConfirmHours && (
+                    <li>
+                      <span className="timeline-icon" aria-hidden="true"><Clock3 /></span>
+                      <div>
+                        <strong>{formatExampleClock(groupFinalConfirmHours)}</strong>
+                        <small>Tope para seguir con menos gente o cancelar sin penalización.</small>
+                      </div>
+                    </li>
+                  )}
+                  <li>
+                    <span className="timeline-icon is-start" aria-hidden="true"><CalendarDays /></span>
+                    <div>
+                      <strong>Martes 19:00</strong>
+                      <small>Empieza la sesión.</small>
+                    </div>
+                  </li>
+                </ol>
               </div>
-              <small>Las fechas puntuales y horarios semanales se añaden en «Sesiones grupales» al guardar.</small>
+              <small>Al guardar podrás añadir fechas concretas o un horario semanal.</small>
             </div>
           ) : (
             <>
@@ -1297,10 +1334,10 @@ export function ServiceWizard({
                 </dd>
               </div>
               <div>
-                <dt>{serviceFormat === 'group' ? 'Plazos' : 'Disponibilidad'}</dt>
+                <dt>{serviceFormat === 'group' ? 'Plazos de mínimo' : 'Disponibilidad'}</dt>
                 <dd>
                   {serviceFormat === 'group'
-                    ? `Mínimo -${groupMinCheckHours} h · Confirmación -${groupFinalConfirmHours} h`
+                    ? `Aviso ${groupMinCheckHours} h antes · Límite ${groupFinalConfirmHours} h antes`
                     : `${formatWeekdaysSummary(availableWeekdays)}, ${availableStartTime}–${availableEndTime}, hasta ${bookingWindowDays} días`}
                 </dd>
               </div>

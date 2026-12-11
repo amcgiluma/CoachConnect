@@ -148,7 +148,9 @@ describe('COA-55 group trainings UI', () => {
     fireEvent.change(screen.getByLabelText(/Precio por plaza/i), { target: { value: '18' } })
     fireEvent.click(screen.getByRole('button', { name: /Continuar/i }))
 
-    // Step 3: submit with default cutoffs (24h / 12h)
+    // Step 3: shows live concrete example timeline for default cutoffs (24h / 12h) and submits
+    expect(screen.getByText('Lunes 19:00')).toBeTruthy()
+    expect(screen.getByText('Martes 07:00')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Crear oferta/i }))
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
