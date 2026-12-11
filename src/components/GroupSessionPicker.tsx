@@ -1,10 +1,12 @@
-import { CalendarDays, Check, Clock3, ShieldCheck, Users } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, ShieldCheck, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
   formatCentsEur,
   formatGroupDateRange,
   formatShortDateTime,
   groupStatusMeta,
+  toLocalDateInput,
   type GroupSessionItem,
 } from '../lib/groupSessions'
 import { ShareReferralButton } from './ShareReferralButton'
@@ -34,6 +36,88 @@ export function GroupSessionPicker({
   onRetry,
 }: GroupSessionPickerProps) {
   const selected = sessions.find((item) => item.id === selectedId) || null
+  const useCalendarNav = sessions.length > 5
+
+  const [monthAnchor, setMonthAnchor] = useState<Date | null>(null)
+  const [selectedDayKey, setSelectedDayKey] = useState('')
+
+  const sessionsByDay = useMemo(() => {
+    const map = new Map<string, GroupSessionItem[]>()
+    for (const item of sessions) {
+      const dt = new Date(item.starts_at)
+      if (Number.isNaN(dt.getTime())) continue
+      const key = toLocalDateInput(dt)
+      const list = map.get(key) || []
+      list.push(item)
+      map.set(key, list)
+    }
+    return map
+  }, [sessions])
+
+  const effectiveAnchor = useMemo(() => {
+    if (monthAnchor) return monthAnchor
+    const base = selected || sessions[0]
+    if (base) {
+      const dt = new Date(base.starts_at)
+      return new Date(dt.getFullYear(), dt.getMonth(), 1)
+    }
+    const today = new Date()
+    return new Date(today.getFullYear(), today.getMonth(), 1)
+  }, [monthAnchor, selected, sessions])
+
+  const effectiveDayKey = useMemo(() => {
+    if (selectedDayKey && sessionsByDay.has(selectedDayKey)) return selectedDayKey
+    if (selected) return toLocalDateInput(new Date(selected.starts_at))
+    const year = effectiveAnchor.getFullYear()
+    const month = effectiveAnchor.getMonth()
+    const firstInMonth = sessions.find((item) => {
+      const dt = new Date(item.starts_at)
+      return dt.getFullYear() === year && dt.getMonth() === month
+    })
+    if (firstInMonth) return toLocalDateInput(new Date(firstInMonth.starts_at))
+    return sessions[0] ? toLocalDateInput(new Date(sessions[0].starts_at)) : ''
+  }, [selectedDayKey, sessionsByDay, selected, effectiveAnchor, sessions])
+
+  const monthCells = useMemo(() => {
+    if (!useCalendarNav) return []
+    const year = effectiveAnchor.getFullYear()
+    const month = effectiveAnchor.getMonth()
+    const firstOfMonth = new Date(year, month, 1)
+    const daysInMonth = new Date(year, month + 1, 0).getDate()
+    const leadingBlanks = (firstOfMonth.getDay() + 6) % 7
+    const cells: Array<{ key: string; dayNum: number; items: GroupSessionItem[] } | null> = []
+    for (let i = 0; i < leadingBlanks; i += 1) cells.push(null)
+    for (let dayNum = 1; dayNum <= daysInMonth; dayNum += 1) {
+      const key = toLocalDateInput(new Date(year, month, dayNum))
+      cells.push({ key, dayNum, items: sessionsByDay.get(key) || [] })
+    }
+    return cells
+  }, [useCalendarNav, effectiveAnchor, sessionsByDay])
+
+  const monthLabel = useMemo(() => {
+    const raw = effectiveAnchor.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
+    return raw.charAt(0).toUpperCase() + raw.slice(1)
+  }, [effectiveAnchor])
+
+  const visibleSessions = useMemo(() => {
+    if (!useCalendarNav) return sessions
+    return effectiveDayKey ? sessionsByDay.get(effectiveDayKey) || [] : []
+  }, [useCalendarNav, sessions, effectiveDayKey, sessionsByDay])
+
+  const moveMonth = (delta: number) => {
+    const next = new Date(effectiveAnchor.getFullYear(), effectiveAnchor.getMonth() + delta, 1)
+    setMonthAnchor(next)
+    const firstInNext = sessions.find((item) => {
+      const dt = new Date(item.starts_at)
+      return dt.getFullYear() === next.getFullYear() && dt.getMonth() === next.getMonth()
+    })
+    if (firstInNext) {
+      setSelectedDayKey(toLocalDateInput(new Date(firstInNext.starts_at)))
+      if (firstInNext.seats_remaining > 0 || firstInNext.my_booking_id) {
+        onSelect(firstInNext.id)
+      }
+    }
+  }
 
   if (loading) {
     return (
@@ -66,8 +150,56 @@ export function GroupSessionPicker({
 
   return (
     <div className="group-picker">
+      {useCalendarNav && (
+        <div className="group-picker-calendar">
+          <div className="group-picker-month-nav">
+            <button type="button" aria-label="Mes anterior" onClick={() => moveMonth(-1)}>
+              <ChevronLeft aria-hidden="true" />
+            </button>
+            <strong>{monthLabel}</strong>
+            <button type="button" aria-label="Mes siguiente" onClick={() => moveMonth(1)}>
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </div>
+          <div className="group-picker-weekdays" aria-hidden="true">
+            {['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => <span key={d}>{d}</span>)}
+          </div>
+          <div className="group-picker-days">
+            {monthCells.map((cell, index) => {
+              if (!cell) return <span key={`b-${index}`} />
+              const hasItems = cell.items.length > 0
+              const allFull = hasItems && cell.items.every((item) => item.seats_remaining <= 0 && !item.my_booking_id)
+              const isSelected = cell.key === effectiveDayKey
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  disabled={!hasItems}
+                  aria-pressed={isSelected}
+                  className={[
+                    'group-picker-day',
+                    hasItems ? 'has-sessions' : '',
+                    allFull ? 'is-full' : '',
+                    isSelected ? 'is-selected' : '',
+                  ].filter(Boolean).join(' ')}
+                  onClick={() => {
+                    setSelectedDayKey(cell.key)
+                    const firstAvailable = cell.items.find((item) => item.seats_remaining > 0 || item.my_booking_id) || cell.items[0]
+                    if (firstAvailable && (firstAvailable.seats_remaining > 0 || firstAvailable.my_booking_id)) {
+                      onSelect(firstAvailable.id)
+                    }
+                  }}
+                >
+                  {cell.dayNum}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="group-picker-list" role="radiogroup" aria-label="Próximas sesiones grupales">
-        {sessions.map((item) => {
+        {visibleSessions.map((item) => {
           const { day, time } = formatGroupDateRange(item.starts_at, item.ends_at)
           const isSelected = item.id === selectedId
           const isFull = item.seats_remaining <= 0 && !item.my_booking_id

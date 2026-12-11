@@ -18,13 +18,15 @@
 .group-manager-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
+  min-width: 0;
 }
 
-.group-manager-title svg {
-  width: 19px;
-  height: 19px;
+.group-manager-title > svg {
+  width: 20px;
+  height: 20px;
   color: var(--acid-deep);
+  flex: none;
 }
 
 .group-manager-title h3 {
@@ -32,16 +34,66 @@
   font-family: var(--display);
   font-size: 1.05rem;
   font-weight: 700;
+  line-height: 1.2;
+}
+
+.group-title-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--muted);
 }
 
 .group-count-chip {
-  padding: 2px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface-muted);
   color: var(--muted);
   font-size: 0.76rem;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.group-manager-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-view-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  gap: 2px;
+}
+
+.group-view-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.group-view-tabs button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.group-view-tabs button.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 .group-add-toggle {
@@ -49,17 +101,19 @@
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  padding: 0 13px;
+  padding: 0 14px;
   border: 1px solid var(--control-border);
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 0.84rem;
-  font-weight: 600;
+  background: var(--action-surface);
+  color: var(--on-action);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.group-add-toggle:hover {
-  background: var(--surface-hover);
+.group-add-toggle.is-open {
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .group-add-toggle svg {
@@ -67,6 +121,82 @@
   height: 15px;
 }
 
+.group-service-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.group-service-filter-bar button {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.group-service-filter-bar button.is-active {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+}
+
+.group-urgent-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--warning-line);
+  background: var(--warning-surface);
+  color: var(--warning-ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.group-urgent-strip svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.group-urgent-strip button {
+  margin-inline-start: auto;
+  padding: 4px 11px;
+  border: 1px solid var(--warning-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.group-manager-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-surface);
+  color: var(--danger-ink);
+  font-size: 0.85rem;
+}
+
+.group-manager-error button {
+  margin-inline-start: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--danger-line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+/* Composer */
 .group-scheduler-card {
   display: grid;
   gap: 14px;
@@ -82,12 +212,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.group-single-service-tag {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .group-mode-switch {
@@ -122,41 +246,30 @@
   color: var(--on-action);
 }
 
-.group-manager-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--danger-line);
-  background: var(--danger-surface);
-  color: var(--danger-ink);
-  font-size: 0.85rem;
-}
-
-.group-manager-error button {
-  margin-inline-start: auto;
-  padding: 4px 10px;
-  border: 1px solid var(--danger-line);
-  border-radius: 999px;
-  background: var(--surface);
-  font-weight: 600;
-  font-size: 0.78rem;
-}
-
-.group-scheduler-grid {
+.group-scheduler-single-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: end;
   gap: 12px;
 }
 
-.group-scheduler-grid.is-single {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+.group-scheduler-recurring-stack {
+  display: grid;
+  gap: 12px;
 }
 
-.group-scheduler-grid.has-service-select .group-service-field {
-  grid-column: 1 / -1;
+.group-scheduler-row-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 14px;
+}
+
+.group-scheduler-range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
 }
 
 .group-field {
@@ -214,7 +327,7 @@
 }
 
 .group-weekday-pills button {
-  width: 34px;
+  width: 36px;
   height: 40px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -235,70 +348,229 @@
   white-space: nowrap;
 }
 
-.group-schedules-strip {
+.group-range-footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.group-schedule-chip {
-  display: inline-flex;
+.group-range-presets {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+}
+
+.group-range-presets span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.group-range-presets button {
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--surface-muted);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.group-range-presets button.is-active {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+}
+
+.group-range-summary {
   font-size: 0.8rem;
+  font-weight: 600;
   color: var(--ink);
 }
 
-.group-schedule-chip > svg {
-  width: 13px;
-  height: 13px;
-  color: var(--acid-deep);
-}
-
-.group-schedule-chip span {
-  color: var(--muted);
-}
-
-.group-schedule-chip button {
-  display: inline-flex;
+.group-manager-loading {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
+  gap: 8px;
+  padding: 18px 0;
   color: var(--muted);
+  font-size: 0.88rem;
 }
 
-.group-schedule-chip button:hover {
-  background: var(--danger-surface);
-  color: var(--danger-ink);
-}
-
-.group-schedule-chip button svg {
-  width: 13px;
-  height: 13px;
+.group-manager-loading svg {
+  width: 17px;
+  height: 17px;
 }
 
 .group-manager-empty {
   margin: 0;
-  padding: 14px;
+  padding: 16px;
   border: 1px dashed var(--line);
   border-radius: 12px;
   color: var(--muted);
   font-size: 0.88rem;
 }
 
-.group-sessions-list {
+/* Split calendar view */
+.group-calendar-split {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
 
+.group-month-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+
+.group-month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.group-month-nav strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.group-month-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.group-month-nav button:hover {
+  background: var(--surface-hover);
+}
+
+.group-month-nav button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.group-month-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.group-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.group-month-blank {
+  min-height: 42px;
+}
+
+.group-month-day {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.group-month-day.has-sessions {
+  opacity: 1;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.group-month-day.has-sessions:hover {
+  border-color: var(--ink);
+}
+
+.group-month-day.is-confirmed {
+  border-color: var(--success-line);
+}
+
+.group-month-day.is-urgent {
+  border-color: var(--warning-line);
+  background: var(--warning-surface);
+}
+
+.group-month-day.is-selected {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+}
+
+.group-day-num {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.group-day-badge {
+  font-size: 0.64rem;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.group-day-detail {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.group-day-empty {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 18px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.group-day-empty p {
+  margin: 0;
+}
+
+.group-day-empty button {
+  padding: 6px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Session detail card */
 .group-session-row {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -312,8 +584,8 @@
 
 .group-session-main {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 16px;
 }
 
 .group-session-top {
@@ -332,12 +604,12 @@
 }
 
 .group-session-date strong {
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   font-weight: 700;
 }
 
 .group-session-date span {
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   font-weight: 600;
   color: var(--ink);
 }
@@ -353,18 +625,11 @@
   gap: 8px;
 }
 
-.group-session-metrics {
-  display: grid;
-  grid-template-columns: minmax(200px, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-}
-
 .group-session-deadlines {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   color: var(--muted);
 }
 
@@ -383,7 +648,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--warning-line);
   background: var(--warning-surface);
@@ -404,12 +669,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 
-.group-roster-toggle,
-.group-history-toggle {
+.group-roster-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -421,15 +685,13 @@
   font-weight: 600;
 }
 
-.group-roster-toggle svg,
-.group-history-toggle svg {
+.group-roster-toggle svg {
   width: 14px;
   height: 14px;
   transition: transform 160ms ease;
 }
 
-.group-roster-toggle svg.is-open,
-.group-history-toggle svg.is-open {
+.group-roster-toggle svg.is-open {
   transform: rotate(180deg);
 }
 
@@ -530,14 +792,97 @@
   font-size: 0.82rem;
 }
 
-.group-history-block {
+/* Schedules management tab */
+.group-schedules-table {
   display: grid;
   gap: 8px;
 }
 
+.group-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.group-schedule-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.group-schedule-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--acid-deep);
+  flex: none;
+}
+
+.group-schedule-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.group-schedule-info strong {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.group-schedule-info small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.group-schedule-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--danger-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.group-schedule-remove:hover {
+  border-color: var(--danger-line);
+  background: var(--danger-surface);
+}
+
+.group-schedule-remove svg {
+  width: 14px;
+  height: 14px;
+}
+
+.group-schedules-note {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* History tab */
 .group-history-list {
   display: grid;
   gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
 }
 
 .group-history-row {
@@ -557,26 +902,13 @@
   color: var(--ink);
 }
 
-@media (max-width: 960px) {
-  .group-scheduler-grid.is-recurring {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .group-scheduler-grid.is-recurring .group-weekday-field,
-  .group-scheduler-grid.is-recurring .group-scheduler-submit {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 720px) {
-  .group-scheduler-grid,
-  .group-scheduler-grid.is-single,
-  .group-scheduler-grid.is-recurring {
+@media (max-width: 860px) {
+  .group-calendar-split {
     grid-template-columns: 1fr;
   }
 
-  .group-session-metrics {
+  .group-scheduler-single-row,
+  .group-scheduler-range-row {
     grid-template-columns: 1fr;
-    gap: 8px;
   }
 }

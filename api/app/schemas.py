@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
@@ -834,13 +834,47 @@ class GroupScheduleCreateRequest(BaseModel):
     starts_at: str
     timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
     horizon_weeks: int = Field(default=8, ge=1, le=26)
+    start_date: date | None = None
+    end_date: date | None = None
 
     @model_validator(mode="after")
-    def validate_time(self):
+    def validate_schedule(self):
         try:
             time.fromisoformat(self.starts_at)
         except ValueError as exc:
             raise ValueError("La hora de inicio no es válida") from exc
+        if self.start_date and self.end_date:
+            if self.end_date < self.start_date:
+                raise ValueError("La fecha final debe ser posterior o igual a la fecha inicial")
+            if (self.end_date - self.start_date).days > 185:
+                raise ValueError("El rango máximo para programar sesiones recurrentes es de 6 meses")
+        return self
+
+
+class GroupScheduleBatchCreateRequest(BaseModel):
+    service_id: UUID
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+    starts_at: str
+    timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
+    horizon_weeks: int = Field(default=8, ge=1, le=26)
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_batch(self):
+        try:
+            time.fromisoformat(self.starts_at)
+        except ValueError as exc:
+            raise ValueError("La hora de inicio no es válida") from exc
+        cleaned = sorted(set(self.weekdays))
+        if not cleaned or any(day < 0 or day > 6 for day in cleaned):
+            raise ValueError("Los días de la semana deben estar entre lunes (0) y domingo (6)")
+        self.weekdays = cleaned
+        if self.start_date and self.end_date:
+            if self.end_date < self.start_date:
+                raise ValueError("La fecha final debe ser posterior o igual a la fecha inicial")
+            if (self.end_date - self.start_date).days > 185:
+                raise ValueError("El rango máximo para programar sesiones recurrentes es de 6 meses")
         return self
 
 

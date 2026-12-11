@@ -3,6 +3,88 @@
   gap: 12px;
 }
 
+.group-picker-calendar {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.group-picker-month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.group-picker-month-nav strong {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.group-picker-month-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.group-picker-month-nav button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.group-picker-weekdays,
+.group-picker-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+}
+
+.group-picker-weekdays {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.group-picker-day {
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  opacity: 0.4;
+}
+
+.group-picker-day.has-sessions {
+  opacity: 1;
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.group-picker-day.is-full {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.group-picker-day.is-selected {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+  font-weight: 700;
+}
+
 .group-picker-state {
   display: flex;
   align-items: center;

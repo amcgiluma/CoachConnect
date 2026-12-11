@@ -48,7 +48,7 @@ import { getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
 import {
-  createCoachGroupSchedule,
+  createCoachGroupSchedulesBatch,
   createCoachGroupSession,
   createGroupSeatCheckout,
   fetchPublicCoachGroupSessions,
@@ -6064,6 +6064,8 @@ function ServicesForm({
   const [pendingDelete, setPendingDelete] = useState<CoachServiceRecord | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [groupRefreshToken, setGroupRefreshToken] = useState(0)
+  const [focusedGroupServiceId, setFocusedGroupServiceId] = useState<string | null>(null)
+  const [groupDrawerTrigger, setGroupDrawerTrigger] = useState(0)
   const groupServicesCount = useMemo(
     () => services.filter((item) => item.service_format === 'group').length,
     [services],
@@ -6141,20 +6143,21 @@ function ServicesForm({
       if (!editing && groupSchedule) {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid'
         if (groupSchedule.mode === 'recurring') {
-          const results = await Promise.allSettled(
-            groupSchedule.weekdays.map((day) =>
-              createCoachGroupSchedule({
-                service_id: item.id,
-                weekday: day,
-                starts_at: groupSchedule.startsAt,
-                timezone: tz,
-                horizon_weeks: groupSchedule.horizonWeeks,
-              }),
-            ),
-          )
-          for (const res of results) {
-            if (res.status === 'fulfilled') createdGroupSessions += res.value.created_sessions.length
-            else failedGroupSchedules += 1
+          try {
+            const batchResult = await createCoachGroupSchedulesBatch({
+              service_id: item.id,
+              weekdays: groupSchedule.weekdays,
+              starts_at: groupSchedule.startsAt,
+              timezone: tz,
+              start_date: groupSchedule.startDate,
+              end_date: groupSchedule.endDate,
+            })
+            createdGroupSessions += batchResult.created_sessions.length
+            if (batchResult.skipped_conflicts.length > 0 && batchResult.created_sessions.length === 0) {
+              failedGroupSchedules += 1
+            }
+          } catch {
+            failedGroupSchedules += 1
           }
         } else {
           const results = await Promise.allSettled(
@@ -6403,6 +6406,17 @@ function ServicesForm({
                       </div>
                     </div>
                     <div className="service-manager-actions">
+                      {isGroupOffer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFocusedGroupServiceId(item.id)
+                            setGroupDrawerTrigger((n) => n + 1)
+                          }}
+                        >
+                          <CalendarDays aria-hidden="true" /> Fechas
+                        </button>
+                      )}
                       <button type="button" onClick={() => openEdit(item)}>
                         <Pencil aria-hidden="true" /> Editar
                       </button>
@@ -6448,6 +6462,8 @@ function ServicesForm({
       <GroupSessionsManager
         groupServicesCount={groupServicesCount}
         refreshToken={groupRefreshToken}
+        focusedServiceId={focusedGroupServiceId}
+        openTrigger={groupDrawerTrigger}
       />
 
       {pendingDelete && (

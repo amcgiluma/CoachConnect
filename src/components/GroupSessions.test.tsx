@@ -168,11 +168,13 @@ describe('COA-55 group trainings UI', () => {
       group_min_check_hours: 24,
       group_final_confirm_hours: 12,
     })
-    expect(groupSchedule).toEqual({
+    expect(groupSchedule).toMatchObject({
       mode: 'recurring',
       weekdays: [1, 3],
       startsAt: '19:00',
-      horizonWeeks: 8,
     })
+    expect(groupSchedule.startDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(groupSchedule.endDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(groupSchedule.endDate >= groupSchedule.startDate).toBe(true)
   })
 })

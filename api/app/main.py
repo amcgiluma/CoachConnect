@@ -65,6 +65,7 @@ from .schemas import (
     ConversationCreateRequest,
     CredentialCreateRequest,
     CustomVideoLinkRequest,
+    GroupScheduleBatchCreateRequest,
     GroupScheduleCreateRequest,
     GroupSeatCheckoutRequest,
     GroupSessionCreateRequest,
@@ -103,6 +104,7 @@ from .matching import rank_coaches
 from .communications import process_communication_queue, publish_event, schedule_due_communications
 from .group_sessions import (
     create_group_schedule,
+    create_group_schedules_batch,
     create_group_seat_checkout,
     create_one_off_group_session,
     decide_group_session,
@@ -4201,6 +4203,14 @@ async def coach_create_group_schedule(
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     return await create_group_schedule(user.id, payload, database=db)
+
+
+@app.post("/api/v1/coach/group-schedules/batch", tags=["coach"])
+async def coach_create_group_schedules_batch(
+    payload: GroupScheduleBatchCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await create_group_schedules_batch(user.id, payload, database=db)
 
 
 @app.delete("/api/v1/coach/group-schedules/{schedule_id}", tags=["coach"])

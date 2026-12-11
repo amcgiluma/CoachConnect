@@ -21,7 +21,12 @@ import {
 import type { Mode } from '../data'
 import {
   DEFAULT_GROUP_SESSION_SETTINGS,
+  addDaysToDateInput,
+  addMonthsToDateInput,
+  countOccurrencesInRange,
   fetchGroupSessionSettings,
+  formatShortDateOnly,
+  toLocalDateInput,
   type GroupSessionSettings,
 } from '../lib/groupSessions'
 import {
@@ -81,7 +86,7 @@ export type ServiceWizardRecord = {
 }
 
 export type InitialGroupScheduleDraft =
-  | { mode: 'recurring'; weekdays: number[]; startsAt: string; horizonWeeks: number }
+  | { mode: 'recurring'; weekdays: number[]; startsAt: string; startDate: string; endDate: string }
   | { mode: 'single'; dates: Array<{ date: string; time: string }> }
 
 type ServiceWizardProps = {
@@ -278,7 +283,8 @@ export function ServiceWizard({
   const [groupScheduleKind, setGroupScheduleKind] = useState<'recurring' | 'single'>('recurring')
   const [groupWeekdays, setGroupWeekdays] = useState<number[]>([1, 3])
   const [groupTime, setGroupTime] = useState('19:00')
-  const [groupHorizonWeeks, setGroupHorizonWeeks] = useState(8)
+  const [groupStartDate, setGroupStartDate] = useState(() => defaultFutureDateInput())
+  const [groupEndDate, setGroupEndDate] = useState(() => addMonthsToDateInput(defaultFutureDateInput(), 1))
   const [groupSingleDate, setGroupSingleDate] = useState(defaultFutureDateInput)
   const [groupSingleTime, setGroupSingleTime] = useState('19:00')
   const [groupSingleDates, setGroupSingleDates] = useState<Array<{ date: string; time: string }>>([])
@@ -369,6 +375,18 @@ export function ServiceWizard({
       if (serviceFormat === 'group') {
         if (!isEditing && groupScheduleKind === 'recurring' && groupWeekdays.length === 0) {
           errors.group_weekdays = 'Elige al menos un día de la semana para las sesiones.'
+        }
+        if (!isEditing && groupScheduleKind === 'recurring') {
+          if (!groupStartDate || !groupEndDate || groupEndDate < groupStartDate) {
+            errors.group_date_range = 'La fecha «Hasta» debe ser igual o posterior a «Desde».'
+          } else {
+            const maxEnd = addDaysToDateInput(groupStartDate, 185)
+            if (groupEndDate > maxEnd) {
+              errors.group_date_range = 'El rango máximo para programar sesiones recurrentes es de 6 meses.'
+            } else if (countOccurrencesInRange(groupWeekdays, groupStartDate, groupEndDate) === 0) {
+              errors.group_date_range = 'Ninguno de los días elegidos cae dentro de ese rango de fechas.'
+            }
+          }
         }
         if (
           !isEditing
@@ -513,7 +531,8 @@ export function ServiceWizard({
               mode: 'recurring',
               weekdays: groupWeekdays,
               startsAt: groupTime,
-              horizonWeeks: groupHorizonWeeks,
+              startDate: groupStartDate,
+              endDate: groupEndDate,
             }
           : {
               mode: 'single',
@@ -1247,32 +1266,76 @@ export function ServiceWizard({
                         )}
                       </fieldset>
 
-                      <div className="wizard-two-col">
-                        <label className="wizard-field">
-                          <span>Hora de inicio (24 h)</span>
+                      <div className="wizard-group-schedule-grid">
+                        <div className="wizard-field">
+                          <span>Hora (24 h)</span>
                           <Time24Control
                             label="Hora de inicio del grupo"
                             value={groupTime}
                             onChange={setGroupTime}
                           />
+                        </div>
+                        <label className="wizard-field">
+                          <span>Desde</span>
+                          <input
+                            type="date"
+                            min={toLocalDateInput(new Date())}
+                            value={groupStartDate}
+                            onChange={(event) => {
+                              const nextStart = event.target.value
+                              setGroupStartDate(nextStart)
+                              if (nextStart && groupEndDate && groupEndDate < nextStart) {
+                                setGroupEndDate(addMonthsToDateInput(nextStart, 1))
+                              }
+                              clearFieldError('group_date_range')
+                            }}
+                          />
                         </label>
                         <label className="wizard-field">
-                          <span>Publicar sesiones para las próximas</span>
-                          <select
-                            value={groupHorizonWeeks}
-                            onChange={(event) => setGroupHorizonWeeks(Number(event.target.value))}
-                          >
-                            <option value={4}>4 semanas</option>
-                            <option value={8}>8 semanas</option>
-                            <option value={12}>12 semanas</option>
-                            <option value={16}>16 semanas</option>
-                          </select>
+                          <span>Hasta</span>
+                          <input
+                            type="date"
+                            min={groupStartDate || toLocalDateInput(new Date())}
+                            max={groupStartDate ? addDaysToDateInput(groupStartDate, 185) : undefined}
+                            value={groupEndDate}
+                            onChange={(event) => {
+                              setGroupEndDate(event.target.value)
+                              clearFieldError('group_date_range')
+                            }}
+                          />
                         </label>
                       </div>
-                      {groupWeekdays.length > 0 && (
+
+                      <div className="wizard-range-presets" role="group" aria-label="Atajos de duración">
+                        <span>Atajos:</span>
+                        {[
+                          { label: '2 semanas', end: addDaysToDateInput(groupStartDate, 14) },
+                          { label: '1 mes', end: addMonthsToDateInput(groupStartDate, 1) },
+                          { label: '2 meses', end: addMonthsToDateInput(groupStartDate, 2) },
+                          { label: '3 meses', end: addMonthsToDateInput(groupStartDate, 3) },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            className={groupEndDate === preset.end ? 'is-active' : ''}
+                            onClick={() => {
+                              setGroupEndDate(preset.end)
+                              clearFieldError('group_date_range')
+                            }}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                      {fieldErrors.group_date_range && (
+                        <small className="field-error-text">{fieldErrors.group_date_range}</small>
+                      )}
+                      {groupWeekdays.length > 0 && groupStartDate && groupEndDate && groupEndDate >= groupStartDate && (
                         <p className="wizard-schedule-preview">
-                          Se publicarán sesiones cada <strong>{formatWeekdaysSummary(groupWeekdays)}</strong> a las{' '}
-                          <strong>{groupTime}</strong> durante {groupHorizonWeeks} semanas.
+                          <strong>{formatWeekdaysSummary(groupWeekdays)}</strong> a las <strong>{groupTime}</strong> · del{' '}
+                          <strong>{formatShortDateOnly(groupStartDate)}</strong> al{' '}
+                          <strong>{formatShortDateOnly(groupEndDate)}</strong> ({countOccurrencesInRange(groupWeekdays, groupStartDate, groupEndDate)}{' '}
+                          {countOccurrencesInRange(groupWeekdays, groupStartDate, groupEndDate) === 1 ? 'sesión' : 'sesiones'}).
                         </p>
                       )}
                     </>

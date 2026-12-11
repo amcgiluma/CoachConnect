@@ -180,6 +180,51 @@ export function formatCentsEur(cents: number): string {
   })
 }
 
+export function toLocalDateInput(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function addDaysToDateInput(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const base = new Date(y, (m || 1) - 1, d || 1)
+  base.setDate(base.getDate() + days)
+  return toLocalDateInput(base)
+}
+
+export function addMonthsToDateInput(isoDate: string, months: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const base = new Date(y, (m || 1) - 1, d || 1)
+  base.setMonth(base.getMonth() + months)
+  return toLocalDateInput(base)
+}
+
+export function formatShortDateOnly(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  if (!y || !m || !d) return isoDate
+  return new Date(y, m - 1, d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+}
+
+export function countOccurrencesInRange(weekdays: number[], startDate: string, endDate: string): number {
+  if (!weekdays.length || !startDate || !endDate || endDate < startDate) return 0
+  const [sy, sm, sd] = startDate.split('-').map(Number)
+  const [ey, em, ed] = endDate.split('-').map(Number)
+  const cursor = new Date(sy, (sm || 1) - 1, sd || 1)
+  const last = new Date(ey, (em || 1) - 1, ed || 1)
+  const set = new Set(weekdays)
+  let count = 0
+  let guard = 0
+  while (cursor <= last && guard < 200) {
+    const monBased = (cursor.getDay() + 6) % 7
+    if (set.has(monBased)) count += 1
+    cursor.setDate(cursor.getDate() + 1)
+    guard += 1
+  }
+  return count
+}
+
 export function groupStatusMeta(session: Pick<GroupSessionItem, 'status' | 'confirmed_count' | 'min_participants' | 'seats_remaining'>): {
   label: string
   tone: 'success' | 'warning' | 'danger' | 'neutral' | 'info'
@@ -269,8 +314,25 @@ export function createCoachGroupSchedule(payload: {
   starts_at: string
   timezone?: string
   horizon_weeks?: number
+  start_date?: string
+  end_date?: string
 }): Promise<{ schedule: GroupScheduleItem; created_sessions: GroupSessionItem[]; skipped_conflicts: string[] }> {
   return api('/api/v1/coach/group-schedules', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function createCoachGroupSchedulesBatch(payload: {
+  service_id: string
+  weekdays: number[]
+  starts_at: string
+  timezone?: string
+  horizon_weeks?: number
+  start_date?: string
+  end_date?: string
+}): Promise<{ schedules: GroupScheduleItem[]; created_sessions: GroupSessionItem[]; skipped_conflicts: string[] }> {
+  return api('/api/v1/coach/group-schedules/batch', {
     method: 'POST',
     body: JSON.stringify(payload),
   })

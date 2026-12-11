@@ -15,6 +15,7 @@ from .config import settings
 from .referrals import revoke_referral_for_booking_or_payment
 from .schemas import (
     AdminGroupSessionSettingsRequest,
+    GroupScheduleBatchCreateRequest,
     GroupScheduleCreateRequest,
     GroupSeatCheckoutRequest,
     GroupSessionCreateRequest,
@@ -543,15 +544,33 @@ async def evaluate_due_group_sessions(
         return {"confirmed": 0, "awaiting_decision": 0, "cancelled": 0, "settled": 0}
 
     now_dt = now or datetime.now(timezone.utc)
-    cfg = await get_group_session_settings(target)
     filters: dict[str, str] = {"status": "in.(open,awaiting_coach_decision,confirmed,confirmed_reduced)"}
     if coach_id:
         filters["coach_id"] = f"eq.{coach_id}"
     if service_id:
         filters["service_id"] = f"eq.{service_id}"
 
-    sessions = await target.select("group_sessions", **filters)
+    sessions, cfg = await asyncio.gather(
+        target.select("group_sessions", **filters),
+        get_group_session_settings(target),
+    )
     summary = {"confirmed": 0, "awaiting_decision": 0, "cancelled": 0, "settled": 0}
+    if not sessions:
+        return summary
+
+    # Fetch all confirmed bookings for these active sessions in a single batched query
+    # instead of one HTTP round-trip per session.
+    session_ids = [item["id"] for item in sessions]
+    all_confirmed_bookings = await target.select(
+        "bookings",
+        group_session_id=f"in.({','.join(session_ids)})",
+        status="eq.confirmed",
+    )
+    bookings_by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in all_confirmed_bookings:
+        gs_id = item.get("group_session_id")
+        if gs_id:
+            bookings_by_session[gs_id].append(item)
 
     for session in sessions:
         status = session["status"]
@@ -560,12 +579,10 @@ async def evaluate_due_group_sessions(
         if not min_check_at or not final_confirm_at:
             continue
 
-        confirmed_bookings = await target.select(
-            "bookings",
-            group_session_id=f"eq.{session['id']}",
-            status="eq.confirmed",
-        )
+        confirmed_bookings = bookings_by_session.get(session["id"], [])
         confirmed_count = len(confirmed_bookings)
+        if status == "open" and confirmed_count < int(session["min_participants"]) and now_dt < min_check_at:
+            continue
         opted_in = [item for item in confirmed_bookings if item.get("accept_reduced_group")]
         when = _format_local_when(session.get("starts_at"))
 
@@ -1050,6 +1067,8 @@ def generate_recurring_occurrences(
     starts_at_str: str,
     timezone_name: str,
     horizon_weeks: int,
+    start_date: date | None = None,
+    end_date: date | None = None,
     now: datetime | None = None,
 ) -> list[datetime]:
     try:
@@ -1059,9 +1078,21 @@ def generate_recurring_occurrences(
     start_time = datetime_time.fromisoformat(starts_at_str)
     now_dt = now or datetime.now(timezone.utc)
     local_today: date = now_dt.astimezone(zone).date()
-    days_ahead = (weekday - local_today.weekday()) % 7
-    first_date = local_today + timedelta(days=days_ahead)
+    effective_start = max(local_today, start_date) if start_date else local_today
+    days_ahead = (weekday - effective_start.weekday()) % 7
+    first_date = effective_start + timedelta(days=days_ahead)
     occurrences: list[datetime] = []
+    if end_date is not None:
+        target_day = first_date
+        guard = 0
+        while target_day <= end_date and guard < 28:
+            dt_utc = datetime.combine(target_day, start_time, tzinfo=zone).astimezone(timezone.utc)
+            if dt_utc > now_dt:
+                occurrences.append(dt_utc)
+            target_day += timedelta(days=7)
+            guard += 1
+        return occurrences
+
     for week in range(horizon_weeks):
         target_day = first_date + timedelta(days=week * 7)
         dt_utc = datetime.combine(target_day, start_time, tzinfo=zone).astimezone(timezone.utc)
@@ -1070,18 +1101,154 @@ def generate_recurring_occurrences(
     return occurrences
 
 
+def _effective_horizon_weeks(
+    *,
+    start_date: date | None,
+    end_date: date | None,
+    horizon_weeks: int,
+    timezone_name: str,
+) -> int:
+    if end_date is None:
+        return max(1, min(26, int(horizon_weeks)))
+    try:
+        zone = ZoneInfo(timezone_name)
+    except Exception:
+        zone = timezone.utc
+    effective_start = start_date or datetime.now(timezone.utc).astimezone(zone).date()
+    days = max(0, (end_date - effective_start).days)
+    return max(1, min(26, (days // 7) + 1))
+
+
+async def _bulk_insert_group_sessions(
+    *,
+    coach_id: str,
+    service: dict[str, Any],
+    cfg: dict[str, Any],
+    candidates: list[tuple[str, datetime]],
+    now_dt: datetime,
+    database: Any,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Insert non-overlapping group sessions in a single batched DB call."""
+    if not candidates:
+        return [], []
+
+    duration = timedelta(minutes=int(service["duration_minutes"]))
+    valid_rows: list[dict[str, Any]] = []
+    skipped_conflicts: list[str] = []
+
+    min_start = min(start for _, start in candidates)
+    max_end = max(start for _, start in candidates) + duration
+
+    existing_groups, existing_bookings = await asyncio.gather(
+        database.select(
+            "group_sessions",
+            select="starts_at,ends_at,status",
+            coach_id=f"eq.{coach_id}",
+            status="in.(open,awaiting_coach_decision,confirmed,confirmed_reduced)",
+            ends_at=f"gt.{min_start.isoformat()}",
+            starts_at=f"lt.{max_end.isoformat()}",
+        ),
+        database.select(
+            "bookings",
+            select="starts_at,ends_at,status,group_session_id",
+            coach_id=f"eq.{coach_id}",
+            status="in.(pending_payment,confirmed)",
+            ends_at=f"gt.{min_start.isoformat()}",
+            starts_at=f"lt.{max_end.isoformat()}",
+        ),
+    )
+
+    busy_windows: list[tuple[datetime, datetime]] = []
+    for row in existing_groups:
+        s_dt = _parse_dt(row.get("starts_at"))
+        e_dt = _parse_dt(row.get("ends_at"))
+        if s_dt and e_dt:
+            busy_windows.append((s_dt, e_dt))
+    for row in existing_bookings:
+        if row.get("group_session_id"):
+            continue
+        s_dt = _parse_dt(row.get("starts_at"))
+        e_dt = _parse_dt(row.get("ends_at"))
+        if s_dt and e_dt:
+            busy_windows.append((s_dt, e_dt))
+
+    def _overlaps(a_start: datetime, a_end: datetime) -> bool:
+        for b_start, b_end in busy_windows:
+            if a_start < b_end and a_end > b_start:
+                return True
+        return False
+
+    for schedule_id, start_utc in sorted(candidates, key=lambda pair: pair[1]):
+        try:
+            min_check_at, final_confirm_at = compute_session_deadlines(start_utc, service, cfg, now=now_dt)
+        except HTTPException:
+            skipped_conflicts.append(start_utc.isoformat())
+            continue
+        end_utc = start_utc + duration
+        if _overlaps(start_utc, end_utc):
+            skipped_conflicts.append(start_utc.isoformat())
+            continue
+        busy_windows.append((start_utc, end_utc))
+        valid_rows.append(
+            {
+                "service_id": str(service["id"]),
+                "coach_id": coach_id,
+                "schedule_id": schedule_id,
+                "starts_at": start_utc.isoformat(),
+                "ends_at": end_utc.isoformat(),
+                "min_participants": int(service["min_participants"]),
+                "max_participants": int(service["max_participants"]),
+                "price_cents": int(service["price_cents"]),
+                "min_check_at": min_check_at.isoformat(),
+                "final_confirm_at": final_confirm_at.isoformat(),
+                "status": "open",
+                "meeting_provider": "meet",
+            }
+        )
+
+    if not valid_rows:
+        return [], skipped_conflicts
+
+    inserted_rows: list[dict[str, Any]] = []
+    if hasattr(database, "insert_many"):
+        try:
+            inserted_rows = await database.insert_many("group_sessions", valid_rows)
+        except HTTPException:
+            # Rare race condition with another overlapping insert; fall back per row.
+            for row_payload in valid_rows:
+                try:
+                    inserted_rows.append(await database.insert("group_sessions", row_payload))
+                except HTTPException:
+                    skipped_conflicts.append(row_payload["starts_at"])
+    else:
+        for row_payload in valid_rows:
+            try:
+                inserted_rows.append(await database.insert("group_sessions", row_payload))
+            except HTTPException:
+                skipped_conflicts.append(row_payload["starts_at"])
+
+    enriched = [
+        _enrich_session_row(row, [], viewer_user_id=coach_id, include_roster=True, service=service)
+        for row in inserted_rows
+    ]
+    return enriched, skipped_conflicts
+
+
 async def create_group_schedule(
     coach_id: str,
     payload: GroupScheduleCreateRequest,
     database: Any | None = None,
 ) -> dict[str, Any]:
     target = database or db
-    services = await target.select(
-        "coach_services",
-        id=f"eq.{payload.service_id}",
-        coach_id=f"eq.{coach_id}",
-        active="eq.true",
-        limit="1",
+    services, cfg = await asyncio.gather(
+        target.select(
+            "coach_services",
+            id=f"eq.{payload.service_id}",
+            coach_id=f"eq.{coach_id}",
+            active="eq.true",
+            limit="1",
+        ),
+        get_group_session_settings(target),
     )
     if not services:
         raise HTTPException(404, "Servicio grupal no encontrado")
@@ -1089,7 +1256,12 @@ async def create_group_schedule(
     if service.get("service_format") != "group":
         raise HTTPException(409, "Solo puedes crear horarios recurrentes en un servicio grupal")
 
-    cfg = await get_group_session_settings(target)
+    effective_horizon = _effective_horizon_weeks(
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        horizon_weeks=payload.horizon_weeks,
+        timezone_name=payload.timezone,
+    )
     try:
         schedule = await target.insert(
             "group_session_schedules",
@@ -1099,7 +1271,7 @@ async def create_group_schedule(
                 "weekday": payload.weekday,
                 "starts_at": payload.starts_at,
                 "timezone": payload.timezone,
-                "horizon_weeks": payload.horizon_weeks,
+                "horizon_weeks": effective_horizon,
                 "active": True,
             },
         )
@@ -1108,47 +1280,129 @@ async def create_group_schedule(
             raise HTTPException(409, "Ya tienes un horario semanal igual para este entrenamiento") from exc
         raise
 
+    now_dt = datetime.now(timezone.utc)
     occurrences = generate_recurring_occurrences(
         weekday=payload.weekday,
         starts_at_str=payload.starts_at,
         timezone_name=payload.timezone,
-        horizon_weeks=payload.horizon_weeks,
+        horizon_weeks=effective_horizon,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        now=now_dt,
     )
-    created_sessions: list[dict[str, Any]] = []
-    skipped_conflicts: list[str] = []
-    duration = timedelta(minutes=int(service["duration_minutes"]))
-    now_dt = datetime.now(timezone.utc)
-
-    for start_utc in occurrences:
-        try:
-            min_check_at, final_confirm_at = compute_session_deadlines(start_utc, service, cfg, now=now_dt)
-        except HTTPException:
-            skipped_conflicts.append(start_utc.isoformat())
-            continue
-        try:
-            row = await target.insert(
-                "group_sessions",
-                {
-                    "service_id": str(payload.service_id),
-                    "coach_id": coach_id,
-                    "schedule_id": schedule["id"],
-                    "starts_at": start_utc.isoformat(),
-                    "ends_at": (start_utc + duration).isoformat(),
-                    "min_participants": int(service["min_participants"]),
-                    "max_participants": int(service["max_participants"]),
-                    "price_cents": int(service["price_cents"]),
-                    "min_check_at": min_check_at.isoformat(),
-                    "final_confirm_at": final_confirm_at.isoformat(),
-                    "status": "open",
-                    "meeting_provider": "meet",
-                },
-            )
-            created_sessions.append(_enrich_session_row(row, [], viewer_user_id=coach_id, include_roster=True, service=service))
-        except HTTPException:
-            skipped_conflicts.append(start_utc.isoformat())
+    created_sessions, skipped_conflicts = await _bulk_insert_group_sessions(
+        coach_id=coach_id,
+        service=service,
+        cfg=cfg,
+        candidates=[(schedule["id"], start_utc) for start_utc in occurrences],
+        now_dt=now_dt,
+        database=target,
+    )
 
     return {
         "schedule": schedule,
+        "created_sessions": created_sessions,
+        "skipped_conflicts": skipped_conflicts,
+    }
+
+
+async def create_group_schedules_batch(
+    coach_id: str,
+    payload: GroupScheduleBatchCreateRequest,
+    database: Any | None = None,
+) -> dict[str, Any]:
+    """Create multiple weekday recurring schedules and all their sessions in bulk."""
+    target = database or db
+    services, cfg, existing_schedules = await asyncio.gather(
+        target.select(
+            "coach_services",
+            id=f"eq.{payload.service_id}",
+            coach_id=f"eq.{coach_id}",
+            active="eq.true",
+            limit="1",
+        ),
+        get_group_session_settings(target),
+        target.select(
+            "group_session_schedules",
+            service_id=f"eq.{payload.service_id}",
+            coach_id=f"eq.{coach_id}",
+            active="eq.true",
+        ),
+    )
+    if not services:
+        raise HTTPException(404, "Servicio grupal no encontrado")
+    service = services[0]
+    if service.get("service_format") != "group":
+        raise HTTPException(409, "Solo puedes crear horarios recurrentes en un servicio grupal")
+
+    effective_horizon = _effective_horizon_weeks(
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        horizon_weeks=payload.horizon_weeks,
+        timezone_name=payload.timezone,
+    )
+    normalized_time = payload.starts_at[:5]
+    existing_by_weekday: dict[int, dict[str, Any]] = {}
+    for row in existing_schedules:
+        if str(row.get("starts_at") or "")[:5] == normalized_time:
+            existing_by_weekday[int(row["weekday"])] = row
+
+    to_create = [
+        {
+            "service_id": str(payload.service_id),
+            "coach_id": coach_id,
+            "weekday": weekday,
+            "starts_at": payload.starts_at,
+            "timezone": payload.timezone,
+            "horizon_weeks": effective_horizon,
+            "active": True,
+        }
+        for weekday in payload.weekdays
+        if weekday not in existing_by_weekday
+    ]
+
+    schedules_by_weekday: dict[int, dict[str, Any]] = {
+        weekday: existing_by_weekday[weekday]
+        for weekday in payload.weekdays
+        if weekday in existing_by_weekday
+    }
+    if to_create:
+        if hasattr(target, "insert_many"):
+            created_scheds = await target.insert_many("group_session_schedules", to_create)
+        else:
+            created_scheds = [await target.insert("group_session_schedules", item) for item in to_create]
+        for row in created_scheds:
+            schedules_by_weekday[int(row["weekday"])] = row
+
+    now_dt = datetime.now(timezone.utc)
+    candidates: list[tuple[str, datetime]] = []
+    for weekday in payload.weekdays:
+        sched = schedules_by_weekday.get(weekday)
+        if not sched:
+            continue
+        occurrences = generate_recurring_occurrences(
+            weekday=weekday,
+            starts_at_str=payload.starts_at,
+            timezone_name=payload.timezone,
+            horizon_weeks=effective_horizon,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            now=now_dt,
+        )
+        for start_utc in occurrences:
+            candidates.append((sched["id"], start_utc))
+
+    created_sessions, skipped_conflicts = await _bulk_insert_group_sessions(
+        coach_id=coach_id,
+        service=service,
+        cfg=cfg,
+        candidates=candidates,
+        now_dt=now_dt,
+        database=target,
+    )
+
+    return {
+        "schedules": [schedules_by_weekday[d] for d in payload.weekdays if d in schedules_by_weekday],
         "created_sessions": created_sessions,
         "skipped_conflicts": skipped_conflicts,
     }
@@ -1160,39 +1414,45 @@ async def delete_group_schedule(
     database: Any | None = None,
 ) -> dict[str, Any]:
     target = database or db
-    rows = await target.update(
-        "group_session_schedules",
-        {"active": False, "updated_at": datetime.now(timezone.utc).isoformat()},
-        id=f"eq.{schedule_id}",
-        coach_id=f"eq.{coach_id}",
+    now_iso = datetime.now(timezone.utc).isoformat()
+    rows, future_sessions = await asyncio.gather(
+        target.update(
+            "group_session_schedules",
+            {"active": False, "updated_at": now_iso},
+            id=f"eq.{schedule_id}",
+            coach_id=f"eq.{coach_id}",
+        ),
+        target.select(
+            "group_sessions",
+            select="id",
+            schedule_id=f"eq.{schedule_id}",
+            coach_id=f"eq.{coach_id}",
+            status="eq.open",
+            starts_at=f"gt.{now_iso}",
+        ),
     )
     if not rows:
         raise HTTPException(404, "Horario recurrente no encontrado")
-    # Clean up future empty open sessions generated by this schedule; keep any session with active bookings.
-    now_iso = datetime.now(timezone.utc).isoformat()
-    future_sessions = await target.select(
-        "group_sessions",
-        schedule_id=f"eq.{schedule_id}",
-        status="eq.open",
-        starts_at=f"gt.{now_iso}",
+
+    if not future_sessions:
+        return {"deleted": True, "removed_empty_sessions": 0}
+
+    future_ids = [item["id"] for item in future_sessions]
+    booked_rows = await target.select(
+        "bookings",
+        select="group_session_id",
+        group_session_id=f"in.({','.join(future_ids)})",
+        status="in.(pending_payment,confirmed)",
     )
-    removed_empty = 0
-    for item in future_sessions:
-        booked = await target.select(
-            "bookings",
-            select="id",
-            group_session_id=f"eq.{item['id']}",
-            status="in.(pending_payment,confirmed)",
-            limit="1",
+    booked_session_ids = {row["group_session_id"] for row in booked_rows if row.get("group_session_id")}
+    empty_ids = [sid for sid in future_ids if sid not in booked_session_ids]
+    if empty_ids:
+        await target.update(
+            "group_sessions",
+            {"status": "cancelled_by_coach", "updated_at": now_iso},
+            id=f"in.({','.join(empty_ids)})",
         )
-        if not booked:
-            await target.update(
-                "group_sessions",
-                {"status": "cancelled_by_coach", "updated_at": now_iso},
-                id=f"eq.{item['id']}",
-            )
-            removed_empty += 1
-    return {"deleted": True, "removed_empty_sessions": removed_empty}
+    return {"deleted": True, "removed_empty_sessions": len(empty_ids)}
 
 
 async def list_public_group_sessions(

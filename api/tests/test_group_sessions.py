@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -14,6 +14,7 @@ from app.recognition import compute_coach_window_metrics
 from app.schemas import (
     AdminGroupSessionSettingsRequest,
     CoachSummary,
+    GroupScheduleBatchCreateRequest,
     GroupSessionDecisionRequest,
     MatchRequest,
     MatchTraining,
@@ -63,6 +64,9 @@ class FakeGroupDB:
             elif expr.startswith("gte."):
                 if val is None or str(val) < expr[4:]:
                     return False
+            elif expr.startswith("lt."):
+                if val is None or str(val) >= expr[3:]:
+                    return False
         return True
 
     async def select(self, table: str, select: str = "*", **filters: str) -> list[dict[str, Any]]:
@@ -76,6 +80,9 @@ class FakeGroupDB:
         row = {"id": str(uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), **payload}
         self.tables.setdefault(table, []).append(row)
         return dict(row)
+
+    async def insert_many(self, table: str, payload: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [await self.insert(table, item) for item in payload]
 
     async def update(self, table: str, payload: dict[str, Any], **filters: str) -> list[dict[str, Any]]:
         updated: list[dict[str, Any]] = []
@@ -472,3 +479,44 @@ def test_coach_recognition_and_stats_count_group_session_as_one_and_ignore_min_n
     assert stats["summary"]["unique_clients"] == 5
     assert stats["summary"]["total_gross_revenue_cents"] == 7500
     assert stats["service_breakdown"][0]["sessions"] == 1
+
+
+def test_batch_schedule_supports_custom_date_range_and_batched_delete() -> None:
+    service_id = str(uuid4())
+    coach_id = str(uuid4())
+    today = datetime.now(timezone.utc).date()
+    start_d = today + timedelta(days=3)
+    end_d = start_d + timedelta(days=13)  # 2-week custom window
+
+    fake_db = FakeGroupDB({
+        "coach_services": [{
+            "id": service_id,
+            "coach_id": coach_id,
+            "name": "HIIT parque",
+            "mode": "presencial",
+            "service_format": "group",
+            "duration_minutes": 60,
+            "price_cents": 2000,
+            "min_participants": 2,
+            "max_participants": 8,
+            "active": True,
+        }],
+    })
+
+    payload = GroupScheduleBatchCreateRequest(
+        service_id=service_id,
+        weekdays=[0, 2, 4],
+        starts_at="19:00",
+        timezone="Europe/Madrid",
+        start_date=start_d,
+        end_date=end_d,
+    )
+    created = asyncio.run(gs.create_group_schedules_batch(coach_id, payload, database=fake_db))
+    assert len(created["schedules"]) == 3
+    assert len(created["created_sessions"]) == 6  # 3 weekdays x 2 weeks
+
+    # Delete first weekday schedule in bulk; all its empty sessions should be cancelled cleanly.
+    first_sched_id = created["schedules"][0]["id"]
+    deleted = asyncio.run(gs.delete_group_schedule(coach_id, first_sched_id, database=fake_db))
+    assert deleted["deleted"] is True
+    assert deleted["removed_empty_sessions"] == 2

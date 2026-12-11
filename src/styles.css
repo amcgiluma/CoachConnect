@@ -3641,6 +3641,49 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   margin-top: 12px;
 }
 
+.wizard-group-schedule-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.wizard-range-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wizard-range-presets span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.wizard-range-presets button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.wizard-range-presets button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.wizard-range-presets button.is-active {
+  border-color: var(--ink);
+  background: var(--action-surface);
+  color: var(--on-action);
+}
+
 .wizard-schedule-preview {
   margin: 10px 0 0;
   padding: 9px 12px;
@@ -3736,7 +3779,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 @media (max-width: 640px) {
-  .wizard-single-dates-row {
+  .wizard-single-dates-row,
+  .wizard-group-schedule-grid {
     grid-template-columns: 1fr;
   }
 }
