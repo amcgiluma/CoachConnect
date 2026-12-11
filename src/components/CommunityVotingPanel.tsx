@@ -260,12 +260,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
   return (
     <section className="voting-panel" aria-labelledby="voting-panel-title">
       <header className="stats-head">
-        <div>
-          <h2 id="voting-panel-title" className="form-title">Votaciones de la comunidad</h2>
-          <p className="stats-subtitle">
-            Decide qué nuevas funcionalidades construimos primero y consulta cómo evoluciona cada ronda en tiempo real.
-          </p>
-        </div>
+        <h2 id="voting-panel-title" className="form-title">Votaciones de la comunidad</h2>
         <div className="stats-head-actions">
           <span className={`voting-power-pill${eligibility.can_vote ? ' is-active' : ''}`}>
             {eligibility.can_vote ? (
@@ -282,8 +277,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
 
       <ProgressionRail
         title="Tu peso en la comunidad"
-        subtitle="Tu participación en reseñas verificadas desbloquea el voto ponderado y el envío de propuestas."
-        counterLabel={eligibility.can_vote ? `Peso actual ${formatWeight(eligibility.vote_weight)}` : `${eligibility.qualifying_review_count} reseñas`}
+        counterLabel={eligibility.can_vote ? `Peso ${formatWeight(eligibility.vote_weight)}` : `${eligibility.qualifying_review_count} reseñas`}
         currentValue={Math.max(eligibility.qualifying_review_count, eligibility.review_milestone)}
         unitSingular="reseña verificada"
         unitPlural="reseñas verificadas"
@@ -304,10 +298,9 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
         <aside className="voting-readonly-banner" role="note">
           <Lock aria-hidden="true" />
           <div>
-            <strong>Estás viendo el tablero en modo lectura.</strong>{' '}
+            <strong>Modo lectura.</strong>{' '}
             <span>
-              Alcanza 5 reseñas verificadas (<em>Colaborador</em>) para votar con peso ×1. Te{' '}
-              {eligibility.remaining_reviews === 1 ? 'falta 1 reseña verificada' : `faltan ${eligibility.remaining_reviews} reseñas verificadas`}.
+              Te {eligibility.remaining_reviews === 1 ? 'falta 1 reseña verificada' : `faltan ${eligibility.remaining_reviews} reseñas verificadas`} para votar (×1).
             </span>
           </div>
           <Link to="/reservas">Ir a entrenamientos</Link>
@@ -532,21 +525,18 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
             </form>
           ) : (
             <LockedFeaturePreview
-              title="Envía tus propias ideas para futuras votaciones"
+              title="Proponer funcionalidades"
               requirement="Embajador de élite · 75 reseñas verificadas"
-              remainingLabel={`Te ${Math.max(1, 75 - Math.max(eligibility.qualifying_review_count, eligibility.review_milestone)) === 1 ? 'falta 1 reseña verificada' : `faltan ${Math.max(1, 75 - Math.max(eligibility.qualifying_review_count, eligibility.review_milestone))} reseñas verificadas`} para desbloquear el envío directo de propuestas. Mientras tanto, puedes seguir enviando sugerencias generales desde Ayuda.`}
-              highlights={['Proponer nuevas funcionalidades', 'Revisión directa por Administración', 'Paso a votación comunitaria', 'Voto con peso máximo ×2']}
+              remainingLabel={`Te ${Math.max(1, 75 - Math.max(eligibility.qualifying_review_count, eligibility.review_milestone)) === 1 ? 'falta 1 reseña verificada' : `faltan ${Math.max(1, 75 - Math.max(eligibility.qualifying_review_count, eligibility.review_milestone))} reseñas verificadas`}.`}
+              highlights={['Envío directo a Administración', 'Paso a votación', 'Voto ×2']}
               actionTo="/cuenta/recompensas"
-              actionLabel="Ver mi camino de reseñas"
+              actionLabel="Ver recompensas"
             />
           )}
 
           <section className="svk-chart-card">
             <header className="svk-chart-head">
-              <div>
-                <h3>Propuestas de la comunidad</h3>
-                <p>Tus envíos y las ideas aprobadas que han pasado a votación o ya están implementadas</p>
-              </div>
+              <h3>Propuestas de la comunidad</h3>
             </header>
             {proposals.length === 0 ? (
               <div className="svk-chart-empty" role="status">

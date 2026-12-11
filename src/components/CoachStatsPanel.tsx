@@ -153,12 +153,7 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
   return (
     <section className="stats-panel" aria-labelledby="coach-stats-title">
       <header className="stats-head">
-        <div>
-          <h2 id="coach-stats-title" className="form-title">Estadísticas orientativas</h2>
-          <p className="stats-subtitle">
-            Evolución de tus sesiones, repetición de clientes, ingresos y tiempos de respuesta.
-          </p>
-        </div>
+        <h2 id="coach-stats-title" className="form-title">Estadísticas orientativas</h2>
         <button
           type="button"
           className="rec-refresh-btn"
@@ -175,9 +170,8 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
       </aside>
 
       <ProgressionRail
-        title="Camino de actividad profesional"
-        subtitle="Referencia orientativa de tu volumen acumulado de sesiones impartidas."
-        counterLabel={`${progression.current_sessions} ${progression.current_sessions === 1 ? 'sesión impartida' : 'sesiones impartidas'}`}
+        title="Camino de actividad"
+        counterLabel={`${progression.current_sessions} ${progression.current_sessions === 1 ? 'sesión' : 'sesiones'}`}
         currentValue={progression.current_sessions}
         unitSingular="sesión"
         unitPlural="sesiones"
@@ -234,7 +228,6 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
       <div className="svk-charts-grid">
         <MonthlyTrendChart
           title="Evolución mensual"
-          subtitle="Últimos 12 meses de actividad profesional"
           data={chartSeries}
           seriesKey={metric}
           seriesLabel={
@@ -281,7 +274,6 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
 
         <MonthlyTrendChart
           title="Carga por día de la semana"
-          subtitle="Distribución de sesiones completadas"
           data={weekday_distribution}
           xKey="day"
           seriesKey="sessions"
@@ -311,7 +303,6 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
 
         <RankedBreakdownList
           title="Rendimiento por servicio"
-          subtitle="Servicios con mayor demanda e ingreso neto acumulado"
           items={service_breakdown.map((svc) => ({
             key: svc.name,
             label: svc.name,

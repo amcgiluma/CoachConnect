@@ -286,12 +286,7 @@ export function AdminVoting() {
   return (
     <section className="admin-voting" aria-labelledby="admin-voting-title">
       <header className="admin-voting-head">
-        <div>
-          <h2 id="admin-voting-title">Votaciones y propuestas comunitarias</h2>
-          <p>
-            Publica rondas de elección entre varias funcionalidades o consultas Sí / No, modera propuestas de Embajadores de élite y promueve sugerencias desde Feedback.
-          </p>
-        </div>
+        <h2 id="admin-voting-title">Votaciones y propuestas comunitarias</h2>
         <button type="button" className="rec-refresh-btn" aria-label="Actualizar" onClick={() => void load()}>
           <RefreshCw aria-hidden="true" />
         </button>
@@ -631,9 +626,6 @@ export function AdminVoting() {
           <form className="admin-voting-composer" onSubmit={promoteFeedbackGroup}>
             <header>
               <h3><MessageSquarePlus aria-hidden="true" /> Agrupar sugerencias de Ayuda y pasar a votación</h3>
-              <p>
-                Marca una o varias sugerencias duplicadas o relacionadas de Operaciones → Feedback para abrir una votación comunitaria.
-              </p>
             </header>
 
             {data.feedback_suggestions.length === 0 ? (

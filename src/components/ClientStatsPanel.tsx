@@ -261,15 +261,10 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
   return (
     <section className="stats-panel" aria-labelledby="client-stats-title">
       <header className="stats-head">
-        <div>
-          <h2 id="client-stats-title" className="form-title">Mis estadísticas</h2>
-          <p className="stats-subtitle">
-            Tus entrenamientos completados, evolución mensual y desbloqueos según tus reseñas verificadas.
-          </p>
-        </div>
+        <h2 id="client-stats-title" className="form-title">Mis estadísticas</h2>
         <div className="stats-head-actions">
           <Link className="stats-pill-link" to="/cuenta/recompensas">
-            <Award aria-hidden="true" /> Ver recompensas
+            <Award aria-hidden="true" /> Recompensas
           </Link>
           <button type="button" className="rec-refresh-btn" aria-label="Actualizar estadísticas" onClick={handleRefresh}>
             <RefreshCw aria-hidden="true" />
@@ -279,7 +274,6 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
 
       <ProgressionRail
         title="Camino de estadísticas"
-        subtitle="Cada reseña verificada amplía tus métricas, gráficas y resúmenes personalizados."
         counterLabel={`${access.qualifying_review_count} ${access.qualifying_review_count === 1 ? 'reseña verificada' : 'reseñas verificadas'}`}
         currentValue={Math.max(access.qualifying_review_count, access.review_milestone)}
         unitSingular="reseña verificada"
@@ -324,22 +318,22 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
             <MetricStatCard
               label="Sesiones completadas"
               value={String(summary.completed_sessions)}
-              sub={summary.last_session_at ? `Última: ${dateFormatter.format(new Date(summary.last_session_at))}` : 'Asistencia confirmada'}
+              sub={summary.last_session_at ? `Última: ${dateFormatter.format(new Date(summary.last_session_at))}` : undefined}
               icon={Activity}
               accent="lime"
             />
             <MetricStatCard
               label="Horas entrenadas"
-              value={advanced ? `${advanced.total_hours} h` : 'Bloqueado'}
-              sub={advanced ? `Media de ${advanced.avg_session_minutes} min por sesión` : 'Se desbloquea con 1 reseña verificada'}
+              value={advanced ? `${advanced.total_hours} h` : '—'}
+              sub={advanced ? `Media ${advanced.avg_session_minutes} min` : '1 reseña verificada'}
               icon={Clock}
               accent="blue"
               locked={!advanced}
             />
             <MetricStatCard
               label="Racha semanal"
-              value={advanced ? `${advanced.streaks.current_weeks} sem.` : 'Bloqueado'}
-              sub={advanced ? `Mejor racha: ${advanced.streaks.best_weeks} semanas seguidas` : 'Se desbloquea con 1 reseña verificada'}
+              value={advanced ? `${advanced.streaks.current_weeks} sem.` : '—'}
+              sub={advanced ? `Mejor: ${advanced.streaks.best_weeks} sem.` : '1 reseña verificada'}
               icon={Flame}
               accent="gold"
               locked={!advanced}
@@ -347,7 +341,7 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
             <MetricStatCard
               label="Entrenadores"
               value={String(summary.unique_coaches)}
-              sub={`${summary.unique_disciplines} ${summary.unique_disciplines === 1 ? 'disciplina distinta' : 'disciplinas distintas'}`}
+              sub={`${summary.unique_disciplines} ${summary.unique_disciplines === 1 ? 'disciplina' : 'disciplinas'}`}
               icon={Users}
               accent="violet"
             />
@@ -358,7 +352,6 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
               <div className="svk-charts-grid">
                 <MonthlyTrendChart
                   title="Evolución mensual"
-                  subtitle="Últimos 12 meses de entrenamientos con asistencia confirmada"
                   data={advanced.monthly_series}
                   seriesKey={monthlyMetric}
                   seriesLabel={monthlyMetric === 'sessions' ? 'Sesiones' : 'Horas'}
@@ -386,7 +379,6 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
 
                 <MonthlyTrendChart
                   title="Ritmo por día de la semana"
-                  subtitle="Cuándo entrenas con mayor frecuencia"
                   data={advanced.weekday_distribution}
                   xKey="day"
                   seriesKey="sessions"
@@ -423,10 +415,7 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
 
                 <section className="svk-chart-card">
                   <header className="svk-chart-head">
-                    <div>
-                      <h3>Récords personales</h3>
-                      <p>Tus mejores marcas acumuladas</p>
-                    </div>
+                    <h3>Récords personales</h3>
                   </header>
                   <dl className="stats-records-grid">
                     <div>
@@ -467,18 +456,17 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
             </>
           ) : (
             <LockedFeaturePreview
-              title="Desbloquea tus gráficas mensuales, récords y rachas"
-              requirement="Nivel 1 · 1 reseña verificada"
-              remainingLabel="Completa tu primera reseña verificada tras un entrenamiento asistido para activar las horas totales, la evolución mensual y tus récords."
-              highlights={['Horas totales entrenadas', 'Gráficas mensuales interactivas', 'Récords personales', 'Rachas de constancia']}
+              title="Gráficas mensuales, récords y rachas"
+              requirement="1 reseña verificada"
+              remainingLabel="Deja tu primera reseña verificada tras un entrenamiento asistido."
+              highlights={['Horas totales', 'Gráficas mensuales', 'Récords personales', 'Rachas']}
               actionTo="/reservas"
-              actionLabel="Ir a mis entrenamientos"
+              actionLabel="Ir a entrenamientos"
             />
           )}
 
           <RankedBreakdownList
             title="Disciplinas entrenadas"
-            subtitle="Reparto de tus sesiones completadas por categoría"
             items={disciplines.map((d) => ({
               key: d.name,
               label: d.name,
@@ -548,9 +536,9 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
               <section className="svk-chart-card" aria-label="Comparativas anónimas con la comunidad">
                 <header className="svk-chart-head">
                   <div>
-                    <h3>Comparativa anónima con la comunidad</h3>
+                    <h3>Comparativa anónima</h3>
                     <p>
-                      Percentiles y medias agregadas sobre {elite.comparisons.sample_size} usuarios activos. Nunca se muestran datos identificables de terceros.
+                      Agregado anónimo sobre {elite.comparisons.sample_size} usuarios activos.
                     </p>
                   </div>
                 </header>
@@ -585,10 +573,7 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
 
               <section className="svk-chart-card">
                 <header className="svk-chart-head">
-                  <div>
-                    <h3>Informes trimestrales y anuales</h3>
-                    <p>Evolución resumida por periodos</p>
-                  </div>
+                  <h3>Informes por periodo</h3>
                   <div className="svk-chart-controls">
                     <button
                       type="button"
@@ -656,12 +641,12 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
             </>
           ) : (
             <LockedFeaturePreview
-              title="Desbloquea tu CoachConnect Wrapped, comparativas e informes"
-              requirement="Nivel 2 · 15 reseñas verificadas (Colaborador destacado)"
-              remainingLabel={`Te ${Math.max(1, 15 - Math.max(access.qualifying_review_count, access.review_milestone)) === 1 ? 'falta 1 reseña verificada' : `faltan ${Math.max(1, 15 - Math.max(access.qualifying_review_count, access.review_milestone))} reseñas verificadas`} para acceder a tus comparativas anónimas, informes trimestrales/anuales y Wrapped personalizado.`}
-              highlights={['CoachConnect Wrapped interactivo', 'Comparativas agregadas anónimas', 'Informes trimestrales y anuales', 'Voto comunitario ×1,5']}
+              title="CoachConnect Wrapped, comparativas e informes"
+              requirement="15 reseñas verificadas"
+              remainingLabel={`Te ${Math.max(1, 15 - Math.max(access.qualifying_review_count, access.review_milestone)) === 1 ? 'falta 1 reseña verificada' : `faltan ${Math.max(1, 15 - Math.max(access.qualifying_review_count, access.review_milestone))} reseñas verificadas`}.`}
+              highlights={['Wrapped interactivo', 'Comparativas anónimas', 'Informes trimestrales y anuales', 'Voto ×1,5']}
               actionTo="/cuenta/recompensas"
-              actionLabel="Ver mi progreso de reseñas"
+              actionLabel="Ver recompensas"
             />
           )}
         </div>
@@ -671,10 +656,7 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
         <div className="stats-stage" role="tabpanel" aria-label="Historial de entrenamientos">
           <section className="svk-chart-card">
             <header className="svk-chart-head">
-              <div>
-                <h3>Historial de entrenamientos completados</h3>
-                <p>Sesiones con asistencia confirmada</p>
-              </div>
+              <h3>Historial de entrenamientos</h3>
               <span className="svk-rail-counter">{summary.completed_sessions} en total</span>
             </header>
             {history.length === 0 ? (

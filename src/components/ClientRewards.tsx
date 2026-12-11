@@ -128,9 +128,6 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
   const detail = useRef<HTMLDivElement>(null)
   const sessions = kind === 'sessions'
   const title = sessions ? 'Sesiones asistidas' : 'Reseñas verificadas'
-  const subtitle = sessions
-    ? 'Premios directos en saldo promocional al acumular asistencia confirmada.'
-    : 'Desbloquea estadísticas, votaciones ponderadas, propuestas y saldo extra.'
   const unit = sessions ? 'sesiones' : 'reseñas'
   const singular = sessions ? 'sesión' : 'reseña'
   const next = steps.find(step => !step.reached)
@@ -153,10 +150,7 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
   return (
     <section className={`rec-timeline-block reward-track reward-track-${kind}`} aria-labelledby={`reward-${kind}-title`}>
       <header className="reward-track-heading">
-        <div>
-          <h3 id={`reward-${kind}-title`}>{title}</h3>
-          <p className="reward-track-sub">{subtitle}</p>
-        </div>
+        <h3 id={`reward-${kind}-title`}>{title}</h3>
         <span className="reward-track-pill" aria-label={`${count} ${count === 1 ? singular : unit}`}>
           {count} {count === 1 ? singular : unit}
         </span>
@@ -259,23 +253,11 @@ export function ClientRewards({ userId }: { userId: string }) {
   ] : []
 
   const voteWeight = !data ? 0 : data.review_milestone >= 25 ? 2 : data.review_milestone >= 15 ? 1.5 : data.review_milestone >= 5 ? 1 : 0
-  const statsTierLabel = !data
-    ? ''
-    : data.review_milestone >= 15
-      ? 'Wrapped e informes activos'
-      : data.review_milestone >= 1
-        ? 'Estadísticas avanzadas activas'
-        : 'Nivel base · 1 reseña para avanzadas'
 
   return (
     <section className="rec-panel client-rewards" aria-labelledby="client-rewards-title">
       <header className="rec-head">
-        <div>
-          <h2 id="client-rewards-title" className="form-title">Recompensas</h2>
-          <p className="reward-head-copy">
-            Tu saldo promocional, niveles permanentes por sesiones y ventajas desbloqueadas con tus reseñas verificadas.
-          </p>
-        </div>
+        <h2 id="client-rewards-title" className="form-title">Recompensas</h2>
       </header>
       {!data && (failed
         ? <div className="rec-loading reward-load">
@@ -302,7 +284,7 @@ export function ClientRewards({ userId }: { userId: string }) {
           <div className="reward-balance">
             <span><Wallet aria-hidden="true" /> Saldo promocional</span>
             <strong>{euroPrice.format(data.balance_cents / 100)}</strong>
-            <small>{data.balance_cents > 0 ? 'Se aplica al reservar tu próxima sesión' : 'Acumula sesiones o reseñas para ganar saldo'}</small>
+            {data.balance_cents > 0 && <small>Disponible al reservar</small>}
           </div>
         </div>
 
@@ -311,11 +293,10 @@ export function ClientRewards({ userId }: { userId: string }) {
             <div className="reward-unlock-top">
               <span className="reward-unlock-icon" aria-hidden="true"><BarChart3 /></span>
               <span className={`reward-unlock-pill${data.review_milestone >= 1 ? ' is-unlocked' : ''}`}>
-                {data.review_milestone >= 15 ? <><Sparkles aria-hidden="true" /> Nivel máximo</> : data.review_milestone >= 1 ? <><Check aria-hidden="true" /> Desbloqueado</> : 'Nivel base'}
+                {data.review_milestone >= 15 ? <><Sparkles aria-hidden="true" /> Wrapped activo</> : data.review_milestone >= 1 ? <><Check aria-hidden="true" /> Avanzadas</> : 'Nivel base'}
               </span>
             </div>
             <strong>Estadísticas y Wrapped</strong>
-            <p>{statsTierLabel}</p>
             <span className="reward-unlock-cta">Ver mis estadísticas <ArrowRight aria-hidden="true" /></span>
           </Link>
 
@@ -327,11 +308,6 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Votaciones de la comunidad</strong>
-            <p>
-              {voteWeight > 0
-                ? 'Vota qué nuevas funcionalidades priorizamos y sigue los resultados en directo.'
-                : 'Consulta las rondas abiertas en modo lectura y desbloquea tu voto con 5 reseñas.'}
-            </p>
             <span className="reward-unlock-cta">Ir a votaciones <ArrowRight aria-hidden="true" /></span>
           </Link>
 
@@ -339,15 +315,10 @@ export function ClientRewards({ userId }: { userId: string }) {
             <div className="reward-unlock-top">
               <span className="reward-unlock-icon" aria-hidden="true"><Lightbulb /></span>
               <span className={`reward-unlock-pill${data.review_milestone >= 75 ? ' is-unlocked' : ''}`}>
-                {data.review_milestone >= 75 ? <><Check aria-hidden="true" /> Embajador de élite</> : <><Lock aria-hidden="true" /> 75 reseñas</>}
+                {data.review_milestone >= 75 ? <><Check aria-hidden="true" /> Desbloqueado</> : <><Lock aria-hidden="true" /> 75 reseñas</>}
               </span>
             </div>
             <strong>Proponer funcionalidades</strong>
-            <p>
-              {data.review_milestone >= 75
-                ? 'Envía ideas directas para que Administración las someta a votación comunitaria.'
-                : `Te faltan ${Math.max(1, 75 - Math.max(data.qualifying_review_count, data.review_milestone))} reseñas verificadas para enviar propuestas directas.`}
-            </p>
             <span className="reward-unlock-cta">Ver propuestas <ArrowRight aria-hidden="true" /></span>
           </Link>
         </div>
