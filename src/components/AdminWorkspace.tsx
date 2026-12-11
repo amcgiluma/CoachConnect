@@ -20,6 +20,7 @@ const sectionGroups = [
       { key: 'voting', label: 'Votaciones' },
       { key: 'recognition', label: 'Reconocimiento' },
       { key: 'loyalty', label: 'Fidelización' },
+      { key: 'referrals', label: 'Invitaciones' },
     ],
   },
   {

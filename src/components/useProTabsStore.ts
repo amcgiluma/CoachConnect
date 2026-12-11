@@ -45,6 +45,7 @@ export type ProTabKey =
   | 'requests'
   | 'reviews'
   | 'recognition'
+  | 'referrals'
   | 'stats'
   | 'profile'
   | 'services'

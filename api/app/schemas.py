@@ -771,3 +771,30 @@ class ReferralClaimRequest(BaseModel):
     captured_at: datetime | None = None
     post_signup_manual: bool = False
 
+
+class CoachCommissionCreditToggleRequest(BaseModel):
+    apply_commission_credit: bool
+
+
+class ReferralSettingsUpdateRequest(BaseModel):
+    client_to_client_referrer_cents: int = Field(default=500, ge=0, le=100000)
+    client_to_client_invited_cents: int = Field(default=500, ge=0, le=100000)
+    client_to_coach_referrer_cents: int = Field(default=1000, ge=0, le=100000)
+    client_to_coach_invited_cents: int = Field(default=1000, ge=0, le=100000)
+    coach_to_client_referrer_cents: int = Field(default=500, ge=0, le=100000)
+    coach_to_client_invited_cents: int = Field(default=500, ge=0, le=100000)
+    coach_to_coach_referrer_cents: int = Field(default=1000, ge=0, le=100000)
+    coach_to_coach_invited_cents: int = Field(default=1000, ge=0, le=100000)
+    client_milestone_5_cents: int = Field(default=1000, ge=0, le=100000)
+    client_milestone_25_cents: int = Field(default=2500, ge=0, le=100000)
+    client_milestone_50_cents: int = Field(default=5000, ge=0, le=250000)
+    coach_milestone_5_cents: int = Field(default=1500, ge=0, le=100000)
+    coach_milestone_10_cents: int = Field(default=2500, ge=0, le=100000)
+    coach_milestone_10_label: str = Field(default="", max_length=160)
+    coach_milestone_25_cents: int = Field(default=5000, ge=0, le=250000)
+    coach_milestone_50_cents: int = Field(default=10000, ge=0, le=500000)
+    coach_milestone_50_label: str = Field(default="", max_length=160)
+    coach_qualifying_min_sessions: int = Field(default=3, ge=1, le=50)
+    coach_qualifying_min_clients: int = Field(default=2, ge=1, le=50)
+
+

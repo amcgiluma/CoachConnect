@@ -139,7 +139,7 @@ export function AuthModal({
   const resolveAndValidateReferralForAuth = async (
     validateLinkReferral: boolean,
   ): Promise<
-    | { ok: true; referral: { code: string; source: 'manual' | 'link'; landingPath: string; landingKind: string } | null }
+    | { ok: true; referral: { code: string; source: 'manual' | 'link'; landingPath: string; landingKind: string; referrerProgram?: 'client' | 'coach' } | null }
     | { ok: false; message: string }
   > => {
     const trimmed = manualReferralInput.trim()
@@ -189,6 +189,7 @@ export function AuthModal({
           source: 'link',
           landingPath: detectedLinkReferral.landingPath,
           landingKind: detectedLinkReferral.landingKind,
+          ...(detectedLinkReferral.referrerProgram ? { referrerProgram: detectedLinkReferral.referrerProgram } : {}),
         },
       }
     }
@@ -218,6 +219,7 @@ export function AuthModal({
         referral_source: referral.source,
         referral_landing_path: referral.landingPath,
         referral_landing_kind: referral.landingKind,
+        ...(referral.referrerProgram ? { referral_referrer_program: referral.referrerProgram } : {}),
       } : {}),
     }
     const result = creating

@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlertTriangle, Check, Copy, LoaderCircle, Pencil, X } from 'lucide-react'
+import { AlertTriangle, Briefcase, Check, Copy, LoaderCircle, Pencil, Users, X } from 'lucide-react'
 import { IconGift, IconShare2 } from '@tabler/icons-react'
 import { toast } from 'sonner'
+import { euroPrice } from '../data'
 import {
   buildShareUrl,
   claimReferralCode,
@@ -12,6 +13,7 @@ import {
   updateMyReferralCode,
   type MyReferralState,
 } from '../lib/referrals'
+import { ReferralInvitationsList, ReferralMilestoneRail } from './ReferralProgramTrack'
 import './ReferralCodeCard.css'
 
 export function ReferralCodeCard({ userId }: { userId: string }) {
@@ -64,8 +66,10 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
     )
   }
 
-  const totalInvited = state.summary?.total_invited ?? 0
-  const qualifiedCount = state.summary?.qualified_count ?? 0
+  const clientProgram = state.client_program
+  const totalInvited = clientProgram ? clientProgram.total_invited : (state.summary?.total_invited ?? 0)
+  const qualifiedCount = clientProgram ? clientProgram.total_qualified : (state.summary?.qualified_count ?? 0)
+  const config = state.config
 
   const copyCode = async () => {
     try {
@@ -80,7 +84,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   const copyInviteLink = async () => {
     try {
-      const link = buildShareUrl('/', state.code)
+      const link = buildShareUrl('/', state.code, undefined, 'client')
       await navigator.clipboard.writeText(link)
       setCopiedLink(true)
       toast.success('Enlace de invitación copiado')
@@ -216,6 +220,37 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
         )}
       </div>
 
+      {config && (
+        <div className="ref-offers-strip" aria-label="Recompensas por invitación">
+          <div className="ref-offer-chip">
+            <span className="ref-offer-icon" aria-hidden="true">
+              <Users size={15} />
+            </span>
+            <div className="ref-offer-copy">
+              <strong>
+                Invita a un amigo:{' '}
+                {config.client_to_client_referrer_cents === config.client_to_client_invited_cents
+                  ? `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} cada uno`
+                  : `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} tú, +${euroPrice.format(config.client_to_client_invited_cents / 100)} él`}
+              </strong>
+              <span>Tras su 1.ª sesión</span>
+            </div>
+          </div>
+
+          <div className="ref-offer-chip">
+            <span className="ref-offer-icon" aria-hidden="true">
+              <Briefcase size={15} />
+            </span>
+            <div className="ref-offer-copy">
+              <strong>
+                Invita a un entrenador: +{euroPrice.format(config.client_to_coach_referrer_cents / 100)} saldo, +{euroPrice.format(config.client_to_coach_invited_cents / 100)} comisiones
+              </strong>
+              <span>Verificado y {config.coach_qualifying_min_sessions} sesiones</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.attribution?.blocked_notice && (
         <div className="referral-notice is-warning" role="status">
           <AlertTriangle size={16} aria-hidden="true" />
@@ -259,6 +294,20 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             </form>
           )}
         </div>
+      )}
+
+      {clientProgram && clientProgram.milestones.length > 0 && (
+        <ReferralMilestoneRail
+          program="client"
+          totalQualified={clientProgram.total_qualified}
+          clientsInvited={clientProgram.clients_invited}
+          coachesInvited={clientProgram.coaches_invited}
+          milestones={clientProgram.milestones}
+        />
+      )}
+
+      {clientProgram && (
+        <ReferralInvitationsList invitations={clientProgram.invitations} program="client" />
       )}
     </section>
   )

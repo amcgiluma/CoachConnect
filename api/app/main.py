@@ -56,6 +56,7 @@ from .schemas import (
     CategoryWriteRequest,
     CheckoutRequest,
     CheckoutResponse,
+    CoachCommissionCreditToggleRequest,
     CoachOnboardingRequest,
     CoachSummary,
     CoachVideoRequest,
@@ -83,6 +84,7 @@ from .schemas import (
     RecoveryCodeVerifyRequest,
     ReferralClaimRequest,
     ReferralCodeUpdateRequest,
+    ReferralSettingsUpdateRequest,
     ReportCreateRequest,
     RespondsNowRequest,
     ReviewReplyRequest,
@@ -109,10 +111,17 @@ from .recognition import (
 )
 from .referrals import (
     claim_referral_attribution,
+    compute_partial_refund_credit_restoration,
+    evaluate_invited_coach_referral,
     evaluate_referral_for_payment,
+    get_admin_referrals_overview,
     get_my_referral_state,
+    get_public_coach_referral_recognitions,
     revoke_referral_for_booking_or_payment,
     stripe_card_fingerprint,
+    sync_pending_referral_qualifications,
+    update_coach_commission_credit_preference,
+    update_referral_settings,
     update_user_referral_code,
     validate_referral_code,
 )
@@ -560,6 +569,34 @@ async def update_my_referral_code(
     return await update_user_referral_code(user.id, payload.code, database=db)
 
 
+@app.patch("/api/v1/referrals/coach-credit-toggle", tags=["referrals"])
+async def toggle_coach_commission_credit(
+    payload: CoachCommissionCreditToggleRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, bool]:
+    return await update_coach_commission_credit_preference(
+        user.id,
+        payload.apply_commission_credit,
+        database=db,
+    )
+
+
+@app.get("/api/v1/admin/referrals", tags=["admin"], include_in_schema=False)
+async def admin_referrals(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await get_admin_referrals_overview(database=db)
+
+
+@app.put("/api/v1/admin/referrals", tags=["admin"], include_in_schema=False)
+async def save_admin_referrals(
+    payload: ReferralSettingsUpdateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    saved = await update_referral_settings(payload.model_dump(), user.id, database=db)
+    return {"settings": saved}
+
+
 @app.post("/api/v1/referrals/claim", tags=["referrals"])
 async def claim_my_referral(
     payload: ReferralClaimRequest,
@@ -604,7 +641,10 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
                 if video_path and video_status == "approved"
                 else None
             )
-            recognition_map = await get_public_recognition_map([coach_id], database=db)
+            recognition_map, referral_recognition_map = await asyncio.gather(
+                get_public_recognition_map([coach_id], database=db),
+                get_public_coach_referral_recognitions([coach_id], database=db),
+            )
             row["recognition"] = recognition_map.get(coach_id) or {
                 "featured": False,
                 "featured_icon": "award",
@@ -612,6 +652,7 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
                 "rising_star_icon": "sprout",
                 "public_milestones": [],
             }
+            row["referral_recognitions"] = referral_recognition_map.get(coach_id, [])
             return row
     if db.ready:
         raise HTTPException(404, "Entrenador no encontrado")
@@ -1373,7 +1414,7 @@ async def package_checkout(
 async def packages(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     return await db.select(
         "booking_packages",
-        select="*,payments(promo_credit_cents),coach_services(name,duration_minutes,offer_type),coach_profiles(profiles(display_name)),session_credits(id,status,expires_at,booking_id)",
+        select="*,payments(promo_credit_cents,coach_commission_credit_cents),coach_services(name,duration_minutes,offer_type),coach_profiles(profiles(display_name)),session_credits(id,status,expires_at,booking_id)",
         consumer_id=f"eq.{user.id}",
         order="created_at.desc",
     )
@@ -1441,6 +1482,11 @@ async def advance_training_lifecycle() -> dict[str, Any]:
         except Exception as exc:
             logger.exception("No se pudo procesar el trabajo de ciclo de vida %s", job.get("id"))
             await db.rpc("finish_lifecycle_job", {"p_job_id": job["id"], "p_error": str(exc)[:1000]})
+    if isinstance(result, dict) and int(result.get("finalized") or 0) > 0:
+        try:
+            await sync_pending_referral_qualifications(database=db)
+        except Exception:
+            logger.debug("No se pudieron sincronizar referidos tras lifecycle", exc_info=True)
     return result
 
 
@@ -1524,7 +1570,7 @@ async def bookings(
     )
     rows = await db.select(
         "bookings",
-        select="*,payments(promo_credit_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)",
+        select="*,payments(promo_credit_cents,coach_commission_credit_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)",
         **role_filter,
         order="starts_at.desc",
     )
@@ -1645,10 +1691,22 @@ async def cancel_booking(booking_id: str, payload: CancellationRequest, user: Au
             refund_id = refund.get("id")
             refund_cents = int((payments[0] if payments else booking)["amount_cents"])
             if payments:
-                await db.update("payments", {**({"status": "refunded"} if refund.get("status") == "succeeded" else {}), "stripe_refund_id": refund_id}, id=f"eq.{payments[0]['id']}")
+                pay = payments[0]
+                refund_patch: dict[str, Any] = {"stripe_refund_id": refund_id}
+                if refund.get("status") == "succeeded":
+                    restored = compute_partial_refund_credit_restoration(
+                        amount_cents=int(pay.get("amount_cents") or 0),
+                        refunded_amount_cents=int(pay.get("amount_cents") or 0),
+                        promo_credit_cents=int(pay.get("promo_credit_cents") or 0),
+                        coach_commission_credit_cents=int(pay.get("coach_commission_credit_cents") or 0),
+                        full_refund=True,
+                    )
+                    refund_patch.update({"status": "refunded", **restored})
+                await db.update("payments", refund_patch, id=f"eq.{pay['id']}")
     await db.update("bookings", {"status": "cancelled", "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
     await revoke_referral_for_booking_or_payment(
         booking_id=booking_id,
+        coach_id=booking.get("coach_id"),
         reason="booking_cancelled",
         database=db,
     )
@@ -1829,6 +1887,8 @@ async def report_booking_outcome(
                     booking_completed=True,
                     database=db,
                 )
+            if refreshed.get("coach_id"):
+                await evaluate_invited_coach_referral(refreshed["coach_id"], database=db)
     return report
 
 
@@ -2657,23 +2717,41 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
     elif event["type"] == "charge.refunded":
         payment_intent = obj.get("payment_intent")
         if payment_intent:
-            full = obj.get("refunded") is True
+            charge_amount = int(obj.get("amount") or 0)
+            charge_refunded = int(obj.get("amount_refunded") or 0)
+            full = obj.get("refunded") is True or (charge_amount > 0 and charge_refunded >= charge_amount)
             refund_state = "refunded" if full else "partially_refunded"
-            changed_payments = await db.update(
-                "payments", {"status": refund_state}, stripe_payment_intent_id=f"eq.{payment_intent}",
+            matching_payments = await db.select(
+                "payments",
+                stripe_payment_intent_id=f"eq.{payment_intent}",
                 status="in.(paid,partially_refunded)",
             )
-            for payment in changed_payments:
-                await revoke_referral_for_booking_or_payment(
-                    booking_id=payment.get("booking_id"),
-                    payment_id=payment["id"],
-                    reason="payment_refunded",
-                    database=db,
+            for payment in matching_payments:
+                restored = compute_partial_refund_credit_restoration(
+                    amount_cents=charge_amount or int(payment.get("amount_cents") or 0),
+                    refunded_amount_cents=charge_refunded if charge_refunded > 0 else (int(payment.get("amount_cents") or 0) if full else 0),
+                    promo_credit_cents=int(payment.get("promo_credit_cents") or 0),
+                    coach_commission_credit_cents=int(payment.get("coach_commission_credit_cents") or 0),
+                    full_refund=full,
                 )
+                await db.update(
+                    "payments",
+                    {"status": refund_state, **restored, "updated_at": datetime.now(timezone.utc).isoformat()},
+                    id=f"eq.{payment['id']}",
+                    status="in.(paid,partially_refunded)",
+                )
+                if full:
+                    await revoke_referral_for_booking_or_payment(
+                        booking_id=payment.get("booking_id"),
+                        payment_id=payment["id"],
+                        coach_id=payment.get("coach_id"),
+                        reason="payment_refunded",
+                        database=db,
+                    )
                 if payment.get("booking_id"):
                     await publish_event(
                         "payment.refunded", "booking", payment["booking_id"], f"payment.refunded:{event_id}:{payment['id']}",
-                        payload={"stripe_event_id": event_id},
+                        payload={"stripe_event_id": event_id, "full_refund": full},
                     )
     await db.update(
         "stripe_webhook_events",
@@ -2872,6 +2950,8 @@ async def verify_coach(
     })
     if payload.status == "suspended":
         await revoke_coach_recognition_for_sanction(coach_id, note or "Perfil profesional suspendido", user.id)
+    elif payload.status == "verified":
+        await evaluate_invited_coach_referral(coach_id, database=db)
     background.add_task(process_communication_queue)
     return row
 
@@ -3537,7 +3617,25 @@ async def admin_resolve_session_dispute(
             refund = refund_destination_payment(payment_intent_id, f"dispute-resolution:{booking_id}")
             refund_id = refund.get("id")
             if payment:
-                await db.update("payments", {**({"status": "refunded"} if refund.get("status") == "succeeded" else {}), "stripe_refund_id": refund_id, "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{payment['id']}")
+                refund_patch: dict[str, Any] = {"stripe_refund_id": refund_id, "updated_at": datetime.now(timezone.utc).isoformat()}
+                if refund.get("status") == "succeeded":
+                    restored = compute_partial_refund_credit_restoration(
+                        amount_cents=int(payment.get("amount_cents") or 0),
+                        refunded_amount_cents=int(payment.get("amount_cents") or 0),
+                        promo_credit_cents=int(payment.get("promo_credit_cents") or 0),
+                        coach_commission_credit_cents=int(payment.get("coach_commission_credit_cents") or 0),
+                        full_refund=True,
+                    )
+                    refund_patch.update({"status": "refunded", **restored})
+                await db.update("payments", refund_patch, id=f"eq.{payment['id']}")
+                if refund.get("status") == "succeeded":
+                    await revoke_referral_for_booking_or_payment(
+                        booking_id=booking_id,
+                        payment_id=payment["id"],
+                        coach_id=booking.get("coach_id"),
+                        reason="payment_refunded",
+                        database=db,
+                    )
     if credits:
         credit = credits[0]
         credit_status = "available" if restore_credit else "consumed"
@@ -3562,6 +3660,21 @@ async def admin_resolve_session_dispute(
     )
     if not resolved:
         raise HTTPException(409, "La incidencia ya fue resuelta")
+    if payload.outcome in {"attended", "attended_with_issues", "assumed_attended"}:
+        paid_rows = await db.select("payments", booking_id=f"eq.{booking_id}", status="in.(paid,partially_refunded)", limit="1")
+        if not paid_rows and booking.get("package_id"):
+            paid_rows = await db.select("payments", package_id=f"eq.{booking['package_id']}", status="in.(paid,partially_refunded)", limit="1")
+        if paid_rows:
+            await evaluate_referral_for_payment(
+                consumer_id=booking["consumer_id"],
+                payment_id=paid_rows[0]["id"],
+                booking_id=booking_id,
+                card_fingerprint=paid_rows[0].get("card_fingerprint"),
+                booking_completed=True,
+                database=db,
+            )
+        if booking.get("coach_id"):
+            await evaluate_invited_coach_referral(booking["coach_id"], database=db)
     await db.insert("audit_logs", {
         "actor_id": user.id,
         "action": "booking.dispute.resolved",

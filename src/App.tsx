@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
-  ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Images, Inbox, Languages,
+  ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Gift, Globe2, Images, Inbox, Languages,
   LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
   ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
@@ -22,6 +22,7 @@ import { AdminVoting } from './components/AdminVoting'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
+import { AdminReferrals } from './components/AdminReferrals'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
 import { AdminServiceCovers } from './components/AdminServiceCovers'
@@ -30,6 +31,7 @@ import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
+import { CoachReferralsPanel } from './components/CoachReferralsPanel'
 import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
 import { ReferralCodeCard } from './components/ReferralCodeCard'
 import { ReferralWelcomeModal } from './components/ReferralWelcomeModal'
@@ -74,6 +76,7 @@ import {
   REFERRAL_CLAIMED_EVENT,
   resetReferralClaimSession,
   savePendingReferralWelcome,
+  type PublicReferralRecognition,
 } from './lib/referrals'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
@@ -253,13 +256,14 @@ type CoachProfileRecord = {
     rising_star_icon?: string
     public_milestones?: PublicMilestone[]
   } | null
+  referral_recognitions?: PublicReferralRecognition[]
 }
 type BookingRecord = {
   id: string
   starts_at: string
   ends_at: string
   status: string
-  payments?: { promo_credit_cents?: number } | null
+  payments?: { promo_credit_cents?: number; coach_commission_credit_cents?: number } | null
   platform_fee_cents?: number
   amount_cents: number
   video_url?: string | null
@@ -455,6 +459,7 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
     risingStar: Boolean(row.recognition?.rising_star ?? fallback?.risingStar),
     risingStarIcon: row.recognition?.rising_star_icon || fallback?.risingStarIcon || 'sprout',
     publicMilestones: row.recognition?.public_milestones || fallback?.publicMilestones || [],
+    referralRecognitions: row.referral_recognitions || fallback?.referralRecognitions || [],
     onlineNow: row.responds_now,
     bio: row.bio || '',
     tags: [row.headline, ...(row.languages || [])].filter(Boolean),
@@ -2145,6 +2150,20 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 ))}
               </div>
             )}
+            {(coach.referralRecognitions || []).length > 0 && (
+              <div className="profile-referral-recognitions" aria-label="Reconocimientos por invitaciones">
+                <span className="profile-referral-section-label">Comunidad</span>
+                {(coach.referralRecognitions || []).map((item) => (
+                  <MilestoneBadge
+                    key={item.code}
+                    label={item.label}
+                    iconKey={item.icon_key}
+                    detail={`${item.threshold} ${item.threshold === 1 ? 'invitación completada' : 'invitaciones completadas'}`}
+                    kind="milestone"
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </header>
       )}
@@ -2228,6 +2247,20 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                     iconKey={item.icon_key}
                     detail={item.description}
                     kind={item.kind === 'manual' ? 'manual' : 'milestone'}
+                  />
+                ))}
+              </div>
+            )}
+            {(coach.referralRecognitions || []).length > 0 && (
+              <div className="profile-referral-recognitions" aria-label="Reconocimientos por invitaciones">
+                <span className="profile-referral-section-label">Comunidad</span>
+                {(coach.referralRecognitions || []).map((item) => (
+                  <MilestoneBadge
+                    key={item.code}
+                    label={item.label}
+                    iconKey={item.icon_key}
+                    detail={`${item.threshold} ${item.threshold === 1 ? 'invitación completada' : 'invitaciones completadas'}`}
+                    kind="milestone"
                   />
                 ))}
               </div>
@@ -2949,6 +2982,7 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
         <div><dt><Clock3 aria-hidden="true" /> Duración</dt><dd>{duration} minutos</dd></div>
         <div><dt><CreditCard aria-hidden="true" /> Importe</dt><dd>{booking.amount_cents ? `${(booking.amount_cents / 100).toLocaleString('es-ES', { minimumFractionDigits: 2 })} €` : 'Incluida en bono o plan'}</dd></div>
         {perspective === 'consumer' && Boolean(booking.payments?.promo_credit_cents) && <div><dt>Saldo aplicado</dt><dd>{euroPrice.format((booking.payments?.promo_credit_cents || 0) / 100)}</dd></div>}
+        {perspective === 'coach' && Boolean(booking.payments?.coach_commission_credit_cents) && <div><dt>Crédito en comisión</dt><dd>-{euroPrice.format((booking.payments?.coach_commission_credit_cents || 0) / 100)}</dd></div>}
         <div><dt><Video aria-hidden="true" /> Modalidad</dt><dd>{booking.coach_services?.mode || booking.meeting_provider || 'Según el servicio'}</dd></div>
       </dl>
       <div className="booking-training-detail">
@@ -4638,6 +4672,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     { key: 'requests', label: 'Solicitudes', icon: Inbox, badge: pendingRequestsCount || undefined, attention: pendingRequestsCount > 0 },
     { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
     { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
+    { key: 'referrals', label: 'Invitaciones', icon: Gift },
     { key: 'stats', label: 'Estadísticas', icon: BarChart3 },
     { key: 'profile', label: 'Perfil', icon: UserRound },
     { key: 'availability', label: 'Agenda', icon: CalendarDays },
@@ -4648,6 +4683,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
 
   const profilePrerequisites: Partial<Record<ProTabKey, string>> = {
     recognition: 'Guarda tu perfil para consultar tus niveles e hitos.',
+    referrals: 'Guarda tu perfil para consultar tu crédito en comisiones e invitaciones.',
     stats: 'Guarda tu perfil para consultar tus estadísticas orientativas de actividad.',
     validation: 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.',
     availability: 'Guarda tu perfil para configurar tu disponibilidad.',
@@ -4730,6 +4766,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             />
           )}
           {tab === 'recognition' && hasCoachProfile && <CoachRecognitionPanel store={proTabs} />}
+          {tab === 'referrals' && hasCoachProfile && <CoachReferralsPanel userId={user.id} />}
           {tab === 'stats' && hasCoachProfile && <CoachStatsPanel userId={user.id} />}
           {tab === 'profile' && (
             <CoachOnboarding
@@ -7086,6 +7123,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         : !adminError && <p role="status">Cargando categorías…</p>
       )}
       {tab === 'recognition' && <AdminRecognition />}
+      {tab === 'referrals' && <AdminReferrals />}
       {(tab === 'showcases' || tab === 'loyalty') && <AdminPilotSettings key={tab} panel={tab} />}
       {tab === 'matching' && <AdminMatching />}
       {tab === 'business' && (

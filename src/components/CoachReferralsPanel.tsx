@@ -1,0 +1,374 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  Award,
+  Briefcase,
+  Check,
+  Copy,
+  LoaderCircle,
+  Pencil,
+  ReceiptText,
+  RefreshCw,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { IconGift, IconShare2 } from '@tabler/icons-react'
+import { toast } from 'sonner'
+import { euroPrice } from '../data'
+import {
+  buildShareUrl,
+  clearReferralCache,
+  getCachedReferralState,
+  normalizeReferralCodeInput,
+  prefetchMyReferralState,
+  updateCoachCommissionCreditToggle,
+  updateMyReferralCode,
+  type MyReferralState,
+} from '../lib/referrals'
+import { getCatalogIcon } from './icons/iconCatalog'
+import { ReferralInvitationsList, ReferralMilestoneRail } from './ReferralProgramTrack'
+import './CoachRecognitionPanel.css'
+import './ClientRewards.css'
+import './ReferralCodeCard.css'
+import './CoachReferralsPanel.css'
+
+function formatShortDate(iso?: string | null) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+}
+
+export function CoachReferralsPanel({ userId }: { userId: string }) {
+  const [state, setState] = useState<MyReferralState | null>(() => getCachedReferralState(userId))
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [toggling, setToggling] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [codeDraft, setCodeDraft] = useState(() => getCachedReferralState(userId)?.code ?? '')
+  const [savingCode, setSavingCode] = useState(false)
+  const [copiedCode, setCopiedCode] = useState(false)
+  const [copiedLink, setCopiedLink] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void prefetchMyReferralState(userId)
+      .then((next) => {
+        if (!active) return
+        setState(next)
+        setCodeDraft(next.code)
+        setFailed(false)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => { active = false }
+  }, [attempt, userId])
+
+  const reload = () => {
+    clearReferralCache()
+    setFailed(false)
+    setAttempt((n) => n + 1)
+  }
+
+  if (!state) {
+    if (failed) {
+      return (
+        <section className="rec-panel coach-referrals-panel">
+          <h2 className="form-title">Invitaciones y comisiones</h2>
+          <p className="form-error" role="alert">No se pudo cargar tu saldo de invitaciones.</p>
+          <div className="rec-error-actions">
+            <button type="button" className="button button-outline button-sm" onClick={reload}>
+              <RefreshCw aria-hidden="true" /> Reintentar
+            </button>
+          </div>
+        </section>
+      )
+    }
+    return (
+      <div className="rec-loading" role="status">
+        <LoaderCircle className="spin" aria-hidden="true" /> Cargando invitaciones…
+      </div>
+    )
+  }
+
+  const coachProgram = state.coach_program
+  const config = state.config
+  if (!coachProgram) return null
+
+  const LevelIcon = coachProgram.current_level
+    ? getCatalogIcon(coachProgram.current_level.icon_key, Award)
+    : IconGift
+
+  const handleToggleCredit = async () => {
+    const nextValue = !coachProgram.apply_commission_credit
+    setToggling(true)
+    try {
+      const updated = await updateCoachCommissionCreditToggle(userId, nextValue)
+      setState((prev) =>
+        prev?.coach_program
+          ? {
+              ...prev,
+              coach_program: {
+                ...prev.coach_program,
+                apply_commission_credit: updated.apply_commission_credit,
+              },
+            }
+          : prev,
+      )
+      toast.success(
+        updated.apply_commission_credit
+          ? 'Crédito activado para próximas reservas'
+          : 'Crédito pausado en próximas reservas',
+      )
+    } catch {
+      toast.error('No se pudo actualizar esta preferencia.')
+    } finally {
+      setToggling(false)
+    }
+  }
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(state.code)
+      setCopiedCode(true)
+      toast.success('Código copiado')
+      window.setTimeout(() => setCopiedCode(false), 1800)
+    } catch {
+      toast.error('No se pudo copiar el código.')
+    }
+  }
+
+  const copyCoachInviteLink = async () => {
+    try {
+      const link = buildShareUrl(`/entrenadores/${userId}`, state.code, undefined, 'coach')
+      await navigator.clipboard.writeText(link)
+      setCopiedLink(true)
+      toast.success('Enlace profesional copiado')
+      window.setTimeout(() => setCopiedLink(false), 1800)
+    } catch {
+      toast.error('No se pudo copiar el enlace.')
+    }
+  }
+
+  const saveCustomCode = async (event: FormEvent) => {
+    event.preventDefault()
+    const normalized = normalizeReferralCodeInput(codeDraft)
+    if (!normalized) {
+      return toast.error('Usa entre 4 y 24 letras o números.')
+    }
+    setSavingCode(true)
+    try {
+      const updated = await updateMyReferralCode(userId, normalized)
+      setState((prev) => (prev ? { ...prev, code: updated.code, is_custom: updated.is_custom } : prev))
+      setCodeDraft(updated.code)
+      setEditing(false)
+      toast.success('Código actualizado')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo guardar el código.')
+    } finally {
+      setSavingCode(false)
+    }
+  }
+
+  return (
+    <section className="rec-panel coach-referrals-panel" aria-labelledby="coach-referrals-title">
+      <header className="rec-head">
+        <h2 id="coach-referrals-title" className="form-title">Invitaciones y comisiones</h2>
+        <button
+          type="button"
+          className="rec-refresh-btn"
+          aria-label="Actualizar invitaciones"
+          onClick={reload}
+        >
+          <RefreshCw aria-hidden="true" />
+        </button>
+      </header>
+
+      <div className="coach-ref-hero">
+        <div className="coach-ref-hero-balance">
+          <span className="coach-ref-balance-label">
+            <Wallet size={15} aria-hidden="true" /> Crédito en comisiones
+          </span>
+          <strong className="coach-ref-balance-figure">
+            {euroPrice.format(coachProgram.commission_credit_balance_cents / 100)}
+          </strong>
+          <div className="coach-ref-balance-meta">
+            <span>Acumulado: {euroPrice.format(coachProgram.commission_credit_earned_cents / 100)}</span>
+            {coachProgram.commission_credit_used_cents > 0 && (
+              <span>Aplicado: {euroPrice.format(coachProgram.commission_credit_used_cents / 100)}</span>
+            )}
+          </div>
+        </div>
+
+        <div className="coach-ref-hero-side">
+          <div className="coach-ref-level-chip">
+            <span className="coach-ref-level-icon" aria-hidden="true">
+              <LevelIcon size={18} />
+            </span>
+            <div>
+              <strong>{coachProgram.current_level?.label || 'Sin nivel'}</strong>
+              <span>
+                {coachProgram.total_qualified} {coachProgram.total_qualified === 1 ? 'invitación' : 'invitaciones'}
+                {coachProgram.total_qualified > 0
+                  ? ` (${coachProgram.clients_invited} clientes, ${coachProgram.coaches_invited} entrenadores)`
+                  : ''}
+              </span>
+            </div>
+          </div>
+
+          <div className="coach-ref-toggle-row">
+            <span id="coach-credit-toggle-label">Usar en próximas reservas</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={coachProgram.apply_commission_credit}
+              aria-labelledby="coach-credit-toggle-label"
+              className={`coach-ref-switch${coachProgram.apply_commission_credit ? ' is-on' : ''}`}
+              disabled={toggling}
+              onClick={handleToggleCredit}
+            >
+              <span className="coach-ref-switch-thumb" aria-hidden="true" />
+              <span className="coach-ref-switch-text">
+                {coachProgram.apply_commission_credit ? 'Activo' : 'En pausa'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="coach-ref-share-card">
+        <div className="referral-card-main">
+          <div className="referral-card-title">
+            <span className="referral-card-icon" aria-hidden="true">
+              <IconGift size={18} stroke={1.9} />
+            </span>
+            <div>
+              <h3>Tu enlace profesional</h3>
+            </div>
+          </div>
+
+          {!editing ? (
+            <div className="referral-code-controls">
+              <code className="referral-code-pill">{state.code}</code>
+              <button
+                type="button"
+                className="referral-icon-btn"
+                onClick={copyCode}
+                aria-label="Copiar código"
+                title="Copiar código"
+              >
+                {copiedCode ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="referral-icon-btn"
+                onClick={() => { setCodeDraft(state.code); setEditing(true) }}
+                aria-label="Personalizar código"
+                title="Personalizar código"
+              >
+                <Pencil size={15} aria-hidden="true" />
+              </button>
+              <button type="button" className="referral-share-cta" onClick={copyCoachInviteLink}>
+                {copiedLink ? <Check size={15} aria-hidden="true" /> : <IconShare2 size={15} stroke={1.9} aria-hidden="true" />}
+                <span>{copiedLink ? 'Copiado' : 'Compartir enlace'}</span>
+              </button>
+            </div>
+          ) : (
+            <form className="referral-edit-form" onSubmit={saveCustomCode}>
+              <input
+                aria-label="Nuevo código de invitación"
+                value={codeDraft}
+                onChange={(event) => setCodeDraft(event.target.value.toUpperCase())}
+                maxLength={24}
+                autoFocus
+                placeholder="Ej. MARCOS-PRO"
+              />
+              <button type="submit" className="referral-share-cta" disabled={savingCode}>
+                {savingCode ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
+                <span>Guardar</span>
+              </button>
+              <button
+                type="button"
+                className="referral-icon-btn"
+                onClick={() => setEditing(false)}
+                aria-label="Cancelar edición"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            </form>
+          )}
+        </div>
+
+        {config && (
+          <div className="ref-offers-strip" aria-label="Recompensas por invitación profesional">
+            <div className="ref-offer-chip">
+              <span className="ref-offer-icon" aria-hidden="true">
+                <Users size={15} />
+              </span>
+              <div className="ref-offer-copy">
+                <strong>
+                  Invita a un cliente: +{euroPrice.format(config.coach_to_client_referrer_cents / 100)} comisiones, +{euroPrice.format(config.coach_to_client_invited_cents / 100)} saldo
+                </strong>
+                <span>Tras su 1.ª sesión</span>
+              </div>
+            </div>
+
+            <div className="ref-offer-chip">
+              <span className="ref-offer-icon" aria-hidden="true">
+                <Briefcase size={15} />
+              </span>
+              <div className="ref-offer-copy">
+                <strong>
+                  Invita a un entrenador:{' '}
+                  {config.coach_to_coach_referrer_cents === config.coach_to_coach_invited_cents
+                    ? `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} cada uno en comisiones`
+                    : `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} tú, +${euroPrice.format(config.coach_to_coach_invited_cents / 100)} él`}
+                </strong>
+                <span>Verificado, {config.coach_qualifying_min_sessions} sesiones y {config.coach_qualifying_min_clients} clientes</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <ReferralMilestoneRail
+        program="coach"
+        totalQualified={coachProgram.total_qualified}
+        clientsInvited={coachProgram.clients_invited}
+        coachesInvited={coachProgram.coaches_invited}
+        milestones={coachProgram.milestones}
+      />
+
+      <ReferralInvitationsList invitations={coachProgram.invitations} program="coach" />
+
+      {coachProgram.recent_credit_uses.length > 0 && (
+        <div className="ref-history-wrap">
+          <div className="ref-history-head">
+            <h4>Crédito aplicado en reservas</h4>
+            <span>{coachProgram.recent_credit_uses.length}</span>
+          </div>
+          <ul className="ref-history-list" aria-label="Reservas con crédito en comisiones">
+            {coachProgram.recent_credit_uses.map((item) => (
+              <li key={item.payment_id} className="ref-history-row">
+                <div className="ref-history-person">
+                  <span className="ref-role-icon" aria-hidden="true">
+                    <ReceiptText size={15} />
+                  </span>
+                  <div className="ref-history-copy">
+                    <strong>{item.package_id ? 'Bono de sesiones' : 'Sesión reservada'}</strong>
+                    <span className="ref-history-meta">{formatShortDate(item.created_at)}</span>
+                  </div>
+                </div>
+                <strong className="ref-history-amount">
+                  -{euroPrice.format(item.credit_cents / 100)} comisión
+                </strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}

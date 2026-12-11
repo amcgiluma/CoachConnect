@@ -10,10 +10,18 @@ from app.referrals import (
     canonicalize_email,
     claim_referral_attribution,
     classify_landing_path,
+    compute_combined_credit_allocation,
+    compute_partial_refund_credit_restoration,
+    count_coach_qualifying_activity,
     ensure_user_referral_code,
+    evaluate_invited_coach_referral,
     evaluate_referral_for_payment,
+    get_admin_referrals_overview,
     get_my_referral_state,
+    get_public_coach_referral_recognitions,
     revoke_referral_for_booking_or_payment,
+    update_coach_commission_credit_preference,
+    update_referral_settings,
     update_user_referral_code,
     validate_referral_code,
 )
@@ -30,6 +38,10 @@ class FakeReferralDb:
             "payments": [],
             "referral_codes": [],
             "referral_attributions": [],
+            "referral_settings": [],
+            "referral_reward_ledger": [],
+            "coach_recognition_settings": [],
+            "audit_logs": [],
             "notifications": [],
         }
 
@@ -43,6 +55,9 @@ class FakeReferralDb:
                     return False
             elif expr.startswith("neq."):
                 if str(val) == expr[4:]:
+                    return False
+            elif expr.startswith("gt."):
+                if val is None or float(val) <= float(expr[3:]):
                     return False
             elif expr.startswith("ilike."):
                 if (val or "").lower() != expr[6:].lower():
@@ -338,3 +353,248 @@ def test_qualification_and_revocation_on_cancel_or_refund() -> None:
     assert len(revoked) == 1
     assert revoked[0]["status"] == "revoked"
     assert revoked[0]["revoked_reason"] == "payment_refunded"
+    # Both referrer and invited reward ledger rows are revoked too.
+    assert len(db.tables["referral_reward_ledger"]) >= 2
+    assert all(
+        row["status"] == "revoked"
+        for row in db.tables["referral_reward_ledger"]
+        if row.get("attribution_id") == qualified["id"]
+    )
+
+
+def test_invited_coach_requires_verification_three_paid_sessions_two_clients_and_group_counts_once() -> None:
+    db = FakeReferralDb()
+    db.tables["profiles"].extend([
+        {"id": "ref-coach", "display_name": "Marta Coach"},
+        {"id": "inv-coach", "display_name": "Carlos Nuevo"},
+    ])
+    db.tables["coach_profiles"].extend([
+        {"user_id": "ref-coach", "verification_status": "verified", "apply_commission_credit": True},
+        {"user_id": "inv-coach", "verification_status": "under_review", "apply_commission_credit": True},
+    ])
+    db.tables["referral_codes"].append({"user_id": "ref-coach", "code": "MARTA-PRO", "is_custom": True})
+
+    asyncio.run(
+        claim_referral_attribution(
+            invited_user_id="inv-coach",
+            invited_email="carlos@example.com",
+            raw_code="MARTA-PRO",
+            source="link",
+            referrer_program="coach",
+            database=db,
+        )
+    )
+
+    # 3 bookings for a single group session with 2 clients only count as 1 session imparted.
+    db.tables["payments"].extend([
+        {"id": "p-g1", "coach_id": "inv-coach", "booking_id": "b-g1", "status": "paid"},
+        {"id": "p-g2", "coach_id": "inv-coach", "booking_id": "b-g2", "status": "paid"},
+        {"id": "p-pkg", "coach_id": "inv-coach", "package_id": "pkg-1", "status": "paid"},
+        {"id": "p-ref", "coach_id": "inv-coach", "booking_id": "b-refunded", "status": "refunded"},
+    ])
+    db.tables["bookings"].extend([
+        {
+            "id": "b-g1", "coach_id": "inv-coach", "consumer_id": "c1", "group_session_id": "grp-1",
+            "status": "completed", "outcome_status": "attended", "outcome_finalized_at": "2026-12-10T10:00:00Z",
+        },
+        {
+            "id": "b-g2", "coach_id": "inv-coach", "consumer_id": "c2", "group_session_id": "grp-1",
+            "status": "completed", "outcome_status": "attended", "outcome_finalized_at": "2026-12-10T10:00:00Z",
+        },
+        # Package booking #1 (counts as session 2)
+        {
+            "id": "b-pkg-1", "coach_id": "inv-coach", "consumer_id": "c1", "package_id": "pkg-1",
+            "status": "completed", "outcome_status": "assumed_attended", "outcome_finalized_at": "2026-12-11T10:00:00Z",
+        },
+        # Fully refunded session must NOT count
+        {
+            "id": "b-refunded", "coach_id": "inv-coach", "consumer_id": "c2",
+            "status": "completed", "outcome_status": "attended", "outcome_finalized_at": "2026-12-11T11:00:00Z",
+        },
+    ])
+
+    activity = asyncio.run(count_coach_qualifying_activity("inv-coach", database=db))
+    assert activity["verified"] is False
+    assert activity["valid_sessions"] == 2
+    assert activity["distinct_clients"] == 2
+
+    # Verify coach, still only 2 valid sessions -> not qualified yet.
+    db.tables["coach_profiles"][1]["verification_status"] = "verified"
+    still_pending = asyncio.run(evaluate_invited_coach_referral("inv-coach", database=db))
+    assert still_pending is not None
+    assert still_pending["status"] == "attributed"
+
+    # Add 3rd valid session (from package) -> qualifies & credits 10 € commission credit to BOTH!
+    db.tables["bookings"].append({
+        "id": "b-pkg-2", "coach_id": "inv-coach", "consumer_id": "c1", "package_id": "pkg-1",
+        "status": "completed", "outcome_status": "attended", "outcome_finalized_at": "2026-12-11T12:00:00Z",
+    })
+    qualified = asyncio.run(evaluate_invited_coach_referral("inv-coach", database=db))
+    assert qualified is not None
+    assert qualified["status"] == "qualified"
+    assert qualified["invited_role"] == "coach"
+
+    ref_ledger = [row for row in db.tables["referral_reward_ledger"] if row["user_id"] == "ref-coach" and row["entry_kind"] == "referral_referrer"]
+    inv_ledger = [row for row in db.tables["referral_reward_ledger"] if row["user_id"] == "inv-coach" and row["entry_kind"] == "referral_invited"]
+    assert len(ref_ledger) == 1 and ref_ledger[0]["amount_cents"] == 1000 and ref_ledger[0]["wallet_type"] == "coach_commission"
+    assert len(inv_ledger) == 1 and inv_ledger[0]["amount_cents"] == 1000 and inv_ledger[0]["wallet_type"] == "coach_commission"
+
+    # Public profile exposes coach referral recognition separately.
+    public_rec = asyncio.run(get_public_coach_referral_recognitions(["ref-coach"], database=db))
+    assert [b["label"] for b in public_rec["ref-coach"]] == ["Conector profesional"]
+
+    # If the package payment is later fully refunded, valid sessions drop to 1 -> attribution & ledger revoked.
+    db.tables["payments"][2]["status"] = "refunded"
+    revoked = asyncio.run(
+        revoke_referral_for_booking_or_payment(
+            payment_id="p-pkg",
+            coach_id="inv-coach",
+            reason="payment_refunded",
+            database=db,
+        )
+    )
+    assert len(revoked) == 1
+    assert revoked[0]["status"] == "revoked"
+    assert all(row["status"] == "revoked" for row in db.tables["referral_reward_ledger"] if row.get("attribution_id") == qualified["id"])
+
+
+def test_dual_role_milestones_sum_clients_and_coaches_without_cross_program_duplication() -> None:
+    db = FakeReferralDb()
+    db.tables["profiles"].append({"id": "dual-1", "display_name": "Elena Dual"})
+    db.tables["coach_profiles"].append({"user_id": "dual-1", "verification_status": "verified", "apply_commission_credit": True})
+    db.tables["referral_codes"].append({"user_id": "dual-1", "code": "ELENA-PRO", "is_custom": True})
+
+    # 3 invited clients + 2 invited coaches under CLIENT program -> hits level 5 (Promotor: +10 €)
+    for idx in range(3):
+        uid = f"c-{idx}"
+        db.tables["profiles"].append({"id": uid, "display_name": f"Cliente {idx}"})
+        asyncio.run(claim_referral_attribution(invited_user_id=uid, invited_email=f"{uid}@e.com", raw_code="ELENA-PRO", source="link", referrer_program="client", database=db))
+        db.tables["payments"].append({"id": f"pc-{idx}", "consumer_id": uid, "status": "paid", "card_fingerprint": f"fp-{idx}"})
+        asyncio.run(evaluate_referral_for_payment(consumer_id=uid, payment_id=f"pc-{idx}", booking_id=f"bc-{idx}", card_fingerprint=f"fp-{idx}", booking_completed=True, database=db))
+
+    for idx in range(2):
+        cid = f"co-{idx}"
+        db.tables["profiles"].append({"id": cid, "display_name": f"Coach {idx}"})
+        db.tables["coach_profiles"].append({"user_id": cid, "verification_status": "verified", "apply_commission_credit": True})
+        asyncio.run(claim_referral_attribution(invited_user_id=cid, invited_email=f"{cid}@e.com", raw_code="ELENA-PRO", source="link", referrer_program="client", database=db))
+        for s in range(3):
+            bid = f"b-{cid}-{s}"
+            pid = f"p-{cid}-{s}"
+            db.tables["payments"].append({"id": pid, "coach_id": cid, "booking_id": bid, "status": "paid"})
+            db.tables["bookings"].append({
+                "id": bid, "coach_id": cid, "consumer_id": f"cli-{s % 2}",
+                "status": "completed", "outcome_status": "attended", "outcome_finalized_at": "2026-12-11T10:00:00Z",
+            })
+        asyncio.run(evaluate_invited_coach_referral(cid, database=db))
+
+    # 1 invited client under COACH program -> hits level 1 (Conector profesional) ONLY in coach program
+    db.tables["profiles"].append({"id": "c-coachprog", "display_name": "Luis Pro"})
+    asyncio.run(claim_referral_attribution(invited_user_id="c-coachprog", invited_email="lp@e.com", raw_code="ELENA-PRO", source="link", referrer_program="coach", database=db))
+    db.tables["payments"].append({"id": "p-lp", "consumer_id": "c-coachprog", "status": "paid", "card_fingerprint": "fp-lp"})
+    asyncio.run(evaluate_referral_for_payment(consumer_id="c-coachprog", payment_id="p-lp", booking_id="b-lp", card_fingerprint="fp-lp", booking_completed=True, database=db))
+
+    state = asyncio.run(get_my_referral_state("dual-1", database=db))
+    cp = state["client_program"]
+    assert cp["clients_invited"] == 3
+    assert cp["coaches_invited"] == 2
+    assert cp["total_qualified"] == 5
+    assert cp["current_level"]["label"] == "Promotor"
+    # 3*5€ + 2*10€ + 10€ milestone 5 = 45 € = 4500 cents
+    assert cp["earned_cents"] == 4500
+
+    coach_p = state["coach_program"]
+    assert coach_p is not None
+    assert coach_p["clients_invited"] == 1
+    assert coach_p["coaches_invited"] == 0
+    assert coach_p["total_qualified"] == 1
+    assert coach_p["current_level"]["label"] == "Conector profesional"
+    assert coach_p["commission_credit_balance_cents"] == 500
+    assert coach_p["advanced_promo_kit_unlocked"] is False
+
+
+def test_combined_credit_allocation_prioritizes_client_and_respects_8_percent_floor_and_toggle() -> None:
+    # 100 € service, 15% base fee (15 €), 8% floor (8 €) -> 7 € total margin.
+    # Client asks for 5 € -> client gets 5 €, coach gets remaining 2 € (out of 10 € balance).
+    combined = compute_combined_credit_allocation(
+        amount_cents=10000,
+        platform_fee_cents=1500,
+        min_fee_floor_bps=800,
+        requested_client_credit_cents=500,
+        client_balance_cents=2000,
+        coach_balance_cents=1000,
+        coach_credit_enabled=True,
+    )
+    assert combined["client_credit_cents"] == 500
+    assert combined["coach_credit_cents"] == 200
+    assert combined["charged_amount_cents"] == 9500
+    assert combined["final_platform_fee_cents"] == 800
+
+    # When coach pauses commission credit toggle -> coach_credit = 0, fee stays 10 €.
+    paused = compute_combined_credit_allocation(
+        amount_cents=10000,
+        platform_fee_cents=1500,
+        min_fee_floor_bps=800,
+        requested_client_credit_cents=500,
+        client_balance_cents=2000,
+        coach_balance_cents=1000,
+        coach_credit_enabled=False,
+    )
+    assert paused["client_credit_cents"] == 500
+    assert paused["coach_credit_cents"] == 0
+    assert paused["final_platform_fee_cents"] == 1000
+
+    # Partial refund restores proportional share idempotently; full refund restores 100%.
+    partial = compute_partial_refund_credit_restoration(
+        amount_cents=9500,
+        refunded_amount_cents=4750,
+        promo_credit_cents=500,
+        coach_commission_credit_cents=200,
+        full_refund=False,
+    )
+    assert partial["promo_credit_refunded_cents"] == 250
+    assert partial["coach_commission_credit_refunded_cents"] == 100
+
+    full = compute_partial_refund_credit_restoration(
+        amount_cents=9500,
+        refunded_amount_cents=9500,
+        promo_credit_cents=500,
+        coach_commission_credit_cents=200,
+        full_refund=True,
+    )
+    assert full["promo_credit_refunded_cents"] == 500
+    assert full["coach_commission_credit_refunded_cents"] == 200
+
+
+def test_coach_toggle_and_admin_referral_settings_and_metrics() -> None:
+    db = FakeReferralDb()
+    db.tables["coach_profiles"].append({"user_id": "coach-1", "verification_status": "verified", "apply_commission_credit": True})
+    db.tables["coach_recognition_settings"].append({"id": 1, "min_fee_floor_bps": 800})
+
+    toggled = asyncio.run(update_coach_commission_credit_preference("coach-1", False, database=db))
+    assert toggled == {"apply_commission_credit": False}
+    assert db.tables["coach_profiles"][0]["apply_commission_credit"] is False
+
+    saved = asyncio.run(
+        update_referral_settings(
+            {
+                "client_to_client_referrer_cents": 700,
+                "client_to_client_invited_cents": 600,
+                "client_milestone_50_cents": 7500,
+                "coach_milestone_10_cents": 3000,
+                "coach_milestone_10_label": "30 € + insignia Catalizador",
+                "coach_milestone_50_cents": 15000,
+                "coach_qualifying_min_sessions": 4,
+                "coach_qualifying_min_clients": 2,
+            },
+            actor_id="admin-1",
+            database=db,
+        )
+    )
+    assert saved["client_to_client_referrer_cents"] == 700
+    assert saved["coach_milestone_10_label"] == "30 € + insignia Catalizador"
+    assert saved["coach_qualifying_min_sessions"] == 4
+
+    overview = asyncio.run(get_admin_referrals_overview(database=db))
+    assert overview["min_fee_floor_bps"] == 800
+    assert overview["settings"]["client_milestone_50_cents"] == 7500
+    assert overview["metrics"]["total_attributions"] == 0

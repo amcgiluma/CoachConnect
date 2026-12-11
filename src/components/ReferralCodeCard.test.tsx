@@ -105,3 +105,58 @@ it('renders immediately from prefetched cache without delay or loading flicker',
   expect(screen.getByText('PREFETCH-9')).toBeInTheDocument()
   expect(screen.queryByLabelText('Cargando tu código de invitación')).not.toBeInTheDocument()
 })
+
+it('renders client referral milestones (1 to 50), reward offers, and invitations list', async () => {
+  mockApi.mockResolvedValueOnce({
+    code: 'ANA-2026',
+    is_custom: true,
+    attribution: null,
+    can_apply_manual_code: false,
+    summary: { total_invited: 2, qualified_count: 1, pending_count: 1, blocked_or_revoked_count: 0 },
+    config: {
+      client_to_client_referrer_cents: 500,
+      client_to_client_invited_cents: 500,
+      client_to_coach_referrer_cents: 1000,
+      client_to_coach_invited_cents: 1000,
+      coach_to_client_referrer_cents: 500,
+      coach_to_client_invited_cents: 500,
+      coach_to_coach_referrer_cents: 1000,
+      coach_to_coach_invited_cents: 1000,
+      coach_qualifying_min_sessions: 3,
+      coach_qualifying_min_clients: 2,
+    },
+    client_program: {
+      total_invited: 2,
+      clients_invited: 1,
+      coaches_invited: 0,
+      total_qualified: 1,
+      pending_count: 1,
+      blocked_or_revoked_count: 0,
+      earned_cents: 500,
+      current_level: { threshold: 1, code: 'client-conector', label: 'Conector', icon_key: 'handshake' },
+      entitlements: { shared_stats: true, private_challenges: false, together_wrapped: false, permanent_referente: false },
+      milestones: [
+        { threshold: 1, code: 'client-conector', label: 'Conector', icon_key: 'handshake', reached: true, credit_cents: 0, configured_credit_cents: 0, benefit: 'Estadísticas compartidas con amigos' },
+        { threshold: 3, code: 'client-companero', label: 'Compañero', icon_key: 'group', reached: false, credit_cents: 0, configured_credit_cents: 0, benefit: 'Objetivos y retos privados entre amigos' },
+        { threshold: 5, code: 'client-promotor', label: 'Promotor', icon_key: 'gift', reached: false, credit_cents: 1000, configured_credit_cents: 1000, benefit: null },
+        { threshold: 10, code: 'client-impulsor', label: 'Impulsor', icon_key: 'sparkles', reached: false, credit_cents: 0, configured_credit_cents: 0, benefit: 'CoachConnect Together Wrapped' },
+        { threshold: 25, code: 'client-conector-elite', label: 'Conector de élite', icon_key: 'gem', reached: false, credit_cents: 2500, configured_credit_cents: 2500, benefit: null },
+        { threshold: 50, code: 'client-referente', label: 'Referente', icon_key: 'crown', reached: false, credit_cents: 5000, configured_credit_cents: 5000, benefit: 'Reconocimiento permanente', permanent: true },
+      ],
+      invitations: [
+        { id: 'i1', label: 'Marta R.', invited_role: 'client', status: 'qualified', reward_cents: 500, expected_reward_cents: 500, created_at: '2026-12-10T10:00:00Z' },
+        { id: 'i2', label: 'Pedro L.', invited_role: 'coach', status: 'attributed', reward_cents: 0, expected_reward_cents: 1000, created_at: '2026-12-11T10:00:00Z' },
+      ],
+    },
+  })
+
+  render(<ReferralCodeCard userId="u-client-milestones" />)
+
+  expect(await screen.findByText(/Invita a un amigo: \+5\s*€ cada uno/)).toBeInTheDocument()
+  expect(screen.getByText('Niveles por invitaciones')).toBeInTheDocument()
+  expect(screen.getByText('Marta R.')).toBeInTheDocument()
+  expect(screen.getByText('Pedro L.')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /promotor, 5 invitaciones/i }))
+  expect(screen.getByText(/\+10\s*€ de saldo/)).toBeInTheDocument()
+})

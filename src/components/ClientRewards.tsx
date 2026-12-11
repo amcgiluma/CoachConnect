@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Vote, Wallet } from 'lucide-react'
+import { Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Vote, Wallet } from 'lucide-react'
 import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { getCatalogIcon } from './icons/iconCatalog'
@@ -206,7 +206,7 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
                     </span>
                     {step.actionTo && step.actionLabel && (
                       <Link className="reward-inspector-cta" to={step.actionTo}>
-                        {step.actionLabel} <ArrowRight aria-hidden="true" />
+                        {step.actionLabel}
                       </Link>
                     )}
                   </div>
@@ -297,7 +297,7 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Estadísticas y Wrapped</strong>
-            <span className="reward-unlock-cta">Ver mis estadísticas <ArrowRight aria-hidden="true" /></span>
+            <span className="reward-unlock-cta">Ver mis estadísticas</span>
           </Link>
 
           <Link className={`reward-unlock-card${voteWeight > 0 ? ' is-active' : ''}`} to="/cuenta/votaciones">
@@ -308,7 +308,7 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Votaciones de la comunidad</strong>
-            <span className="reward-unlock-cta">Ir a votaciones <ArrowRight aria-hidden="true" /></span>
+            <span className="reward-unlock-cta">Ir a votaciones</span>
           </Link>
 
           <Link className={`reward-unlock-card${data.review_milestone >= 75 ? ' is-active' : ''}`} to="/cuenta/votaciones">
@@ -319,7 +319,7 @@ export function ClientRewards({ userId }: { userId: string }) {
               </span>
             </div>
             <strong>Proponer funcionalidades</strong>
-            <span className="reward-unlock-cta">Ver propuestas <ArrowRight aria-hidden="true" /></span>
+            <span className="reward-unlock-cta">Ver propuestas</span>
           </Link>
         </div>
 

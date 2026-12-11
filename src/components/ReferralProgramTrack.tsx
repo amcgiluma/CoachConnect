@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  AlertTriangle,
+  Award,
+  Ban,
+  Briefcase,
+  Check,
+  Clock3,
+  Lock,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react'
+import { euroPrice } from '../data'
+import type { ReferralInvitationItem, ReferralMilestoneItem, ReferralProgram } from '../lib/referrals'
+import { getCatalogIcon } from './icons/iconCatalog'
+
+function formatShortDate(iso?: string | null) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
+}
+
+export function ReferralMilestoneRail({
+  program,
+  totalQualified,
+  clientsInvited,
+  coachesInvited,
+  milestones,
+}: {
+  program: ReferralProgram
+  totalQualified: number
+  clientsInvited: number
+  coachesInvited: number
+  milestones: ReferralMilestoneItem[]
+}) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const detailRef = useRef<HTMLDivElement>(null)
+  const next = milestones.find((step) => !step.reached)
+  const selected = picked ?? next?.threshold ?? milestones.at(-1)?.threshold
+  const detailId = `referral-${program}-detail`
+  const walletSuffix = program === 'coach' ? 'en comisiones' : 'de saldo'
+
+  useEffect(() => {
+    if (picked !== null) detailRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [picked])
+
+  const upperIndex = milestones.findIndex((step) => step.threshold > totalQualified)
+  let progress = 100
+  if (upperIndex === 0) {
+    progress = 0
+  } else if (upperIndex > 0) {
+    const lower = milestones[upperIndex - 1].threshold
+    const fraction = (totalQualified - lower) / (milestones[upperIndex].threshold - lower)
+    progress = ((upperIndex - 1 + fraction) / Math.max(1, milestones.length - 1)) * 100
+  }
+
+  return (
+    <section
+      className="rec-timeline-block reward-track reward-track-referrals"
+      aria-labelledby={`referral-${program}-rail-title`}
+    >
+      <header className="reward-track-heading">
+        <h3 id={`referral-${program}-rail-title`}>Niveles por invitaciones</h3>
+        <div className="ref-counters-bar" aria-label="Invitaciones completadas">
+          <span className="reward-track-pill">
+            {totalQualified} {totalQualified === 1 ? 'completada' : 'completadas'}
+          </span>
+          {(clientsInvited > 0 || coachesInvited > 0) && (
+            <span className="ref-counter-split">
+              <span title="Clientes invitados">
+                <UserRound size={13} aria-hidden="true" /> {clientsInvited}
+              </span>
+              <span title="Entrenadores invitados">
+                <Briefcase size={13} aria-hidden="true" /> {coachesInvited}
+              </span>
+            </span>
+          )}
+        </div>
+      </header>
+
+      <div className="rec-timeline-track-wrap">
+        <div className="rec-timeline-rail" aria-hidden="true">
+          <span className="rec-timeline-fill" style={{ width: `${progress}%` }} />
+        </div>
+        <ol className="rec-timeline-nodes reward-track-nodes" role="list">
+          {milestones.map((step) => {
+            const Icon = getCatalogIcon(step.icon_key, Award)
+            const isNext = step === next
+            const active = step.threshold === selected
+            const amount = step.credit_cents > 0 ? euroPrice.format(step.credit_cents / 100) : null
+            const left = step.threshold - totalQualified
+            const status = step.reached ? 'Alcanzado' : isNext ? 'Siguiente' : 'Pendiente'
+            const goal = `${step.threshold} ${step.threshold === 1 ? 'invitación' : 'invitaciones'}`
+
+            return (
+              <li key={step.threshold} role="listitem" className={`reward-step${step.reached ? ' is-reached' : ''}`}>
+                <button
+                  type="button"
+                  className={`rec-node reward-node${isNext ? ' is-current' : ''}${step.reached ? ' is-reached' : ''}${active ? ' is-inspected' : ''}`}
+                  aria-label={`${step.label}, ${goal}, ${status}${amount ? `, ${amount}` : ''}`}
+                  aria-pressed={active}
+                  aria-describedby={active ? detailId : undefined}
+                  onClick={() => setPicked(step.threshold)}
+                >
+                  <span className="rec-node-crest reward-node-crest" aria-hidden="true">
+                    <Icon />
+                    {step.reached && <Check className="reward-reached-check" />}
+                  </span>
+                  <span className="reward-node-copy">
+                    <span className="rec-node-label">{step.threshold}</span>
+                    <span className="reward-node-name ref-node-name">{step.label}</span>
+                    {amount && <span className="rec-node-fee">+{amount}</span>}
+                  </span>
+                </button>
+                {active && (
+                  <div id={detailId} ref={detailRef} className="rec-timeline-inspector reward-inspector">
+                    <div className="reward-inspector-copy">
+                      <strong>{step.label}</strong>
+                      {amount && <span className="reward-credit">+{amount} {walletSuffix}</span>}
+                      {step.benefit && <span>{step.benefit}</span>}
+                    </div>
+                    <div className="reward-inspector-actions">
+                      <span className={`reward-step-status${step.reached || isNext ? ' is-emphasized' : ''}`}>
+                        {step.reached ? <Check aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                        {step.reached || !isNext || left <= 0
+                          ? status
+                          : `${left === 1 ? 'Falta' : 'Faltan'} ${left} ${left === 1 ? 'invitación' : 'invitaciones'}`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </section>
+  )
+}
+
+const STATUS_META: Record<
+  ReferralInvitationItem['status'],
+  { label: string; icon: typeof Check; tone: string }
+> = {
+  qualified: { label: 'Completada', icon: Check, tone: 'is-qualified' },
+  attributed: { label: 'Pendiente', icon: Clock3, tone: 'is-pending' },
+  reward_blocked: { label: 'Bloqueada', icon: AlertTriangle, tone: 'is-blocked' },
+  revoked: { label: 'Revocada', icon: Ban, tone: 'is-revoked' },
+}
+
+export function ReferralInvitationsList({
+  invitations,
+  program,
+}: {
+  invitations: ReferralInvitationItem[]
+  program: ReferralProgram
+}) {
+  if (!invitations.length) return null
+  const creditLabel = program === 'coach' ? 'comisiones' : 'saldo'
+
+  return (
+    <div className="ref-history-wrap">
+      <div className="ref-history-head">
+        <h4>Invitaciones enviadas</h4>
+        <span>{invitations.length}</span>
+      </div>
+      <ul className="ref-history-list" aria-label="Invitaciones enviadas">
+        {invitations.map((item) => {
+          const meta = STATUS_META[item.status] || STATUS_META.attributed
+          const StatusIcon = meta.icon
+          const RoleIcon = item.invited_role === 'coach' ? Briefcase : UserRound
+          const dateText = formatShortDate(item.qualified_at || item.created_at)
+          const prog = item.coach_progress
+
+          return (
+            <li key={item.id} className="ref-history-row">
+              <div className="ref-history-person">
+                <span className="ref-role-icon" aria-hidden="true">
+                  <RoleIcon size={15} />
+                </span>
+                <div className="ref-history-copy">
+                  <strong>{item.label}</strong>
+                  <span className="ref-history-meta">
+                    {item.invited_role === 'coach' ? 'Entrenador' : 'Cliente'}
+                    {dateText ? ` · ${dateText}` : ''}
+                  </span>
+                  {prog && (
+                    <span className="ref-coach-progress">
+                      <ShieldCheck size={12} aria-hidden="true" />
+                      {prog.verified ? 'Verificado' : 'Sin verificar'} · {prog.valid_sessions}/{prog.min_sessions} sesiones · {prog.distinct_clients}/{prog.min_clients} clientes
+                    </span>
+                  )}
+                  {item.blocked_notice && (
+                    <span className="ref-history-reason">{item.blocked_notice}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="ref-history-right">
+                {item.status === 'qualified' && item.reward_cents > 0 && (
+                  <strong className="ref-history-amount" title={`+${euroPrice.format(item.reward_cents / 100)} en ${creditLabel}`}>
+                    +{euroPrice.format(item.reward_cents / 100)}
+                  </strong>
+                )}
+                <span className={`ref-status-pill ${meta.tone}`}>
+                  <StatusIcon size={12} aria-hidden="true" />
+                  {meta.label}
+                </span>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
