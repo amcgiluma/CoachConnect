@@ -31,9 +31,17 @@ const scope = (userId?: string) => 'coachconnect:showcases:' + (userId || 'guest
 
 export function rememberShowcaseContext(answers: Record<string, string>, userId?: string) {
   const params = new URLSearchParams()
-  if (answers.city && !answers.city.startsWith('Cualquier')) params.set('city', answers.city)
+  const city = answers.city?.trim()
+  if (city && !city.startsWith('Cualquier')) params.set('city', city)
   if (answers.category) params.set('category', answers.category)
-  try { sessionStorage.setItem(scope(userId) + ':context', params.toString()) } catch { /* Optional context. */ }
+  try {
+    const key = scope(userId)
+    const previous = new URLSearchParams(sessionStorage.getItem(key + ':context') || '')
+    const cityChanged = (previous.get('city') ?? '').trim().toLowerCase() !== (params.get('city') ?? '').toLowerCase()
+    const categoryChanged = previous.get('category') !== params.get('category')
+    if (cityChanged || categoryChanged) sessionStorage.removeItem(key)
+    sessionStorage.setItem(key + ':context', params.toString())
+  } catch { /* Optional context. */ }
 }
 
 export function useHomeShowcases(userId: string | undefined, loading: boolean) {
