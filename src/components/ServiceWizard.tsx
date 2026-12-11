@@ -11,9 +11,16 @@ import {
   Repeat,
   ShieldCheck,
   Sparkles,
+  UserRound,
+  Users,
   Zap,
 } from 'lucide-react'
 import type { Mode } from '../data'
+import {
+  DEFAULT_GROUP_SESSION_SETTINGS,
+  fetchGroupSessionSettings,
+  type GroupSessionSettings,
+} from '../lib/groupSessions'
 import {
   buildServiceCoverUpload,
   computeCoverPreviewLayout,
@@ -38,6 +45,11 @@ export type ServiceWizardRecord = {
   regular_price_cents?: number | null
   price_cents: number
   package_size: number
+  service_format?: 'individual' | 'group'
+  min_participants?: number | null
+  max_participants?: number | null
+  group_min_check_hours?: number | null
+  group_final_confirm_hours?: number | null
   offer_type: 'single' | 'flex_pack' | 'recurring_plan'
   booking_mode: 'instant' | 'request'
   acceptance_window_hours?: number
@@ -70,6 +82,7 @@ type ServiceWizardProps = {
   editing: ServiceWizardRecord | null
   busy: boolean
   canCancel: boolean
+  groupOnlyAllowed?: boolean
   onCancel: () => void
   onSubmit: (payload: Record<string, unknown>, cover?: ServiceCoverDraft) => Promise<void> | void
 }
@@ -139,6 +152,7 @@ export function ServiceWizard({
   editing,
   busy,
   canCancel,
+  groupOnlyAllowed = false,
   onCancel,
   onSubmit,
 }: ServiceWizardProps) {
@@ -176,9 +190,40 @@ export function ServiceWizard({
   const [privateInstructions, setPrivateInstructions] = useState(editing?.private_location?.instructions || '')
 
   // Step 2 fields
+  const [serviceFormat, setServiceFormat] = useState<'individual' | 'group'>(
+    editing?.service_format === 'group' || (!editing && groupOnlyAllowed) ? 'group' : 'individual',
+  )
+  const [minParticipants, setMinParticipants] = useState(editing?.min_participants ?? 3)
+  const [maxParticipants, setMaxParticipants] = useState(editing?.max_participants ?? 8)
+  const [groupSettings, setGroupSettings] = useState<GroupSessionSettings>(DEFAULT_GROUP_SESSION_SETTINGS)
+  const [groupMinCheckHours, setGroupMinCheckHours] = useState<number>(
+    editing?.group_min_check_hours ?? DEFAULT_GROUP_SESSION_SETTINGS.default_min_check_hours,
+  )
+  const [groupFinalConfirmHours, setGroupFinalConfirmHours] = useState<number>(
+    editing?.group_final_confirm_hours ?? DEFAULT_GROUP_SESSION_SETTINGS.default_final_confirm_hours,
+  )
   const [offerType, setOfferType] = useState<'single' | 'flex_pack' | 'recurring_plan'>(
     editing?.offer_type || (editing && editing.package_size > 1 ? 'flex_pack' : 'single'),
   )
+
+  useEffect(() => {
+    let cancelled = false
+    fetchGroupSessionSettings()
+      .then((cfg) => {
+        if (cancelled) return
+        setGroupSettings(cfg)
+        if (editing?.group_min_check_hours == null) {
+          setGroupMinCheckHours(cfg.default_min_check_hours)
+        }
+        if (editing?.group_final_confirm_hours == null) {
+          setGroupFinalConfirmHours(cfg.default_final_confirm_hours)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [editing?.group_final_confirm_hours, editing?.group_min_check_hours])
   const [durationMinutes, setDurationMinutes] = useState(editing?.duration_minutes || 60)
   const [offerText, setOfferText] = useState(editing?.regular_price_cents ? String(editing.price_cents / 100) : '')
   const [priceText, setPriceText] = useState(editing ? String((editing.regular_price_cents ?? editing.price_cents) / 100) : '')
@@ -256,24 +301,53 @@ export function ServiceWizard({
       if (offerText && (regularPrice > 1000 || regularPrice <= parsedPrice || !Number.isFinite(regularPrice))) {
         errors.price = 'El precio en oferta debe ser menor que el habitual (máximo 1.000 €).'
       }
-      if (offerType !== 'single' && (!Number.isFinite(packageSize) || packageSize < 2 || packageSize > 24)) {
-        errors.package_size = 'Indica entre 2 y 24 sesiones.'
-      }
-      if (offerType === 'flex_pack' && (!Number.isFinite(expiryDays) || expiryDays < 30 || expiryDays > 365)) {
-        errors.expiry_days = 'La caducidad debe estar entre 30 y 365 días.'
-      }
-      const minNotice = editing?.acceptance_window_hours || 12
-      if (bookingMode === 'request' && (!Number.isFinite(requestNoticeHours) || requestNoticeHours < minNotice || requestNoticeHours > 168)) {
-        errors.request_notice_hours = `Indica entre ${minNotice} y 168 horas de antelación.`
+      if (serviceFormat === 'group') {
+        if (!Number.isFinite(minParticipants) || minParticipants < 2 || minParticipants > 100) {
+          errors.min_participants = 'El mínimo de participantes debe estar entre 2 y 100.'
+        }
+        if (!Number.isFinite(maxParticipants) || maxParticipants < minParticipants || maxParticipants > 100) {
+          errors.max_participants = 'El máximo de plazas debe ser mayor o igual que el mínimo (máx. 100).'
+        }
+      } else {
+        if (offerType !== 'single' && (!Number.isFinite(packageSize) || packageSize < 2 || packageSize > 24)) {
+          errors.package_size = 'Indica entre 2 y 24 sesiones.'
+        }
+        if (offerType === 'flex_pack' && (!Number.isFinite(expiryDays) || expiryDays < 30 || expiryDays > 365)) {
+          errors.expiry_days = 'La caducidad debe estar entre 30 y 365 días.'
+        }
+        const minNotice = editing?.acceptance_window_hours || 12
+        if (bookingMode === 'request' && (!Number.isFinite(requestNoticeHours) || requestNoticeHours < minNotice || requestNoticeHours > 168)) {
+          errors.request_notice_hours = `Indica entre ${minNotice} y 168 horas de antelación.`
+        }
       }
     }
 
     if (targetStep === 3) {
-      if (!availableWeekdays.length) {
-        errors.available_weekdays = 'Elige al menos un día para ofrecer este servicio.'
-      }
-      if (availableEndTime <= availableStartTime) {
-        errors.available_time = 'La hora final debe ser posterior a la hora inicial.'
+      if (serviceFormat === 'group') {
+        if (
+          !Number.isFinite(groupMinCheckHours)
+          || groupMinCheckHours < groupSettings.min_allowed_min_check_hours
+          || groupMinCheckHours > groupSettings.max_allowed_min_check_hours
+        ) {
+          errors.group_min_check_hours = `La comprobación del mínimo debe quedar entre ${groupSettings.min_allowed_min_check_hours} y ${groupSettings.max_allowed_min_check_hours} h.`
+        }
+        if (
+          !Number.isFinite(groupFinalConfirmHours)
+          || groupFinalConfirmHours < groupSettings.min_allowed_final_confirm_hours
+          || groupFinalConfirmHours > groupSettings.max_allowed_final_confirm_hours
+        ) {
+          errors.group_final_confirm_hours = `La confirmación definitiva debe quedar entre ${groupSettings.min_allowed_final_confirm_hours} y ${groupSettings.max_allowed_final_confirm_hours} h.`
+        }
+        if (groupMinCheckHours < groupFinalConfirmHours) {
+          errors.group_min_check_hours = 'La comprobación del mínimo debe ser anterior o igual a la confirmación definitiva.'
+        }
+      } else {
+        if (!availableWeekdays.length) {
+          errors.available_weekdays = 'Elige al menos un día para ofrecer este servicio.'
+        }
+        if (availableEndTime <= availableStartTime) {
+          errors.available_time = 'La hora final debe ser posterior a la hora inicial.'
+        }
       }
     }
 
@@ -305,12 +379,15 @@ export function ServiceWizard({
     if (!validateStep(2)) { setStep(2); return }
     if (!validateStep(3)) { setStep(3); return }
 
-    const effectivePackageSize = offerType === 'single' ? 1 : Number(packageSize)
-    const effectiveCadence = offerType === 'recurring_plan' && recurringScheduleMode === 'fixed' ? Number(cadenceWeeks) : null
+    const isGroup = serviceFormat === 'group'
+    const effectiveOfferType = isGroup ? 'single' : offerType
+    const effectiveBookingMode = isGroup ? 'instant' : bookingMode
+    const effectivePackageSize = effectiveOfferType === 'single' ? 1 : Number(packageSize)
+    const effectiveCadence = effectiveOfferType === 'recurring_plan' && recurringScheduleMode === 'fixed' ? Number(cadenceWeeks) : null
     const effectiveExpiry =
-      offerType === 'single'
+      effectiveOfferType === 'single'
         ? null
-        : offerType === 'recurring_plan'
+        : effectiveOfferType === 'recurring_plan'
           ? Math.min(365, Math.max(30, (effectivePackageSize - 1) * (effectiveCadence || 1) * 7 + 30))
           : Number(expiryDays)
 
@@ -319,11 +396,23 @@ export function ServiceWizard({
       name: name.trim(),
       description: description.trim(),
       mode: serviceMode,
+      service_format: serviceFormat,
+      ...(isGroup ? {
+        min_participants: Number(minParticipants),
+        max_participants: Number(maxParticipants),
+        group_min_check_hours: Number(groupMinCheckHours),
+        group_final_confirm_hours: Number(groupFinalConfirmHours),
+      } : {
+        min_participants: null,
+        max_participants: null,
+        group_min_check_hours: null,
+        group_final_confirm_hours: null,
+      }),
       duration_minutes: Number(durationMinutes),
       price_cents: Math.round(parsedPrice * 100),
       ...(offerText ? { regular_price_cents: Math.round(regularPrice * 100) } : {}),
-      offer_type: offerType,
-      booking_mode: bookingMode,
+      offer_type: effectiveOfferType,
+      booking_mode: effectiveBookingMode,
       acceptance_window_hours: editing?.acceptance_window_hours || 12,
       request_booking_notice_minutes: requestNoticeHours * 60,
       package_size: effectivePackageSize,
@@ -343,7 +432,7 @@ export function ServiceWizard({
         serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privatePostalCode.trim() : '',
       private_location_instructions:
         serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privateInstructions.trim() : '',
-      ...(offerType === 'recurring_plan' ? { recurring_schedule_mode: recurringScheduleMode } : {}),
+      ...(effectiveOfferType === 'recurring_plan' ? { recurring_schedule_mode: recurringScheduleMode } : {}),
     }
 
     let coverDraft: ServiceCoverDraft | undefined
@@ -380,11 +469,13 @@ export function ServiceWizard({
   }
 
   const offerSummaryLabel =
-    offerType === 'single'
-      ? 'Sesión individual'
-      : offerType === 'flex_pack'
-        ? `Bono flexible de ${packageSize} sesiones`
-        : `${recurringScheduleMode === 'flexible' ? 'Plan flexible' : `Serie ${cadenceWeeks === 2 ? 'quincenal' : 'semanal'}`} de ${packageSize} sesiones`
+    serviceFormat === 'group'
+      ? `Grupal (${minParticipants}–${maxParticipants} personas)`
+      : offerType === 'single'
+        ? 'Sesión individual'
+        : offerType === 'flex_pack'
+          ? `Bono flexible de ${packageSize} sesiones`
+          : `${recurringScheduleMode === 'flexible' ? 'Plan flexible' : `Serie ${cadenceWeeks === 2 ? 'quincenal' : 'semanal'}`} de ${packageSize} sesiones`
 
   return (
     <form className="service-wizard" onSubmit={handleSubmit} noValidate>
@@ -639,47 +730,139 @@ export function ServiceWizard({
       {step === 2 && (
         <div className="wizard-panel" key="step-2">
           <fieldset className="wizard-card-fieldset">
-            <legend>Tipo de oferta</legend>
-            <div className="wizard-choice-grid three-cols">
+            <legend>Formato</legend>
+            <div className="wizard-choice-grid two-cols">
               {([
                 {
-                  id: 'single',
-                  label: 'Sesión individual',
-                  hint: 'Una reserva puntual de pago único',
-                  icon: CalendarDays,
+                  id: 'individual',
+                  label: 'Individual',
+                  hint: 'Sesión 1 a 1, bono o plan',
+                  icon: UserRound,
+                  disabled: Boolean(groupOnlyAllowed && !editing),
                 },
                 {
-                  id: 'flex_pack',
-                  label: 'Bono flexible',
-                  hint: 'Varias sesiones; el cliente elige fechas después',
-                  icon: Layers,
-                },
-                {
-                  id: 'recurring_plan',
-                  label: 'Plan de varias sesiones',
-                  hint: 'Todas las fechas definidas al comprar',
-                  icon: Repeat,
+                  id: 'group',
+                  label: 'Grupal',
+                  hint: 'Varias plazas, pago por persona',
+                  icon: Users,
+                  disabled: false,
                 },
               ] as const).map((option) => {
                 const Icon = option.icon
-                const active = offerType === option.id
+                const active = serviceFormat === option.id
                 return (
                   <button
                     type="button"
                     key={option.id}
                     className={`wizard-choice-card ${active ? 'is-active' : ''}`}
                     aria-pressed={active}
-                    onClick={() => setOfferType(option.id)}
+                    disabled={option.disabled}
+                    onClick={() => {
+                      setServiceFormat(option.id)
+                      if (option.id === 'group') {
+                        setOfferType('single')
+                        setBookingMode('instant')
+                      }
+                      clearFieldError('min_participants')
+                      clearFieldError('max_participants')
+                    }}
                   >
                     <Icon aria-hidden="true" />
                     <strong>{option.label}</strong>
-                    <small>{option.hint}</small>
+                    <small>{option.disabled ? 'Añade antes una franja en Agenda' : option.hint}</small>
                     {active && <Check className="choice-check" aria-hidden="true" />}
                   </button>
                 )
               })}
             </div>
           </fieldset>
+
+          {serviceFormat === 'group' ? (
+            <div className="wizard-subpanel">
+              <h4>Aforo por sesión</h4>
+              <div className="wizard-two-col">
+                <label className="wizard-field">
+                  <span>Mínimo de personas</span>
+                  <input
+                    name="min_participants"
+                    type="number"
+                    min={2}
+                    max={100}
+                    value={minParticipants}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      setMinParticipants(next)
+                      if (maxParticipants < next) setMaxParticipants(next)
+                      clearFieldError('min_participants')
+                    }}
+                  />
+                  {fieldErrors.min_participants && (
+                    <small className="field-error-text">{fieldErrors.min_participants}</small>
+                  )}
+                </label>
+                <label className="wizard-field">
+                  <span>Máximo de plazas</span>
+                  <input
+                    name="max_participants"
+                    type="number"
+                    min={Math.max(2, minParticipants)}
+                    max={100}
+                    value={maxParticipants}
+                    onChange={(event) => {
+                      setMaxParticipants(Number(event.target.value))
+                      clearFieldError('max_participants')
+                    }}
+                  />
+                  {fieldErrors.max_participants && (
+                    <small className="field-error-text">{fieldErrors.max_participants}</small>
+                  )}
+                </label>
+              </div>
+            </div>
+          ) : (
+            <fieldset className="wizard-card-fieldset">
+              <legend>Tipo de oferta</legend>
+              <div className="wizard-choice-grid three-cols">
+                {([
+                  {
+                    id: 'single',
+                    label: 'Sesión individual',
+                    hint: 'Una reserva puntual de pago único',
+                    icon: CalendarDays,
+                  },
+                  {
+                    id: 'flex_pack',
+                    label: 'Bono flexible',
+                    hint: 'Varias sesiones; el cliente elige fechas después',
+                    icon: Layers,
+                  },
+                  {
+                    id: 'recurring_plan',
+                    label: 'Plan de varias sesiones',
+                    hint: 'Todas las fechas definidas al comprar',
+                    icon: Repeat,
+                  },
+                ] as const).map((option) => {
+                  const Icon = option.icon
+                  const active = offerType === option.id
+                  return (
+                    <button
+                      type="button"
+                      key={option.id}
+                      className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => setOfferType(option.id)}
+                    >
+                      <Icon aria-hidden="true" />
+                      <strong>{option.label}</strong>
+                      <small>{option.hint}</small>
+                      {active && <Check className="choice-check" aria-hidden="true" />}
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
 
           <div className="wizard-two-col">
             <div className="wizard-field">
@@ -718,7 +901,13 @@ export function ServiceWizard({
             </div>
 
             <label className="wizard-field">
-              <span>{offerType === 'single' ? 'Precio por sesión (€)' : 'Precio total del paquete (€)'}</span>
+              <span>
+                {serviceFormat === 'group'
+                  ? 'Precio por plaza (€)'
+                  : offerType === 'single'
+                    ? 'Precio por sesión (€)'
+                    : 'Precio total del paquete (€)'}
+              </span>
               <input
                 name="price"
                 type="number"
@@ -748,7 +937,7 @@ export function ServiceWizard({
             </label>
           </div>
 
-          {offerType !== 'single' && (
+          {serviceFormat === 'individual' && offerType !== 'single' && (
             <div className="wizard-subpanel">
               <h4>Detalles del {offerType === 'flex_pack' ? 'bono flexible' : 'plan de sesiones'}</h4>
               <div className="wizard-two-col">
@@ -829,154 +1018,214 @@ export function ServiceWizard({
             </div>
           )}
 
-          <fieldset className="wizard-card-fieldset">
-            <legend>Forma de reserva</legend>
-            <div className="wizard-choice-grid two-cols">
-              {([
-                {
-                  id: 'instant',
-                  label: 'Reserva inmediata',
-                  hint: 'El cliente confirma sobre tus huecos libres',
-                  icon: Zap,
-                },
-                {
-                  id: 'request',
-                  label: 'Solicitud con aprobación',
-                  hint: 'Revisas la solicitud y decides en un máximo de 12 horas',
-                  icon: ShieldCheck,
-                },
-              ] as const).map((option) => {
-                const Icon = option.icon
-                const active = bookingMode === option.id
-                return (
-                  <button
-                    type="button"
-                    key={option.id}
-                    className={`wizard-choice-card ${active ? 'is-active' : ''}`}
-                    aria-pressed={active}
-                    onClick={() => {
-                      setBookingMode(option.id)
+          {serviceFormat === 'individual' && (
+            <>
+              <fieldset className="wizard-card-fieldset">
+                <legend>Forma de reserva</legend>
+                <div className="wizard-choice-grid two-cols">
+                  {([
+                    {
+                      id: 'instant',
+                      label: 'Reserva inmediata',
+                      hint: 'El cliente confirma sobre tus huecos libres',
+                      icon: Zap,
+                    },
+                    {
+                      id: 'request',
+                      label: 'Solicitud con aprobación',
+                      hint: 'Revisas la solicitud y decides en un máximo de 12 horas',
+                      icon: ShieldCheck,
+                    },
+                  ] as const).map((option) => {
+                    const Icon = option.icon
+                    const active = bookingMode === option.id
+                    return (
+                      <button
+                        type="button"
+                        key={option.id}
+                        className={`wizard-choice-card ${active ? 'is-active' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setBookingMode(option.id)
+                          clearFieldError('request_notice_hours')
+                        }}
+                      >
+                        <Icon aria-hidden="true" />
+                        <strong>{option.label}</strong>
+                        <small>{option.hint}</small>
+                        {active && <Check className="choice-check" aria-hidden="true" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </fieldset>
+
+              {bookingMode === 'request' && (
+                <label className="wizard-field wizard-narrow-field">
+                  <span>Antelación mínima para solicitar (horas)</span>
+                  <input
+                    type="number"
+                    min={editing?.acceptance_window_hours || 12}
+                    max={168}
+                    step={1}
+                    value={requestNoticeHours}
+                    onChange={(event) => {
+                      setRequestNoticeHours(Number(event.target.value))
                       clearFieldError('request_notice_hours')
                     }}
-                  >
-                    <Icon aria-hidden="true" />
-                    <strong>{option.label}</strong>
-                    <small>{option.hint}</small>
-                    {active && <Check className="choice-check" aria-hidden="true" />}
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
-
-          {bookingMode === 'request' && (
-            <label className="wizard-field wizard-narrow-field">
-              <span>Antelación mínima para solicitar (horas)</span>
-              <input
-                type="number"
-                min={editing?.acceptance_window_hours || 12}
-                max={168}
-                step={1}
-                value={requestNoticeHours}
-                onChange={(event) => {
-                  setRequestNoticeHours(Number(event.target.value))
-                  clearFieldError('request_notice_hours')
-                }}
-              />
-              {fieldErrors.request_notice_hours && (
-                <small className="field-error-text">{fieldErrors.request_notice_hours}</small>
+                  />
+                  {fieldErrors.request_notice_hours && (
+                    <small className="field-error-text">{fieldErrors.request_notice_hours}</small>
+                  )}
+                </label>
               )}
-            </label>
+            </>
           )}
         </div>
       )}
 
       {step === 3 && (
         <div className="wizard-panel" key="step-3">
-          <fieldset className="service-weekdays">
-            <div className="wizard-weekdays-head">
-              <legend>Días en que ofreces este servicio</legend>
-              <div className="wizard-quick-days">
-                <button
-                  type="button"
-                  onClick={() => { setAvailableWeekdays([0, 1, 2, 3, 4]); clearFieldError('available_weekdays') }}
-                >
-                  Lunes a viernes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setAvailableWeekdays([0, 1, 2, 3, 4, 5, 6]); clearFieldError('available_weekdays') }}
-                >
-                  Todos
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setAvailableWeekdays([5, 6]); clearFieldError('available_weekdays') }}
-                >
-                  Fin de semana
-                </button>
+          {serviceFormat === 'group' ? (
+            <div className="wizard-subpanel">
+              <h4>Plazos de confirmación</h4>
+              <div className="wizard-two-col">
+                <label className="wizard-field">
+                  <span>Comprobar mínimo (horas antes)</span>
+                  <input
+                    name="group_min_check_hours"
+                    type="number"
+                    min={groupSettings.min_allowed_min_check_hours}
+                    max={groupSettings.max_allowed_min_check_hours}
+                    value={groupMinCheckHours}
+                    onChange={(event) => {
+                      setGroupMinCheckHours(Number(event.target.value))
+                      clearFieldError('group_min_check_hours')
+                    }}
+                  />
+                  <small>
+                    Entre {groupSettings.min_allowed_min_check_hours} y {groupSettings.max_allowed_min_check_hours} h antes.
+                  </small>
+                  {fieldErrors.group_min_check_hours && (
+                    <small className="field-error-text">{fieldErrors.group_min_check_hours}</small>
+                  )}
+                </label>
+                <label className="wizard-field">
+                  <span>Confirmación definitiva (horas antes)</span>
+                  <input
+                    name="group_final_confirm_hours"
+                    type="number"
+                    min={groupSettings.min_allowed_final_confirm_hours}
+                    max={groupSettings.max_allowed_final_confirm_hours}
+                    value={groupFinalConfirmHours}
+                    onChange={(event) => {
+                      setGroupFinalConfirmHours(Number(event.target.value))
+                      clearFieldError('group_final_confirm_hours')
+                    }}
+                  />
+                  <small>
+                    Entre {groupSettings.min_allowed_final_confirm_hours} y {groupSettings.max_allowed_final_confirm_hours} h antes.
+                  </small>
+                  {fieldErrors.group_final_confirm_hours && (
+                    <small className="field-error-text">{fieldErrors.group_final_confirm_hours}</small>
+                  )}
+                </label>
               </div>
+              <div className="wizard-group-timeline" aria-label="Secuencia de confirmación">
+                <span>-{groupMinCheckHours} h · Comprobación</span>
+                <span>-{groupFinalConfirmHours} h · Cierre definitivo</span>
+                <span>0 h · Inicio</span>
+              </div>
+              <small>Las fechas puntuales y horarios semanales se añaden en «Sesiones grupales» al guardar.</small>
             </div>
-            <div>
-              {WEEKDAY_SHORT.map((label, index) => (
-                <button
-                  type="button"
-                  key={label}
-                  className={availableWeekdays.includes(index) ? 'active' : ''}
-                  aria-pressed={availableWeekdays.includes(index)}
-                  onClick={() => toggleWeekday(index)}
-                >
-                  <span>{label}</span>
-                  <small>{WEEKDAY_NAMES[index]}</small>
-                  <Check aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-            <small>Estos días deben estar también activos en tu agenda general.</small>
-          </fieldset>
+          ) : (
+            <>
+              <fieldset className="service-weekdays">
+                <div className="wizard-weekdays-head">
+                  <legend>Días en que ofreces este servicio</legend>
+                  <div className="wizard-quick-days">
+                    <button
+                      type="button"
+                      onClick={() => { setAvailableWeekdays([0, 1, 2, 3, 4]); clearFieldError('available_weekdays') }}
+                    >
+                      Lunes a viernes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAvailableWeekdays([0, 1, 2, 3, 4, 5, 6]); clearFieldError('available_weekdays') }}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAvailableWeekdays([5, 6]); clearFieldError('available_weekdays') }}
+                    >
+                      Fin de semana
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  {WEEKDAY_SHORT.map((label, index) => (
+                    <button
+                      type="button"
+                      key={label}
+                      className={availableWeekdays.includes(index) ? 'active' : ''}
+                      aria-pressed={availableWeekdays.includes(index)}
+                      onClick={() => toggleWeekday(index)}
+                    >
+                      <span>{label}</span>
+                      <small>{WEEKDAY_NAMES[index]}</small>
+                      <Check aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+                <small>Estos días deben estar también activos en tu agenda general.</small>
+              </fieldset>
 
-          <div className="wizard-two-col">
-            <div className="wizard-time-group">
-              <label className="wizard-field">
-                <span>Disponible desde</span>
-                <Time24Control
-                  label="Hora inicial del servicio"
-                  value={availableStartTime}
-                  onChange={(val) => {
-                    setAvailableStartTime(val)
-                    clearFieldError('available_time')
-                  }}
-                />
-              </label>
-              <label className="wizard-field">
-                <span>Disponible hasta</span>
-                <Time24Control
-                  label="Hora final del servicio"
-                  value={availableEndTime}
-                  onChange={(val) => {
-                    setAvailableEndTime(val)
-                    clearFieldError('available_time')
-                  }}
-                />
-              </label>
-            </div>
+              <div className="wizard-two-col">
+                <div className="wizard-time-group">
+                  <label className="wizard-field">
+                    <span>Disponible desde</span>
+                    <Time24Control
+                      label="Hora inicial del servicio"
+                      value={availableStartTime}
+                      onChange={(val) => {
+                        setAvailableStartTime(val)
+                        clearFieldError('available_time')
+                      }}
+                    />
+                  </label>
+                  <label className="wizard-field">
+                    <span>Disponible hasta</span>
+                    <Time24Control
+                      label="Hora final del servicio"
+                      value={availableEndTime}
+                      onChange={(val) => {
+                        setAvailableEndTime(val)
+                        clearFieldError('available_time')
+                      }}
+                    />
+                  </label>
+                </div>
 
-            <label className="wizard-field">
-              <span>Hasta cuándo se puede reservar</span>
-              <select
-                name="booking_window_days"
-                value={bookingWindowDays}
-                onChange={(event) => setBookingWindowDays(Number(event.target.value))}
-              >
-                <option value={14}>2 semanas</option>
-                <option value={31}>1 mes</option>
-                <option value={60}>2 meses</option>
-                <option value={90}>3 meses</option>
-                <option value={180}>6 meses</option>
-                <option value={365}>1 año</option>
-              </select>
-            </label>
-          </div>
+                <label className="wizard-field">
+                  <span>Hasta cuándo se puede reservar</span>
+                  <select
+                    name="booking_window_days"
+                    value={bookingWindowDays}
+                    onChange={(event) => setBookingWindowDays(Number(event.target.value))}
+                  >
+                    <option value={14}>2 semanas</option>
+                    <option value={31}>1 mes</option>
+                    <option value={60}>2 meses</option>
+                    <option value={90}>3 meses</option>
+                    <option value={180}>6 meses</option>
+                    <option value={365}>1 año</option>
+                  </select>
+                </label>
+              </div>
+            </>
+          )}
 
           <section className="wizard-summary-card" aria-label="Resumen de la oferta">
             {(coverSelection || (editing?.cover_url && !coverRemoved)) ? (
@@ -1048,9 +1297,11 @@ export function ServiceWizard({
                 </dd>
               </div>
               <div>
-                <dt>Disponibilidad</dt>
+                <dt>{serviceFormat === 'group' ? 'Plazos' : 'Disponibilidad'}</dt>
                 <dd>
-                  {formatWeekdaysSummary(availableWeekdays)}, {availableStartTime}–{availableEndTime}, hasta {bookingWindowDays} días
+                  {serviceFormat === 'group'
+                    ? `Mínimo -${groupMinCheckHours} h · Confirmación -${groupFinalConfirmHours} h`
+                    : `${formatWeekdaysSummary(availableWeekdays)}, ${availableStartTime}–${availableEndTime}, hasta ${bookingWindowDays} días`}
                 </dd>
               </div>
             </dl>

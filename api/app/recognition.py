@@ -320,41 +320,48 @@ def compute_coach_window_metrics(
         if bid:
             cancellations_by_booking[bid].append(row)
 
-    completed_total = 0
-    good_sessions_total = 0
-    sessions_window = 0
-    no_shows_window = 0
-    late_cancels_window = 0
-    no_shows_total = 0
-    late_cancels_total = 0
+    completed_total_keys: set[str] = set()
+    good_sessions_total_keys: set[str] = set()
+    sessions_window_keys: set[str] = set()
+    no_shows_window_keys: set[str] = set()
+    late_cancels_window_keys: set[str] = set()
+    no_shows_total_keys: set[str] = set()
+    late_cancels_total_keys: set[str] = set()
     client_session_counts_window: dict[str, int] = defaultdict(int)
     client_session_counts_total: dict[str, int] = defaultdict(int)
+    seen_client_session_total: set[tuple[str, str]] = set()
+    seen_client_session_window: set[tuple[str, str]] = set()
 
     for booking in bookings:
         status = booking.get("status")
         outcome = booking.get("outcome_status")
         starts_at = _parse_dt(booking.get("starts_at"))
         in_window = bool(starts_at and starts_at >= window_start)
+        session_key = str(booking.get("group_session_id") or booking.get("id") or "")
 
         is_completed_attended = status == "completed" and outcome in ATTENDED_OUTCOMES
         if is_completed_attended:
-            completed_total += 1
+            completed_total_keys.add(session_key)
             consumer_id = booking.get("consumer_id")
-            if consumer_id:
+            if consumer_id and (consumer_id, session_key) not in seen_client_session_total:
+                seen_client_session_total.add((consumer_id, session_key))
                 client_session_counts_total[consumer_id] += 1
             if outcome in GOOD_OUTCOMES:
-                good_sessions_total += 1
+                good_sessions_total_keys.add(session_key)
             if in_window:
-                sessions_window += 1
-                if consumer_id:
+                sessions_window_keys.add(session_key)
+                if consumer_id and (consumer_id, session_key) not in seen_client_session_window:
+                    seen_client_session_window.add((consumer_id, session_key))
                     client_session_counts_window[consumer_id] += 1
 
         if outcome == "coach_no_show":
-            no_shows_total += 1
+            no_shows_total_keys.add(session_key)
             if in_window:
-                no_shows_window += 1
+                no_shows_window_keys.add(session_key)
 
         for cancel in cancellations_by_booking.get(booking.get("id", ""), []):
+            if cancel.get("cancellation_kind") in {"group_min_not_met", "group_reduced_opt_out"}:
+                continue
             cancelled_at = _parse_dt(cancel.get("created_at"))
             if (
                 cancel.get("cancelled_by") == coach_id
@@ -362,10 +369,18 @@ def compute_coach_window_metrics(
                 and cancelled_at is not None
                 and cancelled_at > starts_at - timedelta(hours=24)
             ):
-                late_cancels_total += 1
+                late_cancels_total_keys.add(session_key)
                 if in_window:
-                    late_cancels_window += 1
+                    late_cancels_window_keys.add(session_key)
                 break
+
+    completed_total = len(completed_total_keys)
+    good_sessions_total = len(good_sessions_total_keys)
+    sessions_window = len(sessions_window_keys)
+    no_shows_window = len(no_shows_window_keys)
+    late_cancels_window = len(late_cancels_window_keys)
+    no_shows_total = len(no_shows_total_keys)
+    late_cancels_total = len(late_cancels_total_keys)
 
     reliability_denom = sessions_window + late_cancels_window + no_shows_window
     reliability_window = (
@@ -1065,7 +1080,7 @@ async def evaluate_and_persist_coach(
     coach_rows, state_rows, bookings, reviews, booking_requests, has_sanction, savings_cents, (_, coach_dtypes) = await asyncio.gather(
         db.select("coach_profiles", select="user_id,verification_status,created_at,updated_at", user_id=f"eq.{coach_id}", limit="1"),
         db.select("coach_recognition_states", coach_id=f"eq.{coach_id}", limit="1"),
-        db.select("bookings", select="id,consumer_id,status,outcome_status,starts_at", coach_id=f"eq.{coach_id}"),
+        db.select("bookings", select="id,consumer_id,group_session_id,status,outcome_status,starts_at", coach_id=f"eq.{coach_id}"),
         db.select(
             "reviews",
             select="id,author_id,rating,target_role,published,moderation_status,revealed_at,created_at",
@@ -1083,7 +1098,7 @@ async def evaluate_and_persist_coach(
     coach = coach_rows[0]
     booking_ids = [item["id"] for item in bookings if item.get("id")]
     cancellations = (
-        await db.select("cancellations", select="booking_id,cancelled_by,created_at", booking_id=f"in.({','.join(booking_ids)})")
+        await db.select("cancellations", select="booking_id,cancelled_by,created_at,cancellation_kind", booking_id=f"in.({','.join(booking_ids)})")
         if booking_ids
         else []
     )

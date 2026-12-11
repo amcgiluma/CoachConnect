@@ -1,0 +1,209 @@
+.admin-group-stack {
+  display: grid;
+  gap: 18px;
+  margin-top: 20px;
+}
+
+.admin-group-loading {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.admin-group-card {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.admin-group-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-group-card-head svg {
+  width: 18px;
+  height: 18px;
+  color: var(--acid-deep);
+}
+
+.admin-group-card-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.admin-group-finance-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.admin-group-hero-kpi {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+
+.admin-group-hero-kpi span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.admin-group-hero-kpi strong {
+  font-family: var(--display);
+  font-size: 1.85rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.admin-group-hero-kpi.is-negative strong {
+  color: var(--danger-ink);
+}
+
+.admin-group-hero-kpi small {
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.admin-group-secondary-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.admin-group-secondary-metrics div {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.admin-group-secondary-metrics dt {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.admin-group-secondary-metrics dd {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-group-secondary-metrics dd svg {
+  width: 14px;
+  height: 14px;
+  color: var(--acid-deep);
+}
+
+.admin-group-refunds-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-group-refunds-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.admin-group-refunds-table th,
+.admin-group-refunds-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.admin-group-refunds-table th {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.admin-group-form {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-group-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.admin-group-form fieldset {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+
+.admin-group-form legend {
+  padding: 0 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-group-triple {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.admin-group-double {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.admin-group-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-group-form label span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.admin-group-form input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--control-border);
+  border-radius: 9px;
+  background: var(--control-fill);
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.admin-group-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 780px) {
+  .admin-group-finance-layout {
+    grid-template-columns: 1fr;
+  }
+}

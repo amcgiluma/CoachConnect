@@ -4,6 +4,8 @@ import {
   Languages,
   MapPin,
   SlidersHorizontal,
+  UserRound,
+  Users,
 } from 'lucide-react'
 import type { Category } from './data'
 import type { CatalogIcon } from './components/icons/iconCatalog'
@@ -12,7 +14,7 @@ import { getTrainingIcon } from './components/icons/trainingIcons'
 export type QuestionnaireOption = { label: string; icon: CatalogIcon }
 export type QuestionnaireStep = {
   title: string
-  key: 'subcategory' | 'mode' | 'city' | 'budget' | 'language'
+  key: 'subcategory' | 'format' | 'mode' | 'city' | 'budget' | 'language'
   kind?: 'options' | 'location'
   options: QuestionnaireOption[]
 }
@@ -29,6 +31,15 @@ const disciplineTitles: Record<string, string> = {
 }
 
 const commonSteps: QuestionnaireStep[] = [
+  {
+    title: '¿Prefieres entrenar solo o en grupo?',
+    key: 'format',
+    options: [
+      { label: 'Individual', icon: UserRound },
+      { label: 'Grupal', icon: Users },
+      { label: 'Me da igual', icon: SlidersHorizontal },
+    ],
+  },
   { title: '¿Cómo quieres entrenar?', key: 'mode', options: [{ label: 'Online', icon: Globe2 }, { label: 'Presencial', icon: MapPin }, { label: 'Me da igual', icon: SlidersHorizontal }] },
   { title: '¿Dónde quieres entrenar?', key: 'city', kind: 'location', options: [] },
   { title: '¿Qué presupuesto tienes por sesión?', key: 'budget', options: ['Hasta 25 €', 'Hasta 35 €', 'Hasta 50 €', 'Flexible'].map((label) => ({ label, icon: CircleDollarSign })) },

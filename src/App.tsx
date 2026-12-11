@@ -7,11 +7,12 @@ import {
   AlertCircle, ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Images, Inbox, Languages,
   LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
-  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
+  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Users, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
+import { AdminGroupSettings } from './components/AdminGroupSettings'
 import { AdminMatching } from './components/AdminMatching'
 import { AdminWorkspace, getAdminSection } from './components/AdminWorkspace'
 import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
@@ -39,11 +40,19 @@ import { HelpDialog } from './components/HelpDialog'
 import { MilestoneBadge, PublicFeaturedBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
 import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
 import { ServiceWizard } from './components/ServiceWizard'
+import { GroupSessionPicker } from './components/GroupSessionPicker'
+import { GroupSessionsManager } from './components/GroupSessionsManager'
 import { TrainingCoverMedia } from './components/TrainingCoverMedia'
 import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components/useProTabsStore'
 import { getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
+import {
+  createGroupSeatCheckout,
+  fetchPublicCoachGroupSessions,
+  formatShortDateTime,
+  type GroupSessionItem,
+} from './lib/groupSessions'
 import { clearAuthReturn, pendingAuthReturn, rememberAuthReturn } from './lib/authReturn'
 import { categoryImageSize, getCategoryVisual, getTrainingCoverVisual } from './lib/media'
 import type { ServiceCoverDraft } from './lib/serviceCover'
@@ -111,6 +120,12 @@ type MatchApiCoach = {
     price_cents: number
     package_size: number
     offer_type: CoachService['offerType']
+    service_format?: 'individual' | 'group'
+    min_participants?: number | null
+    max_participants?: number | null
+    next_group_session_at?: string | null
+    next_group_seats_left?: number | null
+    upcoming_group_sessions_count?: number
     recurring_schedule_mode?: CoachService['recurringScheduleMode'] | null
     cadence_weeks?: number | null
     cover_url?: string | null
@@ -202,6 +217,11 @@ type CoachServiceRecord = {
   regular_price_cents?: number | null
   package_size: number
   active: boolean
+  service_format?: 'individual' | 'group'
+  min_participants?: number | null
+  max_participants?: number | null
+  group_min_check_hours?: number | null
+  group_final_confirm_hours?: number | null
   offer_type: 'single' | 'flex_pack' | 'recurring_plan'
   booking_mode: 'instant' | 'request'
   acceptance_window_hours?: number
@@ -269,7 +289,19 @@ type BookingRecord = {
   coach_id?: string
   outcome_status?: string | null
   outcome_finalized_at?: string | null
-  coach_services?: { name?: string; description?: string; duration_minutes?: number; mode?: Mode; location_policy?: string; public_area_label?: string | null } | null
+  group_session_id?: string | null
+  accept_reduced_group?: boolean
+  group_sessions?: {
+    id: string
+    status: string
+    min_participants: number
+    max_participants: number
+    min_check_at: string
+    final_confirm_at: string
+    coach_decision?: string | null
+    video_url?: string | null
+  } | null
+  coach_services?: { name?: string; description?: string; duration_minutes?: number; mode?: Mode; location_policy?: string; public_area_label?: string | null; service_format?: 'individual' | 'group'; min_participants?: number | null; max_participants?: number | null } | null
   profiles?: { display_name?: string } | null
   coach_profiles?: { headline?: string; profiles?: { display_name?: string } | null } | null
   session_reports?: Array<{ id: string; author_id: string; outcome: string }>
@@ -388,6 +420,12 @@ const coachFromMatch = (row: MatchApiCoach): Coach => ({
     duration: row.training.duration_minutes ?? undefined,
     packageSize: row.training.package_size,
     offerType: row.training.offer_type,
+    serviceFormat: row.training.service_format || 'individual',
+    minParticipants: row.training.min_participants ?? null,
+    maxParticipants: row.training.max_participants ?? null,
+    nextGroupSessionAt: row.training.next_group_session_at ?? null,
+    nextGroupSeatsLeft: row.training.next_group_seats_left ?? null,
+    upcomingGroupSessionsCount: row.training.upcoming_group_sessions_count ?? 0,
     recurringScheduleMode: row.training.recurring_schedule_mode ?? undefined,
     cadenceWeeks: row.training.cadence_weeks,
     mode: row.mode,
@@ -416,6 +454,11 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
       regularPrice: item.regular_price_cents ? item.regular_price_cents / 100 : undefined,
       duration: item.duration_minutes,
       packageSize: item.package_size,
+      serviceFormat: item.service_format || 'individual',
+      minParticipants: item.min_participants ?? null,
+      maxParticipants: item.max_participants ?? null,
+      groupMinCheckHours: item.group_min_check_hours ?? null,
+      groupFinalConfirmHours: item.group_final_confirm_hours ?? null,
       offerType: item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single'),
       bookingMode: item.booking_mode || 'instant',
       requestBookingNoticeMinutes: item.request_booking_notice_minutes ?? 2160,
@@ -1257,9 +1300,15 @@ function Results() {
   const mode = requestedMode === 'Online' || (!requestedMode && search.get('city')?.startsWith('Cualquier'))
     ? 'online'
     : requestedMode === 'Presencial' ? 'presencial' : 'all'
+  const requestedFormat = search.get('format')
+  const formatFilter: 'all' | 'individual' | 'group' = requestedFormat === 'Grupal' || requestedFormat === 'group'
+    ? 'group'
+    : requestedFormat === 'Individual' || requestedFormat === 'individual'
+      ? 'individual'
+      : 'all'
   const category = search.get('category') || 'fitness'
   const buildSearchPayload = useCallback(
-    (targetMode: 'all' | 'online' | 'presencial'): SearchPayload => {
+    (targetMode: 'all' | 'online' | 'presencial', targetFormat: 'all' | 'individual' | 'group' = formatFilter): SearchPayload => {
       const rawBudget = search.get('budget')
       const language = search.get('language')
       return {
@@ -1267,14 +1316,15 @@ function Results() {
         subcategory: search.get('subcategory'),
         city: search.get('city')?.startsWith('Cualquier') ? undefined : search.get('city'),
         mode: targetMode === 'all' ? undefined : targetMode,
+        format: targetFormat === 'all' ? undefined : targetFormat,
         max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
         languages: language === 'Español' ? ['es'] : language === 'Inglés' ? ['en'] : [],
         search_session_id: searchSessionId,
       }
     },
-    [category, search, searchSessionId],
+    [category, formatFilter, search, searchSessionId],
   )
-  const payload = buildSearchPayload(mode)
+  const payload = buildSearchPayload(mode, formatFilter)
   const currentSearchKey = searchCacheKey(payload)
   const initialSearch = getCachedSearch<MatchApiResponse>(payload)
   const [items, setItems] = useState<Coach[]>(() => (initialSearch ? initialSearch.items.map(coachFromMatch) : []))
@@ -1398,7 +1448,11 @@ function Results() {
   const resultsParams = new URLSearchParams(search)
   resultsParams.set('sid', searchSessionId)
   const resultsPath = `/buscar?${resultsParams}`
-  const trainingPath = (coach: Coach) => `/entrenadores/${coach.id}${coach.training?.id ? `?training=${encodeURIComponent(coach.training.id)}` : ''}`
+  const trainingPath = (coach: Coach) => {
+    if (!coach.training?.id) return `/entrenadores/${coach.id}`
+    const groupSuffix = coach.training.serviceFormat === 'group' ? '&group=1' : ''
+    return `/entrenadores/${coach.id}?training=${encodeURIComponent(coach.training.id)}${groupSuffix}`
+  }
   return (
     <section className="results-screen">
       <div className="results-head">
@@ -1456,6 +1510,33 @@ function Results() {
                 const next = new URLSearchParams(current)
                 next.set('sid', searchSessionId)
                 next.set('mode', text)
+                return next
+              })}
+            >
+              {TabIcon && <TabIcon aria-hidden="true" />}
+              {text}
+            </button>
+          ))}
+        </div>
+        <div className="mode-tabs" role="group" aria-label="Formato">
+          {(
+            [
+              ['all', 'Todos', null],
+              ['individual', 'Individual', UserRound],
+              ['group', 'Grupal', Users],
+            ] as const
+          ).map(([value, text, TabIcon]) => (
+            <button
+              key={value}
+              className={formatFilter === value ? 'active' : ''}
+              aria-pressed={formatFilter === value}
+              onMouseEnter={() => prefetchSearch(buildSearchPayload(mode, value))}
+              onFocus={() => prefetchSearch(buildSearchPayload(mode, value))}
+              onClick={() => setSearch((current) => {
+                const next = new URLSearchParams(current)
+                next.set('sid', searchSessionId)
+                if (value === 'all') next.delete('format')
+                else next.set('format', text)
                 return next
               })}
             >
@@ -1538,6 +1619,15 @@ function modeIcon(mode: Mode) {
 }
 
 function trainingFormat(training: CoachService) {
+  if (training.serviceFormat === 'group') {
+    const capacity = training.minParticipants && training.maxParticipants
+      ? `${training.minParticipants}–${training.maxParticipants} pers.`
+      : 'En grupo'
+    const schedule = training.nextGroupSessionAt
+      ? `Próxima: ${formatShortDateTime(training.nextGroupSessionAt)}${training.nextGroupSeatsLeft != null ? ` · ${training.nextGroupSeatsLeft === 1 ? '1 plaza libre' : `${training.nextGroupSeatsLeft} plazas libres`}` : ''}`
+      : 'Plazas individuales con fechas programadas.'
+    return { Icon: Users, label: `Grupal · ${capacity}`, schedule, tone: 'group' as const }
+  }
   const count = training.packageSize || 1
   if (training.offerType === 'recurring_plan') {
     const schedule = training.recurringScheduleMode === 'flexible'
@@ -1616,7 +1706,7 @@ function TrainingCard({ coach, to, resultsPath, score, breakdown }: { coach: Coa
             {training && (
               <div className="training-result-price">
                 <strong>{euroPrice.format(training.price)}</strong>
-                <small>{sessions > 1 ? 'total' : 'por sesión'}</small>
+                <small>{training.serviceFormat === 'group' ? 'por plaza' : sessions > 1 ? 'total' : 'por sesión'}</small>
                 {sessions > 1 && <small className="training-unit-price">{euroPrice.format(coach.price)} por sesión</small>}
               </div>
             )}
@@ -1757,6 +1847,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const [profileSearch] = useSearchParams()
   const packageId = profileSearch.get('package')
   const trainingId = profileSearch.get('training')
+  const requestedGroupSessionId = profileSearch.get('session')
   const requestedServiceId = packageId ? profileSearch.get('service') : trainingId
   const location = useLocation()
   const navigate = useNavigate()
@@ -1801,7 +1892,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     return () => controller.abort()
   }, [user?.id, quoteServiceId, packageId, preview, ownProfile, coachId, quoteRevision])
   const availableCredit = quoted && quoted.serviceId === quoteServiceId && quoted.userId === user?.id ? quoted.cents : 0
-  const slotServiceId = !preview && isRemoteCoach(coachId) && (packageId || selectedService?.offerType !== 'flex_pack')
+  const isGroupService = selectedService?.serviceFormat === 'group' && !packageId
+  const slotServiceId = !preview && isRemoteCoach(coachId) && !isGroupService && (packageId || selectedService?.offerType !== 'flex_pack')
     ? selectedService?.id
     : undefined
   const slotRequestKey = slotServiceId && `${coachId}/${slotServiceId}`
@@ -1811,6 +1903,46 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const [chatOpen, setChatOpen] = useState(false)
   const [availability, setAvailability] = useState<{ key: string; items: AvailableSlot[]; failed?: boolean } | null>(null)
   const [slotRetry, setSlotRetry] = useState(0)
+  const [groupSessionsState, setGroupSessionsState] = useState<{
+    key: string
+    items: GroupSessionItem[]
+    loading: boolean
+    failed: boolean
+  }>({ key: '', items: [], loading: false, failed: false })
+  const [selectedGroupSessionId, setSelectedGroupSessionId] = useState(requestedGroupSessionId || '')
+  const [acceptReducedGroup, setAcceptReducedGroup] = useState(false)
+  const [groupRetry, setGroupRetry] = useState(0)
+  const groupRequestKey = !preview && isRemoteCoach(coachId) && isGroupService && selectedService?.id
+    ? `${coachId}/${selectedService.id}/${user?.id || 'anon'}`
+    : ''
+  useEffect(() => {
+    if (!groupRequestKey || !selectedService?.id) return
+    let cancelled = false
+    setGroupSessionsState({ key: groupRequestKey, items: [], loading: true, failed: false })
+    fetchPublicCoachGroupSessions(coachId, selectedService.id, Boolean(user))
+      .then((data) => {
+        if (cancelled) return
+        setGroupSessionsState({ key: groupRequestKey, items: data.items, loading: false, failed: false })
+        setSelectedGroupSessionId((current) => {
+          if (requestedGroupSessionId && data.items.some((item) => item.id === requestedGroupSessionId)) {
+            return requestedGroupSessionId
+          }
+          if (current && data.items.some((item) => item.id === current)) return current
+          const firstOpen = data.items.find((item) => item.seats_remaining > 0 || item.my_booking_id)
+          return firstOpen?.id || data.items[0]?.id || ''
+        })
+      })
+      .catch(() => {
+        if (!cancelled) setGroupSessionsState({ key: groupRequestKey, items: [], loading: false, failed: true })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [coachId, groupRequestKey, groupRetry, requestedGroupSessionId, selectedService?.id, user])
+  const groupSessions = groupSessionsState.key === groupRequestKey ? groupSessionsState.items : []
+  const groupLoading = Boolean(groupRequestKey && (groupSessionsState.key !== groupRequestKey || groupSessionsState.loading))
+  const groupFailed = groupSessionsState.key === groupRequestKey && groupSessionsState.failed
+  const selectedGroupSession = groupSessions.find((item) => item.id === selectedGroupSessionId) || null
   const cachedSlots = slotServiceId && slotRequestKey
     ? getCachedCoachSlots<{ items: AvailableSlot[] }>(coachId, slotServiceId)
     : undefined
@@ -1991,6 +2123,37 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     const selected = selectedService
     if (!selected) return toast.error('Este entrenador aún no tiene servicios disponibles.')
     if (isRemoteCoach(coach.id) && !selected.id) return toast.error('No pudimos cargar este servicio. Actualiza la página e inténtalo de nuevo.')
+    if (isGroupService) {
+      if (!selectedGroupSession) return toast.error('Elige primero una sesión grupal.')
+      if (selectedGroupSession.my_booking_id) {
+        navigate('/reservas')
+        return
+      }
+      if (selectedGroupSession.seats_remaining <= 0) return toast.error('Esta sesión grupal está completa.')
+      setBusy(true)
+      try {
+        const result = await createGroupSeatCheckout(selectedGroupSession.id, {
+          accept_reduced_group: acceptReducedGroup,
+          meeting_provider: coach.videoProvider || 'meet',
+          credit_cents: useCredit ? availableCredit : 0,
+          ...(profileSearch.get('source')?.match(/^home_(featured|rising)$/) && profileSearch.get('session') ? {
+            showcase_kind: profileSearch.get('source')!.slice(5) as 'featured' | 'rising',
+            showcase_session: profileSearch.get('session') || undefined,
+          } : {}),
+        })
+        if (result.checkout_url) window.location.assign(result.checkout_url)
+        else {
+          toast.success('Plaza reservada. El pago queda pendiente.')
+          setGroupRetry((count) => count + 1)
+        }
+      } catch (error) {
+        if (useCredit) refreshQuote(value => value + 1)
+        toast.error(error instanceof Error ? error.message : 'No se pudo reservar la plaza')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     if (flexibleRecurring && recurringSlots.length !== selected.packageSize) {
       return toast.error(`Elige las ${selected.packageSize} fechas del plan antes de continuar.`)
     }
@@ -2095,10 +2258,10 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         {!preview && (
           <ShareReferralButton
             path={trainingLead && selectedService?.id
-              ? `/entrenadores/${coach.id}?training=${encodeURIComponent(selectedService.id)}`
+              ? `/entrenadores/${coach.id}?training=${encodeURIComponent(selectedService.id)}${isGroupService ? `&group=1${selectedGroupSession ? `&session=${encodeURIComponent(selectedGroupSession.id)}` : ''}` : ''}`
               : `/entrenadores/${coach.id}`}
             title={trainingLead && selectedService ? `${selectedService.name} · ${coach.name}` : coach.name}
-            label={trainingLead ? 'Compartir entrenamiento' : 'Compartir perfil'}
+            label={trainingLead ? (isGroupService ? 'Compartir sesión grupal' : 'Compartir entrenamiento') : 'Compartir perfil'}
           />
         )}
       </div>
@@ -2243,9 +2406,11 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 <strong>{packageId ? '0 €' : euroPrice.format(selectedService.price - (useCredit ? availableCredit / 100 : 0))}</strong>
                 {!packageId && (
                   <span className="price-explanation">
-                    {(selectedService.packageSize || 1) > 1
-                      ? `Total · ${euroPrice.format(pricePerSession ?? selectedService.price)} por sesión`
-                      : 'Por sesión'}
+                    {isGroupService
+                      ? 'Por plaza'
+                      : (selectedService.packageSize || 1) > 1
+                        ? `Total · ${euroPrice.format(pricePerSession ?? selectedService.price)} por sesión`
+                        : 'Por sesión'}
                   </span>
                 )}
               </div>
@@ -2257,7 +2422,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                       Caduca a los {selectedService.expiryDays} días.
                     </span>
                   )}
-                  {!profileLoading && (
+                  {!profileLoading && !isGroupService && (
                     <>
                       <span className="booking-policy-item">
                         {trainingLead ? 'Cancelación hasta 24 h antes' : `${selectedService.name} · cancelación hasta 24 h antes`}
@@ -2272,7 +2437,26 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 </div>
               )}
             </div>
-            {!preview && requiresSchedule && (
+            {!preview && isGroupService && (
+              <div className="booking-calendar-section">
+                <p className="calendar-heading">Próximas sesiones</p>
+                <GroupSessionPicker
+                  sessions={groupSessions}
+                  loading={groupLoading}
+                  failed={groupFailed}
+                  selectedId={selectedGroupSessionId}
+                  acceptReducedGroup={acceptReducedGroup}
+                  disabled={busy || ownProfile}
+                  onSelect={(nextId) => {
+                    setSelectedGroupSessionId(nextId)
+                    setAcceptReducedGroup(false)
+                  }}
+                  onToggleReduced={setAcceptReducedGroup}
+                  onRetry={() => setGroupRetry((count) => count + 1)}
+                />
+              </div>
+            )}
+            {!preview && !isGroupService && requiresSchedule && (
               <div className="booking-calendar-section">
                 <p className="calendar-heading">
                   {flexibleRecurring ? 'Elige todas las fechas del plan' : selectedService?.offerType === 'recurring_plan' ? 'Horarios libres para toda la serie' : 'Horarios disponibles'}
@@ -2321,9 +2505,9 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             <div className="booking-actions-stack">
               {availableCredit > 0 && <label className="loyalty-redeem"><input type="checkbox" checked={useCredit} disabled={busy}
                 onChange={event => setUseCredit(event.target.checked)} />Usar {euroPrice.format(availableCredit / 100)} de mi saldo</label>}
-              <Button className="full-button" onClick={reserve} disabled={profileLoading || preview || ownProfile || busy || !coach.verified || (requiresSchedule && (slotsLoading || (flexibleRecurring ? !slots.length : !selectedSlot))) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize)}>
+              <Button className="full-button" onClick={reserve} disabled={profileLoading || preview || ownProfile || busy || !coach.verified || (isGroupService ? (groupLoading || !selectedGroupSession || (!selectedGroupSession.my_booking_id && selectedGroupSession.seats_remaining <= 0)) : (requiresSchedule && (slotsLoading || (flexibleRecurring ? !slots.length : !selectedSlot))) || (flexibleRecurring && recurringSlots.length !== selectedService?.packageSize))}>
                 {busy && <LoaderCircle className="spin" aria-hidden="true" />}
-                {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? 'Reservar plan y pagar' : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar clase y pagar') : 'Pendiente de verificación'}
+                {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : isGroupService ? (selectedGroupSession?.my_booking_id ? 'Ver mi reserva' : 'Reservar plaza y pagar') : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? 'Reservar plan y pagar' : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar clase y pagar') : 'Pendiente de verificación'}
                 {!busy && !preview && !ownProfile && coach.verified && <ArrowRight aria-hidden="true" />}
               </Button>
               <button className="chat-cta" onClick={contact} disabled={profileLoading || preview || ownProfile}>
@@ -2526,7 +2710,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                       </button>
                       {!preview && item.id && (
                         <ShareReferralButton
-                          path={`/entrenadores/${coach.id}?training=${encodeURIComponent(item.id)}`}
+                          path={`/entrenadores/${coach.id}?training=${encodeURIComponent(item.id)}${item.serviceFormat === 'group' ? '&group=1' : ''}`}
                           title={`${item.name} · ${coach.name}`}
                           ariaLabel={`Compartir ${item.name}`}
                           compact
@@ -3838,7 +4022,23 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
               const ownReview = item.reviews?.some((review: any) => review.author_id === user.id)
               const startsAt = new Date(item.starts_at).getTime()
               const endsAt = new Date(item.ends_at).getTime()
-              const canCancel = ['pending_payment', 'confirmed'].includes(item.status) && startsAt - clock >= 86400000
+              const isGroupBooking = Boolean(item.group_session_id)
+              const groupCutoff = item.group_sessions?.min_check_at ? new Date(item.group_sessions.min_check_at).getTime() : startsAt - 86400000
+              const canCancel = ['pending_payment', 'confirmed'].includes(item.status) && (
+                isGroupBooking ? clock < groupCutoff : startsAt - clock >= 86400000
+              )
+              const groupStatusLabels: Record<string, string> = {
+                open: 'Pendiente de mínimo',
+                awaiting_coach_decision: 'Decisión del entrenador',
+                confirmed: 'Grupo confirmado',
+                confirmed_reduced: 'Grupo reducido',
+                cancelled_min_not_met: 'Cancelada sin mínimo',
+                cancelled_by_coach: 'Cancelada por entrenador',
+                completed: 'Completada',
+              }
+              const groupStateBadge = isGroupBooking && item.group_sessions?.status
+                ? (groupStatusLabels[item.group_sessions.status] || '')
+                : ''
               const inProgress = item.status === 'confirmed' && startsAt <= clock && endsAt > clock
               const attended = ['attended', 'attended_with_issues', 'assumed_attended'].includes(item.outcome_status || '')
               const statusLabel = item.status === 'cancelled'
@@ -3883,7 +4083,14 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                       </span>
                     </div>
                     <div>
-                      <p className="booking-status">{statusLabel}</p>
+                      <p className="booking-status">
+                        {statusLabel}
+                        {isGroupBooking && (
+                          <span className="booking-group-tag">
+                            <Users aria-hidden="true" /> Grupal{groupStateBadge ? ` · ${groupStateBadge}` : ''}
+                          </span>
+                        )}
+                      </p>
                       <h3>{item.coach_profiles?.profiles?.display_name || 'Entrenador CoachConnect'}</h3>
                       <span>
                         {item.coach_services?.name}
@@ -5850,10 +6057,15 @@ function ServicesForm({
   const [busy, setBusy] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [modeFilter, setModeFilter] = useState<'all' | Mode>('all')
-  const [offerFilter, setOfferFilter] = useState<'all' | 'single' | 'flex_pack' | 'recurring_plan'>('all')
+  const [offerFilter, setOfferFilter] = useState<'all' | 'single' | 'group' | 'flex_pack' | 'recurring_plan'>('all')
   const [editorTarget, setEditorTarget] = useState<HTMLElement | null>(null)
   const [pendingDelete, setPendingDelete] = useState<CoachServiceRecord | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [groupRefreshToken, setGroupRefreshToken] = useState(0)
+  const groupServicesCount = useMemo(
+    () => services.filter((item) => item.service_format === 'group').length,
+    [services],
+  )
 
   useEffect(() => {
     void store.loadCatalog()
@@ -5921,6 +6133,7 @@ function ServicesForm({
       setServices((items) =>
         editing ? items.map((current) => (current.id === item.id ? item : current)) : [...items, item],
       )
+      setGroupRefreshToken((n) => n + 1)
       setEditing(null)
       setFormOpen(false)
       toast.success(editing ? 'Servicio actualizado' : 'Servicio añadido')
@@ -5962,7 +6175,7 @@ function ServicesForm({
   const normalizedQuery = normalizeSearchText(searchQuery)
   const visibleServices = services.filter((item) => {
     if (modeFilter !== 'all' && item.mode !== modeFilter) return false
-    const effectiveOffer = item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single')
+    const effectiveOffer = item.service_format === 'group' ? 'group' : (item.offer_type || (item.package_size > 1 ? 'flex_pack' : 'single'))
     if (offerFilter !== 'all' && effectiveOffer !== offerFilter) return false
     if (!normalizedQuery) return true
     const spec = specialtyById.get(item.category_id)
@@ -5976,14 +6189,14 @@ function ServicesForm({
     <section className="services-manager">
       <div className="section-title services-heading">
         <h2 className="form-title">Servicios y precios</h2>
-        {!formOpen && (agendaLink || (
+        {!formOpen && (
           <Button onClick={openCreate}>
             <Plus aria-hidden="true" /> Nueva oferta
           </Button>
-        ))}
+        )}
       </div>
 
-      {agendaLink && <p>Guarda al menos una franja horaria para crear un servicio.</p>}
+      {agendaLink && <p>Puedes crear entrenamientos grupales ya mismo, o guardar franjas en Agenda para sesiones individuales.</p>}
 
       {store.catalogError && (
         <p className="form-error" role="alert">
@@ -5991,7 +6204,7 @@ function ServicesForm({
         </p>
       )}
 
-      {formOpen && (editing || !agendaLink) && (
+      {formOpen && (
         <PortalTo target={editing ? editorTarget : null} waitForTarget={Boolean(editing)}>
           <ServiceWizard
             key={editing?.id || 'new-service'}
@@ -5999,6 +6212,7 @@ function ServicesForm({
             editing={editing}
             busy={busy}
             canCancel={services.length > 0}
+            groupOnlyAllowed={Boolean(agendaLink)}
             onCancel={() => {
               setEditing(null)
               setFormOpen(false)
@@ -6036,6 +6250,7 @@ function ServicesForm({
                 >
                   <option value="all">Todos los formatos</option>
                   <option value="single">Sesión individual</option>
+                  <option value="group">Grupal</option>
                   <option value="flex_pack">Bono flexible</option>
                   <option value="recurring_plan">Plan de sesiones</option>
                 </select>
@@ -6066,11 +6281,14 @@ function ServicesForm({
                 : item.categories?.name_es || null
               const totalEur = item.price_cents / 100
               const perSessionEur = item.package_size > 1 ? totalEur / item.package_size : null
-              const offerFormatLabel = item.offer_type === 'recurring_plan'
-                ? `${item.recurring_schedule_mode === 'flexible' ? 'Plan flexible' : `Serie ${item.cadence_weeks === 2 ? 'quincenal' : 'semanal'}`} de ${item.package_size} sesiones`
-                : item.offer_type === 'flex_pack' || item.package_size > 1
-                  ? `Bono de ${item.package_size} sesiones`
-                  : 'Sesión individual'
+              const isGroupOffer = item.service_format === 'group'
+              const offerFormatLabel = isGroupOffer
+                ? `Grupal · ${item.min_participants || 2}–${item.max_participants || 8} pers.`
+                : item.offer_type === 'recurring_plan'
+                  ? `${item.recurring_schedule_mode === 'flexible' ? 'Plan flexible' : `Serie ${item.cadence_weeks === 2 ? 'quincenal' : 'semanal'}`} de ${item.package_size} sesiones`
+                  : item.offer_type === 'flex_pack' || item.package_size > 1
+                    ? `Bono de ${item.package_size} sesiones`
+                    : 'Sesión individual'
               return (
                 <Fragment key={item.id}>
                   <article className={item.cover_thumb_url || item.cover_url ? 'has-cover' : ''}>
@@ -6083,7 +6301,7 @@ function ServicesForm({
                       />
                     ) : (
                       <div className="service-manager-icon" aria-hidden="true">
-                        {item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}
+                        {isGroupOffer ? <Users /> : item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}
                       </div>
                     )}
                     <div className="service-manager-copy">
@@ -6101,15 +6319,21 @@ function ServicesForm({
                       <p>{item.description || 'Sin descripción todavía.'}</p>
                       <div className="service-facts">
                         <span>{offerFormatLabel}</span>
-                        <span>{item.booking_mode === 'request' ? 'Con aprobación' : 'Reserva inmediata'}</span>
+                        {!isGroupOffer && <span>{item.booking_mode === 'request' ? 'Con aprobación' : 'Reserva inmediata'}</span>}
                         <span>{item.duration_minutes} min</span>
                         <span>{item.mode === 'hibrido' ? 'Híbrido' : item.mode === 'presencial' ? 'Presencial' : 'Online'}</span>
-                        {item.expiry_days && <span>Caduca en {item.expiry_days} días</span>}
-                        <span>{formatServiceWeekdays(item.available_weekdays || [0, 1, 2, 3, 4, 5, 6])}</span>
-                        <span>{formatServiceHours(item.available_start_time, item.available_end_time)}</span>
+                        {!isGroupOffer && item.expiry_days && <span>Caduca en {item.expiry_days} días</span>}
+                        {isGroupOffer ? (
+                          <span>Mín. -{item.group_min_check_hours || 24} h · Cierre -{item.group_final_confirm_hours || 12} h</span>
+                        ) : (
+                          <>
+                            <span>{formatServiceWeekdays(item.available_weekdays || [0, 1, 2, 3, 4, 5, 6])}</span>
+                            <span>{formatServiceHours(item.available_start_time, item.available_end_time)}</span>
+                          </>
+                        )}
                         {item.mode !== 'online' && <span>{item.public_area_label || 'Lugar por acordar'}</span>}
-                        <span>Hasta {item.booking_window_days || 31} días</span>
-                        {item.booking_mode === 'request' && (
+                        {!isGroupOffer && <span>Hasta {item.booking_window_days || 31} días</span>}
+                        {!isGroupOffer && item.booking_mode === 'request' && (
                           <span>Antelación {Math.round((item.request_booking_notice_minutes || 2160) / 60)} h</span>
                         )}
                         <strong>
@@ -6117,8 +6341,11 @@ function ServicesForm({
                             style: 'currency',
                             currency: 'EUR',
                           })}
-                          {perSessionEur !== null &&
-                            ` (${perSessionEur.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}/sesión)`}
+                          {isGroupOffer
+                            ? '/plaza'
+                            : perSessionEur !== null
+                              ? ` (${perSessionEur.toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })}/sesión)`
+                              : ''}
                         </strong>
                       </div>
                     </div>
@@ -6164,6 +6391,11 @@ function ServicesForm({
           />
         )
       )}
+
+      <GroupSessionsManager
+        groupServicesCount={groupServicesCount}
+        refreshToken={groupRefreshToken}
+      />
 
       {pendingDelete && (
         <ConfirmDialog
@@ -7089,22 +7321,25 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       {(tab === 'showcases' || tab === 'loyalty') && <AdminPilotSettings key={tab} panel={tab} />}
       {tab === 'matching' && <AdminMatching />}
       {tab === 'business' && (
-        <div className="metric-grid">
-          <div>
-            <span>Reservas</span>
-            <strong>{bookings.length}</strong>
-            <small>{bookings.filter((item) => item.status === 'confirmed').length} confirmadas</small>
+        <>
+          <div className="metric-grid">
+            <div>
+              <span>Reservas</span>
+              <strong>{bookings.length}</strong>
+              <small>{bookings.filter((item) => item.status === 'confirmed').length} confirmadas</small>
+            </div>
+            <div>
+              <span>Volumen pagado</span>
+              <strong>{(payments.filter((item) => item.status === 'paid').reduce((sum, item) => sum + item.amount_cents, 0) / 100).toFixed(0)} €</strong>
+              <small>{payments.length} pagos</small>
+            </div>
+            <div>
+              <span>Comisión de plataforma</span>
+              <strong>{(payments.filter((item) => item.status === 'paid').reduce((sum, item) => sum + item.platform_fee_cents, 0) / 100).toFixed(0)} €</strong>
+            </div>
           </div>
-          <div>
-            <span>Volumen pagado</span>
-            <strong>{(payments.filter((item) => item.status === 'paid').reduce((sum, item) => sum + item.amount_cents, 0) / 100).toFixed(0)} €</strong>
-            <small>{payments.length} pagos</small>
-          </div>
-          <div>
-            <span>Comisión de plataforma</span>
-            <strong>{(payments.filter((item) => item.status === 'paid').reduce((sum, item) => sum + item.platform_fee_cents, 0) / 100).toFixed(0)} €</strong>
-          </div>
-        </div>
+          <AdminGroupSettings />
+        </>
       )}
     </AdminWorkspace>
   )

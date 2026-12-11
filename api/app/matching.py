@@ -118,7 +118,7 @@ def rank_coaches(
     requested_languages = {normalize_matching_language(item) for item in request.languages}
     city_applies = bool(request.city and request.mode != ServiceMode.online)
     criteria_count = (
-        1 + bool(requested_subcategory) + bool(request.mode) + city_applies
+        1 + bool(requested_subcategory) + bool(request.mode) + bool(request.format) + city_applies
         + (request.max_price is not None) + bool(requested_languages)
     )
     for coach in items:
@@ -152,6 +152,13 @@ def rank_coaches(
             else:
                 failed_filters.add("modalidad")
 
+        if request.format:
+            item_format = coach.training.service_format if coach.training else "individual"
+            if item_format == request.format:
+                reasons.append("Formato grupal" if request.format == "group" else "Formato individual")
+            else:
+                failed_filters.add("formato")
+
         if city_applies:
             if coach.city.casefold() == (request.city or "").casefold():
                 reasons.append("En tu zona")
@@ -181,7 +188,7 @@ def rank_coaches(
     eligible = [offer for offer in ranked if not offer.failed_filters]
     relaxed_filter = None
     if not eligible:
-        for criterion in ("zona", "modalidad", "presupuesto", "disciplina"):
+        for criterion in ("zona", "modalidad", "presupuesto", "formato", "disciplina"):
             eligible = [offer for offer in ranked if offer.failed_filters == {criterion}]
             if eligible:
                 relaxed_filter = criterion
