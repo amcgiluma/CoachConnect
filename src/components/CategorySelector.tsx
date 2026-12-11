@@ -110,7 +110,6 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     }
     function onWheel(event: WheelEvent) {
       if (!media.matches || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
-      if (!(event.target instanceof Node) || !rail.current?.contains(event.target)) return
       if (window.scrollY > 2) {
         lastPageScroll.current = performance.now()
         return

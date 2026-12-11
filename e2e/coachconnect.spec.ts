@@ -440,25 +440,38 @@ test('coloca destacados y nuevas promesas en columnas separadas y respeta el mov
   await expect(showcase.locator('[data-entry-animated]')).toHaveCount(0)
 })
 
-test('la rueda cambia la especialidad en el selector y baja al escaparate sobre la foto', async ({ page }, testInfo) => {
+test('la rueda recorre las especialidades sobre la foto y baja al escaparate tras la última', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1280', 'Se prueba con ratón de escritorio')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [featuredCoach] } }))
+  await page.route('**/api/v1/home/showcases/events', route => route.fulfill({ json: { ok: true } }))
   await page.reload()
   const scene = page.locator('.home-category-scene')
-  await page.getByRole('radio', { name: 'Fitness y fuerza', checked: true }).hover()
-  await page.mouse.wheel(0, 100)
-  const selected = page.getByRole('radio', { name: 'Artes marciales' })
-  await expect(selected).toHaveAttribute('aria-checked', 'true')
+  const categories = page.getByRole('radiogroup', { name: '¿Qué quieres entrenar?' }).getByRole('radio')
+  const coach = page.getByRole('link', { name: /Marta Ruiz/ })
+  await expect(coach).toBeAttached()
+  await expect(categories).toHaveCount(8)
+  await expect(categories.first()).toHaveAttribute('aria-checked', 'true')
+  await page.mouse.move(640, 400)
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+
+  for (let index = 1; index < await categories.count(); index++) {
+    await page.mouse.wheel(0, 100)
+    await expect(categories.nth(index)).toHaveAttribute('aria-checked', 'true')
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    // Let the wheel gesture end before starting the next one.
+    await page.waitForTimeout(280)
+  }
   await expect(scene).toHaveCSS('--photo-offset', '16px')
 
-  await scene.hover({ position: { x: 640, y: 400 } })
-  await page.mouse.wheel(0, 360)
+  await expect(coach).not.toBeInViewport()
+  await page.mouse.wheel(0, 500)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20)
   await expect(page.getByRole('heading', { name: 'Entrenadores destacados' })).toBeInViewport()
-  await page.mouse.wheel(0, -360)
+  await expect(coach).toBeInViewport()
+  await page.mouse.wheel(0, -500)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-  await expect(selected).toHaveAttribute('aria-checked', 'true')
+  await expect(categories.last()).toHaveAttribute('aria-checked', 'true')
 })
 
 test('avanza por inactividad y se detiene al volver al selector', async ({ page }, testInfo) => {
