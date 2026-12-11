@@ -385,9 +385,63 @@ test('oculta los escaparates vacíos y el enlace que lleva a ellos', async ({ pa
   await expect(page.locator('.question-screen')).toBeVisible()
 })
 
+test('coloca destacados y nuevas promesas en columnas separadas y respeta el movimiento reducido', async ({ page }) => {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...args) {
+      if (this.classList.contains('showcase-card')) this.setAttribute('data-entry-animated', '')
+      return animate.apply(this, args)
+    }
+  })
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: {
+    items: Array.from({ length: 10 }, (_, index) => ({
+      ...featuredCoach, coach_id: 'coach-' + index, name: 'Entrenador ' + (index + 1),
+      kind: index < 5 ? 'featured' : 'rising',
+    })),
+  } }))
+  await page.reload()
+  const showcase = page.locator('#home-featured')
+  const featured = page.getByRole('region', { name: 'Entrenadores destacados' }).getByRole('link')
+  const rising = page.getByRole('region', { name: 'Nuevas promesas' }).getByRole('link')
+  await expect(featured).toHaveCount(5)
+  await expect(rising).toHaveCount(5)
+  const first = await featured.first().boundingBox()
+  const second = await rising.first().boundingBox()
+  const nextFeatured = await featured.nth(1).boundingBox()
+  expect(first).not.toBeNull()
+  expect(second).not.toBeNull()
+  expect(nextFeatured!.x).toBe(first!.x)
+  expect(nextFeatured!.y).toBeGreaterThan(first!.y)
+  if (page.viewportSize()!.width >= 760) {
+    expect(second!.y).toBe(first!.y)
+    expect(second!.x).toBeGreaterThan(first!.x)
+  } else {
+    expect(second!.x).toBe(first!.x)
+    expect(second!.y).toBeGreaterThan(first!.y)
+  }
+  await featured.first().evaluate(card => {
+    window.scrollBy({ top: card.getBoundingClientRect().top - window.innerHeight + 48, behavior: 'instant' })
+  })
+  await expect(featured.first()).toHaveAttribute('data-entry-animated', '')
+  await expect(rising.last()).not.toHaveAttribute('data-entry-animated', '')
+  await rising.last().scrollIntoViewIfNeeded()
+  await expect(rising.last()).toHaveAttribute('data-entry-animated', '')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.reload()
+  await featured.first().focus()
+  await expect(featured.first()).toBeFocused()
+  await rising.last().scrollIntoViewIfNeeded()
+  await expect(rising.last()).toBeInViewport()
+  await expect(rising.last()).toHaveCSS('opacity', '1')
+  await expect(showcase.locator('[data-entry-animated]')).toHaveCount(0)
+})
+
 test('la rueda funciona en la foto y deja desplazarse al llegar al extremo', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-1280', 'Se prueba con ratón de escritorio')
-  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: [featuredCoach] } }))
+  let hasShowcases = false
+  await page.route('**/api/v1/home/showcases?*', route => route.fulfill({ json: { items: hasShowcases ? [featuredCoach] : [] } }))
   await page.reload()
   const scene = page.locator('.home-category-scene')
   await scene.hover()
@@ -395,21 +449,13 @@ test('la rueda funciona en la foto y deja desplazarse al llegar al extremo', asy
   await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeInViewport()
   await expect(scene).toHaveCSS('--photo-offset', '16px')
 
-  const last = page.getByRole('radio', { name: 'Bienestar aplicado' })
-  await last.click()
-  await scene.hover()
-  await expect(last).toHaveAttribute('aria-checked', 'true')
-  const prevented = await scene.evaluate((element) => !element.dispatchEvent(
-    Object.defineProperty(
-      new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }),
-      'timeStamp',
-      { value: performance.now() + 200 },
-    ),
-  ))
-  expect(prevented).toBe(false)
-
-  // Al bajar a destacados y volver a subir con la rueda, la página vuelve arriba del todo sin quedarse a medias
-  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+  hasShowcases = true
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Entrenadores destacados' })).toBeVisible()
+  const first = page.getByRole('radio', { name: 'Fitness y fuerza', checked: true })
+  await expect(first).toBeVisible()
+  await scene.hover({ position: { x: 640, y: 400 } })
+  await page.mouse.wheel(0, 360)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(20)
   await scene.hover({ position: { x: 640, y: 400 } })
   const preventedWhileScrolled = await scene.evaluate((element) => !element.dispatchEvent(
@@ -420,7 +466,7 @@ test('la rueda funciona en la foto y deja desplazarse al llegar al extremo', asy
     ),
   ))
   expect(preventedWhileScrolled).toBe(false)
-  await expect(last).toHaveAttribute('aria-checked', 'true')
+  await expect(first).toHaveAttribute('aria-checked', 'true')
 })
 
 test('avanza por inactividad y se detiene al volver al selector', async ({ page }, testInfo) => {

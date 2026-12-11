@@ -111,6 +111,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
     }
     function onWheel(event: WheelEvent) {
       if (!media.matches || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+      if (hasShowcases && event.target instanceof Node && !rail.current?.contains(event.target)) return
       if (window.scrollY > 2) {
         lastPageScroll.current = performance.now()
         return
@@ -158,7 +159,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       window.removeEventListener('scroll', onScroll)
       element.removeEventListener('wheel', onWheel)
     }
-  }, [categories.length, preview.index])
+  }, [categories.length, preview.index, hasShowcases])
 
   useEffect(() => {
     if (reducedMotion || !visible || !inView) return
@@ -280,7 +281,7 @@ export function CategorySelector({ categories, initialCategoryId, onSelect }: Ca
       onPointerDownCapture={() => setPlaying(false)}
     >
       <div
-        className={`home-category-scene${cueLit ? ' is-downward-active' : ''}`}
+        className={`home-category-scene${hasShowcases ? ' has-showcases' : ''}${cueLit ? ' is-downward-active' : ''}`}
         ref={scene}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}

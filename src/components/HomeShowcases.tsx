@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowUpRight, MapPin, Video } from 'lucide-react'
+import { ArrowRight, MapPin, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { CoachAvatar } from './CoachAvatar'
@@ -59,8 +59,11 @@ export function useHomeShowcases(userId: string | undefined, loading: boolean) {
   return userId === result.owner ? result : { items: [], session: '' }
 }
 
-function ShowcaseCard({ item, session }: { item: Placement; session: string }) {
+function ShowcaseCard({ item, session, offset }: { item: Placement; session: string; offset: number }) {
+  const tile = useRef<HTMLLIElement>(null)
   const link = useRef<HTMLAnchorElement>(null)
+  const arrival = useRef<Animation | null>(null)
+  const revealed = useRef(false)
   const { t } = useTranslation()
   const { kind, coach_id } = item
   function track(event: 'profile_click' | 'impression') {
@@ -70,42 +73,75 @@ function ShowcaseCard({ item, session }: { item: Placement; session: string }) {
     }).catch(() => undefined)
   }
   useEffect(() => {
-    if (!link.current || typeof IntersectionObserver === 'undefined') return
+    const element = tile.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.5 && !document.hidden) {
+      if (!entry.isIntersecting || document.hidden) return
+      if (!revealed.current) {
+        revealed.current = true
+        if (!motion.matches && !link.current?.matches(':focus-within')) {
+          arrival.current = link.current?.animate?.(
+            [{ opacity: 0, transform: 'translateX(16px)' }, { opacity: 1, transform: 'none' }],
+            { duration: 620, delay: offset, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' },
+          ) ?? null
+        }
+      }
+      if (entry.intersectionRatio >= 0.5) {
         track('impression')
         observer.disconnect()
       }
-    }, { threshold: 0.5 })
-    observer.observe(link.current)
-    return () => observer.disconnect()
-  }, [kind, coach_id, session])
+    }, { threshold: [0, 0.5] })
+    const cancelMotion = () => arrival.current?.cancel()
+    observer.observe(element)
+    motion.addEventListener('change', cancelMotion)
+    return () => {
+      observer.disconnect()
+      motion.removeEventListener('change', cancelMotion)
+      cancelMotion()
+    }
+  }, [kind, coach_id, session, offset])
   const Icon = getTrainingIcon(item.service_name, item.discipline, item.icon_key)
   const online = item.mode === 'online'
   const PlaceIcon = online ? Video : MapPin
   const params = new URLSearchParams({ training: item.service_id, source: 'home_' + kind, session })
   const initials = item.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('')
-  return <Link className="showcase-card" ref={link} to={'/entrenadores/' + coach_id + '?' + params} onClick={() => track('profile_click')}>
-    <CoachAvatar coach={{ name: item.name, initials, avatarUrl: item.avatar_url }} />
-    <div className="showcase-card-body">
-      <strong>{item.name}</strong>
-      <span><Icon aria-hidden="true" />{item.service_name}</span>
-      {(online || item.city) && <small><PlaceIcon aria-hidden="true" />{online ? t('home.onlineMode') : item.city}</small>}
-    </div>
-    <ArrowUpRight className="showcase-open" aria-hidden="true" />
-  </Link>
+  return (
+    <li ref={tile}>
+      <Link
+        className="showcase-card"
+        ref={link}
+        to={'/entrenadores/' + coach_id + '?' + params}
+        onClick={() => track('profile_click')}
+        onFocus={() => { revealed.current = true; arrival.current?.cancel() }}
+      >
+        <div className="showcase-portrait" aria-hidden="true">
+          <CoachAvatar coach={{ name: item.name, initials, avatarUrl: item.avatar_url }} />
+        </div>
+        <div className="showcase-card-body">
+          <strong>{item.name}</strong>
+          <span><Icon aria-hidden="true" />{item.service_name}</span>
+          {(online || item.city) && <small><PlaceIcon aria-hidden="true" />{online ? t('home.onlineMode') : item.city}</small>}
+        </div>
+        <ArrowRight className="showcase-open" aria-hidden="true" />
+      </Link>
+    </li>
+  )
 }
 
 export function HomeShowcases({ items, session }: { items: Placement[]; session: string }) {
   const { t } = useTranslation()
-  const paired = items.length === 2 && items[0].kind !== items[1].kind
-  return <div className={'home-featured' + (paired ? ' home-featured-pair' : '')} id="home-featured">
+  return <div className="home-featured" id="home-featured">
     {(['featured', 'rising'] as const).map(kind => {
       const group = items.filter(item => item.kind === kind)
       if (!group.length) return null
       return <section className="home-featured-inner" key={kind} aria-labelledby={'home-' + kind + '-title'}>
         <h2 id={'home-' + kind + '-title'}>{t('home.' + kind)}</h2>
-        <div className="showcase-cards">{group.map(item => <ShowcaseCard key={item.coach_id} item={item} session={session} />)}</div>
+        <ul className="showcase-cards" role="list">
+          {group.map(item => (
+            <ShowcaseCard key={item.coach_id} item={item} session={session} offset={kind === 'rising' ? 70 : 0} />
+          ))}
+        </ul>
       </section>
     })}
   </div>
