@@ -14,6 +14,7 @@ vi.mock('../lib/supabase', () => ({
       signUp: vi.fn(),
       signInWithOAuth: vi.fn(),
       resetPasswordForEmail: vi.fn(),
+      resend: vi.fn(),
       updateUser: vi.fn(),
     },
   },
@@ -212,7 +213,7 @@ it('includes an optional manual invite code in email sign-up metadata and overri
     email: 'elena@example.org',
     password: 'claveSegura123',
     options: {
-      emailRedirectTo: window.location.origin,
+      emailRedirectTo: `${window.location.origin}/?auth-flow=signup&signup-language=es`,
       data: expect.objectContaining({
         full_name: 'Elena',
         locale: 'es',
@@ -222,4 +223,32 @@ it('includes an optional manual invite code in email sign-up metadata and overri
     },
   }))
   expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('lets the user resend the confirmation email from sign-in when a confirmation link expired', async () => {
+  vi.mocked(supabase.auth.resend).mockResolvedValue({
+    data: { user: null, session: null },
+    error: null,
+  })
+
+  render(
+    <AuthModal
+      onClose={vi.fn()}
+      onHelp={vi.fn()}
+      initialMode="sign-in"
+      initialNotice="Este enlace de confirmación ha caducado o ya se ha usado. Prueba a iniciar sesión o solicita otro correo."
+      initialNoticeKind="confirmation-expired"
+    />,
+  )
+
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'nueva@example.org' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Reenviar correo de confirmación' }))
+
+  await waitFor(() => expect(supabase.auth.resend).toHaveBeenCalledWith({
+    type: 'signup',
+    email: 'nueva@example.org',
+    options: {
+      emailRedirectTo: `${window.location.origin}/?auth-flow=signup&signup-language=es`,
+    },
+  }))
 })

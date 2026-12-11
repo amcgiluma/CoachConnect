@@ -1,1 +1,26 @@
-<!doctype html><html lang="es"><body style="margin:0;background:#f4f3ed;color:#11120f;font-family:Arial,sans-serif"><table role="presentation" width="100%"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" style="max-width:620px;background:#fff;border:1px solid #deddd5"><tr><td style="padding:24px 30px;background:#11120f;color:#dfff00;font-size:20px;font-weight:900">COACHCONNECT</td></tr><tr><td style="padding:34px 30px"><h1 style="font-size:30px;margin:0 0 14px">Confirma tu cuenta</h1><p style="color:#555b52;line-height:1.6">Estás a un paso de encontrar entrenador, gestionar tus reservas y tener todos los detalles de cada entrenamiento en un solo lugar.</p><a href="{{ .ConfirmationURL }}" style="display:inline-block;margin-top:12px;background:#dfff00;color:#11120f;padding:14px 20px;text-decoration:none;font-weight:800">Confirmar mi correo</a><p style="margin-top:28px;color:#72776f;font-size:11px;line-height:1.5">El enlace caduca por seguridad. Si no has creado esta cuenta, puedes ignorar este correo.</p></td></tr></table></td></tr></table></body></html>
+{{- $redirect := printf "%s" .RedirectTo -}}
+{{- $english := false -}}
+{{- range $index := len $redirect -}}
+  {{- if eq (slice $redirect $index) "signup-language=en" -}}
+    {{- $english = true -}}
+    {{- break -}}
+  {{- end -}}
+{{- end -}}
+<!doctype html>
+<html lang="{{ if $english }}en{{ else }}es{{ end }}">
+  <body style="margin:0;background:#f4f3ed;color:#11120f;font-family:Arial,sans-serif">
+    <table role="presentation" width="100%">
+      <tr><td align="center" style="padding:28px 12px">
+        <table role="presentation" width="100%" style="max-width:620px;background:#fff;border:1px solid #deddd5">
+          <tr><td style="padding:24px 30px;background:#11120f;color:#dfff00;font-size:20px;font-weight:900">COACHCONNECT</td></tr>
+          <tr><td style="padding:34px 30px">
+            <h1 style="font-size:30px;margin:0 0 14px">{{ if $english }}Confirm your account{{ else }}Confirma tu cuenta{{ end }}</h1>
+            <p style="color:#555b52;line-height:1.6">{{ if $english }}You're one step away from finding a coach and managing your bookings on CoachConnect. Use the button below to confirm your email.{{ else }}Estás a un paso de encontrar entrenador y gestionar tus reservas en CoachConnect. Pulsa el botón para confirmar tu correo.{{ end }}</p>
+            <a href="{{ .ConfirmationURL }}" style="display:inline-block;margin-top:12px;background:#dfff00;color:#11120f;padding:14px 20px;text-decoration:none;font-weight:800">{{ if $english }}Confirm my email{{ else }}Confirmar mi correo{{ end }}</a>
+            <p style="margin-top:28px;color:#72776f;font-size:11px;line-height:1.5">{{ if $english }}This link expires for your security. If you didn't create this account, you can ignore this email.{{ else }}El enlace caduca por seguridad. Si no has creado esta cuenta, puedes ignorar este correo.{{ end }}</p>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>

@@ -23,13 +23,14 @@ import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
-import { AuthModal } from './components/AuthModal'
+import { AuthModal, type AuthNoticeKind } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
 import { ReferralCodeCard } from './components/ReferralCodeCard'
+import { ReferralWelcomeModal } from './components/ReferralWelcomeModal'
 import { ShareReferralButton } from './components/ShareReferralButton'
 import { FeedbackInbox } from './components/FeedbackInbox'
 import { HelpDialog } from './components/HelpDialog'
@@ -59,7 +60,7 @@ import {
 } from './lib/publicCache'
 import { useTheme, type ThemePreference } from './lib/theme'
 import { normalizeSocialLink, sanitizePublicSocialLinks, SOCIAL_PLATFORMS, type CoachSocialLinks, type SocialPlatform } from './lib/socialLinks'
-import { captureReferralFromLocation, claimPendingReferralOnLogin, clearReferralCache } from './lib/referrals'
+import { captureReferralFromLocation, claimPendingReferralOnLogin, clearReferralCache, REFERRAL_CLAIMED_EVENT } from './lib/referrals'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
@@ -546,12 +547,22 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   const { user, loading, passwordRecovery, clearPasswordRecovery } = useAuth()
   const [authDialog, setAuthDialog] = useState<'sign-in' | 'forgot' | 'suspended' | null>(null)
   const [authNotice, setAuthNotice] = useState('')
+  const [authNoticeKind, setAuthNoticeKind] = useState<AuthNoticeKind>(null)
+  const [welcomeReferralCode, setWelcomeReferralCode] = useState<string | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [authReturn, setAuthReturn] = useState(pendingAuthReturn)
   const claimedReferralForRef = useRef<string | null>(null)
   useEffect(() => {
     captureReferralFromLocation(location.pathname, location.search)
   }, [location.pathname, location.search])
+  useEffect(() => {
+    const onReferralClaimed = (event: Event) => {
+      const code = (event as CustomEvent<{ code?: string }>).detail?.code
+      if (code) setWelcomeReferralCode(code)
+    }
+    window.addEventListener(REFERRAL_CLAIMED_EVENT, onReferralClaimed)
+    return () => window.removeEventListener(REFERRAL_CLAIMED_EVENT, onReferralClaimed)
+  }, [])
   useEffect(() => {
     if (loading) return
     if (!user?.id) {
@@ -561,6 +572,11 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
     if (claimedReferralForRef.current === user.id) return
     claimedReferralForRef.current = user.id
     void claimPendingReferralOnLogin(user.user_metadata as Record<string, unknown> | undefined)
+      .then((attribution) => {
+        if (attribution?.referral_code_used) {
+          setWelcomeReferralCode(attribution.referral_code_used)
+        }
+      })
   }, [loading, user?.id, user?.user_metadata])
   const handleGoHome = useCallback(() => {
     setAuthDialog(null)
@@ -573,17 +589,50 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
     const bannedParams = [query, fragment].filter((params) => params.get('error_code') === 'user_banned')
     const expiredParams = [query, fragment].filter((params) => params.get('error_code') === 'otp_expired')
     const authParams = bannedParams.length ? bannedParams : expiredParams
-    if (!authParams.length) return
+    if (!authParams.length) {
+      const hasFlowCleanup = query.has('auth-flow') || query.has('signup-language')
+      if (!hasFlowCleanup) return
+      query.delete('auth-flow')
+      query.delete('signup-language')
+      const search = query.size ? `?${query}` : ''
+      navigate({ pathname: location.pathname, search, hash: location.hash }, { replace: true, state: location.state })
+      return
+    }
     if (bannedParams.length) {
       setAuthNotice('')
+      setAuthNoticeKind(null)
       setAuthDialog('suspended')
     } else {
-      setAuthNotice(t('auth.recoveryExpired'))
-      setAuthDialog('forgot')
+      const isRecoveryFlow = [query, fragment].some(
+        (params) =>
+          params.has('recovery-language') ||
+          params.get('auth-flow') === 'recovery' ||
+          params.get('type') === 'recovery',
+      )
+      const isSignupFlow = [query, fragment].some(
+        (params) =>
+          params.get('auth-flow') === 'signup' ||
+          params.has('signup-language') ||
+          params.get('type') === 'signup',
+      )
+      if (isRecoveryFlow) {
+        setAuthNotice(t('auth.recoveryExpired'))
+        setAuthNoticeKind('recovery-expired')
+        setAuthDialog('forgot')
+      } else if (isSignupFlow) {
+        setAuthNotice(t('auth.confirmationExpired'))
+        setAuthNoticeKind('confirmation-expired')
+        setAuthDialog('sign-in')
+      } else {
+        setAuthNotice(t('auth.linkExpired'))
+        setAuthNoticeKind('link-expired')
+        setAuthDialog('sign-in')
+      }
     }
     for (const params of authParams) {
-      for (const key of ['error', 'error_code', 'error_description', 'sb']) params.delete(key)
+      for (const key of ['error', 'error_code', 'error_description', 'sb', 'auth-flow', 'signup-language', 'recovery-language']) params.delete(key)
     }
+    for (const key of ['auth-flow', 'signup-language', 'recovery-language']) query.delete(key)
     const search = query.size ? `?${query}` : ''
     const hash = authParams.includes(fragment) ? (fragment.size ? `#${fragment}` : '') : location.hash
     navigate({ pathname: location.pathname, search, hash }, { replace: true, state: location.state })
@@ -598,12 +647,14 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
   }, [authReturn, loading, navigate, passwordRecovery, user])
   const openSignIn = () => {
     setAuthNotice('')
+    setAuthNoticeKind(null)
     setAuthDialog('sign-in')
   }
   const activeAuthDialog = passwordRecovery && user ? 'reset' : authDialog
   const closeAuthDialog = () => {
     setAuthDialog(null)
     setAuthNotice('')
+    setAuthNoticeKind(null)
     if (passwordRecovery) clearPasswordRecovery?.()
   }
   if (authReturn) return <LoadingPage />
@@ -640,9 +691,10 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
         </main>
         {!isHomeRoute && <Footer onHelp={() => setHelpOpen(true)} />}
         {activeAuthDialog && <AuthModal
-          key={`${activeAuthDialog}:${authNotice}`}
+          key={`${activeAuthDialog}:${authNoticeKind ?? ''}:${authNotice}`}
           initialMode={activeAuthDialog}
-          initialNotice={activeAuthDialog === 'forgot' ? authNotice : ''}
+          initialNotice={activeAuthDialog === 'forgot' || activeAuthDialog === 'sign-in' ? authNotice : ''}
+          initialNoticeKind={activeAuthDialog === 'forgot' || activeAuthDialog === 'sign-in' ? authNoticeKind : null}
           recoveryEmail={activeAuthDialog === 'reset' ? (user?.email ?? '') : ''}
           onRecoveryComplete={() => clearPasswordRecovery?.()}
           onClose={closeAuthDialog}
@@ -652,6 +704,7 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
           }}
           onHelp={() => { closeAuthDialog(); setHelpOpen(true) }}
         />}
+        {welcomeReferralCode && <ReferralWelcomeModal code={welcomeReferralCode} onClose={() => setWelcomeReferralCode(null)} />}
         {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)} onSignIn={() => { setHelpOpen(false); openSignIn() }} />}
         <Toaster position="bottom-center" theme={theme} richColors closeButton />
       </div>

@@ -1,11 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from './api'
 import {
   buildShareUrl,
   captureReferralFromLocation,
+  claimPendingReferralOnLogin,
   clearAllPendingReferrals,
   getEffectivePendingReferral,
   saveManualReferralCode,
 } from './referrals'
+
+vi.mock('./api', () => ({
+  api: vi.fn(),
+  ApiError: class ApiError extends Error {
+    status: number
+    constructor(message: string, status: number) {
+      super(message)
+      this.status = status
+    }
+  },
+}))
 
 describe('referral attribution persistence and URL building', () => {
   beforeEach(() => {
@@ -67,5 +80,48 @@ describe('referral attribution persistence and URL building', () => {
     expect(
       buildShareUrl('/entrenadores/111?training=222', 'ana-2026', 'https://coachconnect.es'),
     ).toBe('https://coachconnect.es/entrenadores/111?training=222&ref=ANA-2026')
+  })
+
+  it('returns the claimed attribution only on first successful claim, not when already attributed', async () => {
+    const mockApi = vi.mocked(api)
+    mockApi.mockResolvedValueOnce({
+      claimed: true,
+      already_attributed: false,
+      attribution: {
+        id: 'attr-1',
+        referrer_user_id: 'u2',
+        invited_user_id: 'u1',
+        referral_code_used: 'ANA-2026',
+        attribution_source: 'manual',
+        referrer_program: 'client',
+        invited_role: 'client',
+        landing_path: '/',
+        landing_kind: 'generic',
+        status: 'attributed',
+        created_at: new Date().toISOString(),
+      },
+    })
+    const first = await claimPendingReferralOnLogin({ referral_code: 'ANA-2026', referral_source: 'manual' })
+    expect(first?.referral_code_used).toBe('ANA-2026')
+
+    mockApi.mockResolvedValueOnce({
+      claimed: false,
+      already_attributed: true,
+      attribution: {
+        id: 'attr-1',
+        referrer_user_id: 'u2',
+        invited_user_id: 'u1',
+        referral_code_used: 'ANA-2026',
+        attribution_source: 'manual',
+        referrer_program: 'client',
+        invited_role: 'client',
+        landing_path: '/',
+        landing_kind: 'generic',
+        status: 'attributed',
+        created_at: new Date().toISOString(),
+      },
+    })
+    const repeat = await claimPendingReferralOnLogin({ referral_code: 'ANA-2026', referral_source: 'manual' })
+    expect(repeat).toBeNull()
   })
 })

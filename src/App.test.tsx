@@ -222,11 +222,32 @@ describe('CoachConnect', () => {
   })
 
   it('opens password recovery with an expiry notice when returning from an expired recovery link', async () => {
-    window.history.replaceState({}, '', '/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
+    window.history.replaceState({}, '', '/?recovery-language=es#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
     render(<App />)
     const heading = await screen.findByRole('heading', { name: 'Recupera tu contraseña.' })
     expect(heading).toHaveFocus()
     expect(screen.getByRole('alert')).toHaveTextContent(/enlace de recuperación ha caducado/i)
+    expect(window.location.search + window.location.hash).toBe('')
+  })
+
+  it('opens sign-in with confirmation expiry notice instead of forgot password when returning from an expired signup confirmation link', async () => {
+    window.history.replaceState({}, '', '/?auth-flow=signup&signup-language=es#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
+    render(<App />)
+    const heading = await screen.findByRole('heading', { name: 'Inicia sesión.' })
+    expect(heading).toHaveFocus()
+    expect(screen.queryByRole('heading', { name: 'Recupera tu contraseña.' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/enlace de confirmación ha caducado/i)
+    expect(screen.getByRole('button', { name: 'Reenviar correo de confirmación' })).toBeInTheDocument()
+    expect(window.location.search + window.location.hash).toBe('')
+  })
+
+  it('opens sign-in instead of forgot password for an ambiguous otp_expired callback', async () => {
+    window.history.replaceState({}, '', '/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired')
+    render(<App />)
+    const heading = await screen.findByRole('heading', { name: 'Inicia sesión.' })
+    expect(heading).toHaveFocus()
+    expect(screen.queryByRole('heading', { name: 'Recupera tu contraseña.' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/este enlace ha caducado/i)
     expect(window.location.search + window.location.hash).toBe('')
   })
 

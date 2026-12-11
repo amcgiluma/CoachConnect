@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import {
   buildShareUrl,
   claimReferralCode,
+  emitReferralClaimed,
   normalizeReferralCodeInput,
   prefetchMyReferralState,
   updateMyReferralCode,
@@ -104,7 +105,11 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
       setState((prev) => (prev ? { ...prev, attribution: result.attribution, can_apply_manual_code: false } : prev))
       setManualOpen(false)
       setManualCode('')
-      toast.success(`Código ${result.attribution.referral_code_used} aplicado`)
+      if (!result.already_attributed && result.attribution?.referral_code_used) {
+        emitReferralClaimed(result.attribution.referral_code_used)
+      } else {
+        toast.success(`Código ${result.attribution.referral_code_used} aplicado`)
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo aplicar el código.')
     } finally {

@@ -347,19 +347,29 @@ export async function claimReferralCode(
   return result
 }
 
+export const REFERRAL_CLAIMED_EVENT = 'coachconnect:referral-claimed'
+
+export function emitReferralClaimed(code: string) {
+  if (typeof window === 'undefined' || !code) return
+  window.dispatchEvent(new CustomEvent<{ code: string }>(REFERRAL_CLAIMED_EVENT, { detail: { code } }))
+}
+
 export async function claimPendingReferralOnLogin(
   userMetadata?: Record<string, unknown> | null,
-): Promise<boolean> {
+): Promise<ReferralAttributionRecord | null> {
   const pending = getEffectivePendingReferral(userMetadata)
-  if (!pending) return false
+  if (!pending) return null
   try {
-    await claimReferralCode(pending)
-    return true
+    const result = await claimReferralCode(pending)
+    if (result.claimed && !result.already_attributed && result.attribution?.referral_code_used) {
+      return result.attribution
+    }
+    return null
   } catch (error) {
     // Clear permanently invalid/self/expired local referrals so we don't retry forever.
     if (error instanceof ApiError && [404, 409, 410, 422].includes(error.status)) {
       clearAllPendingReferrals()
     }
-    return false
+    return null
   }
 }
