@@ -26,7 +26,17 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
   })
   afterEach(cleanup)
 
-  it('renders ClientStatsPanel progression and locked previews when below 15 reviews, and Wrapped at 15+', async () => {
+  it('renders ClientStatsPanel visual Wrapped, jargon-free comparisons, and filterable paginated history', async () => {
+    const historyItems = Array.from({ length: 18 }, (_, i) => ({
+      id: `b${i + 1}`,
+      starts_at: `2026-12-${String(Math.max(1, 18 - i)).padStart(2, '0')}T10:00:00Z`,
+      service_name: i % 2 === 0 ? 'Fuerza funcional' : 'Yoga vinyasa',
+      coach_name: i % 2 === 0 ? 'Sofía' : 'Carlos',
+      category_name: i % 2 === 0 ? 'Fuerza' : 'Yoga',
+      category_icon: 'dumbbell',
+      mode: 'online',
+      duration_minutes: 60,
+    }))
     mockApi.mockResolvedValueOnce({
       access: {
         level: 2,
@@ -44,18 +54,22 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
       },
       summary: {
         completed_sessions: 18,
-        unique_coaches: 3,
+        unique_coaches: 2,
         unique_disciplines: 2,
         first_session_at: '2026-01-10T10:00:00Z',
         last_session_at: '2026-12-08T10:00:00Z',
       },
-      disciplines: [{ name: 'Fuerza', icon_key: 'dumbbell', sessions: 12, hours: 12.0, share_percent: 67 }],
-      history: [{ id: 'b1', starts_at: '2026-12-08T10:00:00Z', service_name: 'Fuerza', coach_name: 'Sofía', category_name: 'Fuerza', category_icon: 'dumbbell', mode: 'online', duration_minutes: 60 }],
+      disciplines: [
+        { name: 'Fuerza', icon_key: 'dumbbell', sessions: 12, hours: 12.0, share_percent: 67 },
+        { name: 'Yoga', icon_key: 'lotus', sessions: 6, hours: 6.5, share_percent: 33 },
+      ],
+      history: historyItems,
       advanced: {
         total_hours: 18.5,
         avg_session_minutes: 62,
         monthly_series: [{ month_key: '2026-12', label: 'Dic', year: 2026, sessions: 4, hours: 4.0 }],
-        weekday_distribution: [{ day: 'Lun', sessions: 6 }],
+        weekday_distribution: [{ day: 'Lun', sessions: 6, share_percent: 100 }],
+        weekday_distribution_90d: [{ day: 'Lun', sessions: 3, share_percent: 100 }],
         records: { longest_session_minutes: 90, best_month_label: 'Dic 2026', best_month_sessions: 4, best_month_hours: 4.0, top_discipline: 'Fuerza', top_coach_name: 'Sofía', top_coach_sessions: 10 },
         streaks: { current_weeks: 4, best_weeks: 6, active_months_streak: 3, weekly_activity: [{ week_start: '2026-12-07', week_label: '7 Dic', sessions: 2, active: true }] },
       },
@@ -72,13 +86,11 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
           best_month: 'Dic 2026',
           best_streak_weeks: 6,
           sessions_percentile: 85,
-          slides: [
-            { id: 'volume', eyebrow: 'Tu 2026 en movimiento', metric: '18 sesiones', secondary: '18.5 h acumuladas', copy: 'Has entrenado 18.5 h.' },
-            { id: 'favorite', eyebrow: 'Tu disciplina protagonista', metric: 'Fuerza', secondary: 'Sofía', copy: 'Tu mejor mes fue Dic 2026.' },
-          ],
+          disciplines: [{ name: 'Fuerza', sessions: 12, share_percent: 67 }],
+          slides: [],
         },
-        quarterly_reports: [{ period_key: '2026-Q4', label: 'T4 2026', year: 2026, quarter: 4, sessions: 8, hours: 8.5, top_discipline: 'Fuerza', active_weeks: 6, delta_sessions_pct: 33 }],
-        annual_reports: [{ year: 2026, sessions: 18, hours: 18.5, unique_coaches: 3, top_discipline: 'Fuerza', best_month: 'Dic 2026', avg_monthly_sessions: 3.0 }],
+        quarterly_reports: [{ period_key: '2026-Q4', label: 'Oct–Dic 2026', short_label: 'Oct–Dic', year: 2026, quarter: 4, sessions: 8, hours: 8.5, top_discipline: 'Fuerza', active_weeks: 6, delta_sessions_pct: 33 }],
+        annual_reports: [{ year: 2026, sessions: 18, hours: 18.5, unique_coaches: 2, top_discipline: 'Fuerza', best_month: 'Dic 2026', avg_monthly_sessions: 3.0 }],
       },
     })
 
@@ -90,14 +102,24 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
 
     expect(await screen.findByText('Camino de estadísticas')).toBeInTheDocument()
     expect(screen.getByText('18.5 h')).toBeInTheDocument()
+    expect(screen.getByText('Días que más entrenas')).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('tab', { name: /wrapped e informes/i }))
-    expect(screen.getByText(/CoachConnect Wrapped 2026/i)).toBeInTheDocument()
-    expect(screen.getByText('18 sesiones')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Siguiente tarjeta' }))
-    expect(screen.getByText('Tu disciplina protagonista')).toBeInTheDocument()
+    expect(screen.getByText('Resumen 2026')).toBeInTheDocument()
+    expect(screen.getByText('Tú frente a la comunidad')).toBeInTheDocument()
+    expect(screen.queryByText(/percentil/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Oct–Dic 2026')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /historial/i }))
+    expect(screen.getByText('Mostrando 15 de 18')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /mostrar 3 más/i }))
+    expect(screen.getByText('Mostrando 18 de 18')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Disciplina'), { target: { value: 'Yoga' } })
+    expect(screen.getByText('9 de 18')).toBeInTheDocument()
   })
 
-  it('renders CoachStatsPanel with informative note and 90-day repeat rate', async () => {
+  it('renders CoachStatsPanel with clean metrics, top services, loyalty donut, and no response/ticket jargon', async () => {
     mockApi.mockResolvedValueOnce({
       informative_only: true,
       note: 'Estas métricas son orientativas y no bloquean Reconocimiento.',
@@ -105,6 +127,7 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
         total_sessions: 24,
         sessions_90d: 14,
         total_hours: 24.0,
+        hours_90d: 14.0,
         unique_clients: 8,
         unique_clients_90d: 6,
         repeat_clients_90d: 4,
@@ -130,8 +153,13 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
       },
       monthly_series: [{ month_key: '2026-12', label: 'Dic', year: 2026, sessions: 5, hours: 5, gross_cents: 25000, net_cents: 21250, unique_clients: 3, repeat_clients: 2, median_response_minutes: 20 }],
       service_breakdown: [{ name: 'Fuerza 1:1', category_name: 'Fuerza', icon_key: 'dumbbell', sessions: 14, hours: 14, net_cents: 59500, share_percent: 58 }],
-      weekday_distribution: [{ day: 'Mar', sessions: 8 }],
-      retention_buckets: [{ label: '1 sesión', clients: 3 }, { label: '2–3 sesiones', clients: 3 }, { label: '4+ sesiones', clients: 2 }],
+      weekday_distribution: [{ day: 'Mar', sessions: 8, share_percent: 100 }],
+      weekday_distribution_90d: [{ day: 'Mar', sessions: 5, share_percent: 100 }],
+      retention_buckets: [
+        { label: '1 sola sesión', clients: 3 },
+        { label: '2–3 sesiones', clients: 3 },
+        { label: '4 o más sesiones', clients: 2 },
+      ],
     })
 
     render(
@@ -142,8 +170,12 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
 
     expect(await screen.findByText(/no bloquean Reconocimiento/i)).toBeInTheDocument()
     expect(screen.getByText('Estadísticas orientativas')).toBeInTheDocument()
-    expect(screen.getByText('66.7 %')).toBeInTheDocument()
-    expect(screen.getByText('25 min')).toBeInTheDocument()
+    expect(screen.getByText('Clientes que vuelven')).toBeInTheDocument()
+    expect(screen.getByText('67 %')).toBeInTheDocument()
+    expect(screen.getByText('Entrenamientos que mejor funcionan')).toBeInTheDocument()
+    expect(screen.getByText('Fidelización de clientes')).toBeInTheDocument()
+    expect(screen.queryByText(/respuesta mediana/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/ticket medio/i)).not.toBeInTheDocument()
   })
 
   it('lets eligible users vote and shows locked proposal preview under 75 reviews', async () => {

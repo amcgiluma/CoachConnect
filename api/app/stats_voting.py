@@ -19,6 +19,13 @@ SPANISH_MONTHS_SHORT = (
 
 SPANISH_WEEKDAYS_SHORT = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
+SPANISH_QUARTER_RANGES = {
+    1: "Ene–Mar",
+    2: "Abr–Jun",
+    3: "Jul–Sep",
+    4: "Oct–Dic",
+}
+
 YES_NO_DEFAULT_OPTIONS = (
     {
         "label": "Sí, quiero implementarla",
@@ -231,7 +238,7 @@ def compute_client_stats_payload(
             "mode": b["mode"],
             "duration_minutes": b["duration_minutes"],
         }
-        for b in valid_bookings[:20]
+        for b in valid_bookings[:500]
     ]
 
     access_tiers = [
@@ -265,12 +272,14 @@ def compute_client_stats_payload(
     elite_section: dict[str, Any] | None = None
 
     if unlocked_advanced:
+        cutoff_90d = now - timedelta(days=90)
         month_buckets = _month_keys_last_n(now, 12)
         month_sessions: dict[str, int] = defaultdict(int)
         month_minutes: dict[str, int] = defaultdict(int)
         all_month_sessions: dict[str, int] = defaultdict(int)
         all_month_minutes: dict[str, int] = defaultdict(int)
         weekday_counts = [0] * 7
+        weekday_counts_90d = [0] * 7
         coach_counts: Counter[str] = Counter()
 
         for b in valid_bookings:
@@ -280,6 +289,8 @@ def compute_client_stats_payload(
             all_month_sessions[mk] += 1
             all_month_minutes[mk] += b["duration_minutes"]
             weekday_counts[b["dt"].weekday()] += 1
+            if b["dt"] >= cutoff_90d:
+                weekday_counts_90d[b["dt"].weekday()] += 1
             coach_counts[b["coach_name"]] += 1
 
         monthly_series = [
@@ -293,8 +304,22 @@ def compute_client_stats_payload(
             for (yr, _mo, mk, label) in month_buckets
         ]
 
+        total_weekday_all = sum(weekday_counts)
+        total_weekday_90d = sum(weekday_counts_90d)
         weekday_distribution = [
-            {"day": SPANISH_WEEKDAYS_SHORT[idx], "sessions": weekday_counts[idx]}
+            {
+                "day": SPANISH_WEEKDAYS_SHORT[idx],
+                "sessions": weekday_counts[idx],
+                "share_percent": round((weekday_counts[idx] / total_weekday_all) * 100) if total_weekday_all else 0,
+            }
+            for idx in range(7)
+        ]
+        weekday_distribution_90d = [
+            {
+                "day": SPANISH_WEEKDAYS_SHORT[idx],
+                "sessions": weekday_counts_90d[idx],
+                "share_percent": round((weekday_counts_90d[idx] / total_weekday_90d) * 100) if total_weekday_90d else 0,
+            }
             for idx in range(7)
         ]
 
@@ -318,6 +343,7 @@ def compute_client_stats_payload(
             "avg_session_minutes": round(total_minutes / total_sessions) if total_sessions else 0,
             "monthly_series": monthly_series,
             "weekday_distribution": weekday_distribution,
+            "weekday_distribution_90d": weekday_distribution_90d,
             "records": {
                 "longest_session_minutes": longest_session,
                 "best_month_label": best_month_label,
@@ -369,7 +395,8 @@ def compute_client_stats_payload(
                 )
                 quarterly_reports.append({
                     "period_key": f"{yr}-Q{q}",
-                    "label": f"T{q} {yr}",
+                    "label": f"{SPANISH_QUARTER_RANGES[q]} {yr}",
+                    "short_label": SPANISH_QUARTER_RANGES[q],
                     "year": yr,
                     "quarter": q,
                     "sessions": q_sessions,
@@ -409,12 +436,22 @@ def compute_client_stats_payload(
             w_coaches = Counter(x["coach_name"] for x in wrapped_items)
             w_months = Counter(x["dt"].month for x in wrapped_items)
             w_top_disc = w_disciplines.most_common(1)[0][0] if w_disciplines else "Sin definir"
+            w_top_disc_sessions = w_disciplines.most_common(1)[0][1] if w_disciplines else 0
             w_top_coach = w_coaches.most_common(1)[0][0] if w_coaches else "Sin definir"
+            w_top_coach_sessions = w_coaches.most_common(1)[0][1] if w_coaches else 0
             w_best_month = (
                 f"{SPANISH_MONTHS_SHORT[w_months.most_common(1)[0][0] - 1]} {wrapped_year}"
                 if w_months
                 else "—"
             )
+            w_discipline_mix = [
+                {
+                    "name": d_name,
+                    "sessions": d_count,
+                    "share_percent": round((d_count / w_sessions) * 100) if w_sessions else 0,
+                }
+                for d_name, d_count in w_disciplines.most_common(5)
+            ]
             archetype, archetype_copy = _wrapped_archetype(
                 w_sessions, w_hours, len(w_disciplines), streaks["best_weeks"]
             )
@@ -426,30 +463,33 @@ def compute_client_stats_payload(
                 "total_sessions": w_sessions,
                 "total_hours": w_hours,
                 "favorite_discipline": w_top_disc,
+                "favorite_discipline_sessions": w_top_disc_sessions,
                 "favorite_coach": w_top_coach,
+                "favorite_coach_sessions": w_top_coach_sessions,
                 "best_month": w_best_month,
                 "best_streak_weeks": streaks["best_weeks"],
                 "sessions_percentile": comparisons["sessions_percentile"],
+                "disciplines": w_discipline_mix,
                 "slides": [
                     {
                         "id": "volume",
                         "eyebrow": f"Tu {wrapped_year} en movimiento",
                         "metric": f"{w_sessions} sesiones",
                         "secondary": f"{w_hours} h acumuladas",
-                        "copy": f"Has dedicado {w_hours} horas a entrenar acompañado durante {wrapped_year}.",
+                        "copy": f"Has entrenado {w_hours} horas en {wrapped_year}.",
                     },
                     {
                         "id": "favorite",
                         "eyebrow": "Tu disciplina protagonista",
                         "metric": w_top_disc,
-                        "secondary": f"Entrenador más frecuente: {w_top_coach}",
-                        "copy": f"Tu mes con mayor ritmo fue {w_best_month}.",
+                        "secondary": f"Entrenador habitual: {w_top_coach}",
+                        "copy": f"Tu mes más activo fue {w_best_month}.",
                     },
                     {
                         "id": "consistency",
-                        "eyebrow": "Constancia y comunidad",
+                        "eyebrow": "Tu mejor racha",
                         "metric": f"{streaks['best_weeks']} sem.",
-                        "secondary": f"Percentil {comparisons['sessions_percentile']} en sesiones" if sample_size > 0 else "Perfil en construcción",
+                        "secondary": f"{len(w_disciplines)} disciplinas distintas",
                         "copy": archetype_copy,
                     },
                 ],
@@ -577,6 +617,7 @@ def compute_coach_stats_payload(
     month_responses: dict[str, list[int]] = defaultdict(list)
 
     weekday_counts = [0] * 7
+    weekday_counts_90d = [0] * 7
     service_map: dict[str, dict[str, Any]] = {}
 
     for b in attended:
@@ -587,6 +628,8 @@ def compute_coach_stats_payload(
             month_clients[mk].add(b["consumer_id"])
             month_client_counts[mk][b["consumer_id"]] += 1
         weekday_counts[b["dt"].weekday()] += 1
+        if b["dt"] >= cutoff_90d:
+            weekday_counts_90d[b["dt"].weekday()] += 1
 
         s_entry = service_map.setdefault(
             b["service_name"],
@@ -671,6 +714,7 @@ def compute_coach_stats_payload(
 
     total_sessions = len(attended)
     total_hours = round(sum(b["duration_minutes"] for b in attended) / 60.0, 1)
+    hours_90d = round(sum(b["duration_minutes"] for b in attended if b["dt"] >= cutoff_90d) / 60.0, 1)
 
     service_breakdown = [
         {
@@ -685,8 +729,22 @@ def compute_coach_stats_payload(
         for entry in sorted(service_map.values(), key=lambda x: (-x["sessions"], -x["net_cents"]))[:8]
     ]
 
+    total_coach_wk_all = sum(weekday_counts)
+    total_coach_wk_90d = sum(weekday_counts_90d)
     weekday_distribution = [
-        {"day": SPANISH_WEEKDAYS_SHORT[idx], "sessions": weekday_counts[idx]}
+        {
+            "day": SPANISH_WEEKDAYS_SHORT[idx],
+            "sessions": weekday_counts[idx],
+            "share_percent": round((weekday_counts[idx] / total_coach_wk_all) * 100) if total_coach_wk_all else 0,
+        }
+        for idx in range(7)
+    ]
+    weekday_distribution_90d = [
+        {
+            "day": SPANISH_WEEKDAYS_SHORT[idx],
+            "sessions": weekday_counts_90d[idx],
+            "share_percent": round((weekday_counts_90d[idx] / total_coach_wk_90d) * 100) if total_coach_wk_90d else 0,
+        }
         for idx in range(7)
     ]
 
@@ -695,9 +753,9 @@ def compute_coach_stats_payload(
     two_three = sum(1 for c in clients_all.values() if 2 <= c <= 3)
     four_plus = sum(1 for c in clients_all.values() if c >= 4)
     retention_buckets = [
-        {"label": "1 sesión", "clients": one_session},
+        {"label": "1 sola sesión", "clients": one_session},
         {"label": "2–3 sesiones", "clients": two_three},
-        {"label": "4+ sesiones", "clients": four_plus},
+        {"label": "4 o más sesiones", "clients": four_plus},
     ]
 
     # Informative progression path (visual journey mirroring ClientRewards & Reconocimiento)
@@ -715,6 +773,7 @@ def compute_coach_stats_payload(
             "total_sessions": total_sessions,
             "sessions_90d": sum(1 for b in attended if b["dt"] >= cutoff_90d),
             "total_hours": total_hours,
+            "hours_90d": hours_90d,
             "unique_clients": unique_clients_all,
             "unique_clients_90d": unique_clients_90d,
             "repeat_clients_90d": repeat_clients_90d,
@@ -736,6 +795,7 @@ def compute_coach_stats_payload(
         "monthly_series": monthly_series,
         "service_breakdown": service_breakdown,
         "weekday_distribution": weekday_distribution,
+        "weekday_distribution_90d": weekday_distribution_90d,
         "retention_buckets": retention_buckets,
     }
 

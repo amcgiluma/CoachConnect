@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Sparkles, Vote, Wallet } from 'lucide-react'
+import { ArrowRight, Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Vote, Wallet } from 'lucide-react'
 import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { getCatalogIcon } from './icons/iconCatalog'
@@ -293,7 +293,7 @@ export function ClientRewards({ userId }: { userId: string }) {
             <div className="reward-unlock-top">
               <span className="reward-unlock-icon" aria-hidden="true"><BarChart3 /></span>
               <span className={`reward-unlock-pill${data.review_milestone >= 1 ? ' is-unlocked' : ''}`}>
-                {data.review_milestone >= 15 ? <><Sparkles aria-hidden="true" /> Wrapped activo</> : data.review_milestone >= 1 ? <><Check aria-hidden="true" /> Avanzadas</> : 'Nivel base'}
+                {data.review_milestone >= 15 ? <><Check aria-hidden="true" /> Wrapped activo</> : data.review_milestone >= 1 ? <><Check aria-hidden="true" /> Avanzadas</> : 'Nivel base'}
               </span>
             </div>
             <strong>Estadísticas y Wrapped</strong>

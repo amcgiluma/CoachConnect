@@ -6,12 +6,15 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { ArrowRight, Check, Lock, Sparkles, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Check, Lock, type LucideIcon } from 'lucide-react'
 import './StatsVisualKit.css'
 
 export type ProgressionStop = {
@@ -135,7 +138,7 @@ export function ProgressionRail({
                         ) : remaining > 0 ? (
                           <><Lock aria-hidden="true" /> {remaining === 1 ? `Falta 1 ${unitSingular}` : `Faltan ${remaining} ${unitPlural}`}</>
                         ) : (
-                          <><Sparkles aria-hidden="true" /> Disponible</>
+                          <><Check aria-hidden="true" /> Disponible</>
                         )}
                       </span>
                       {stop.actionTo && stop.actionLabel && (
@@ -159,24 +162,24 @@ export function MetricStatCard({
   label,
   value,
   sub,
-  icon: Icon,
-  accent = 'lime',
+  featured = false,
   locked = false,
 }: {
   label: string
   value: string
   sub?: string
-  icon: LucideIcon
-  accent?: 'lime' | 'blue' | 'gold' | 'violet' | 'neutral'
+  featured?: boolean
   locked?: boolean
 }) {
   return (
-    <article className={`svk-kpi svk-kpi-${accent}${locked ? ' is-locked' : ''}`}>
+    <article className={`svk-kpi${featured ? ' is-featured' : ''}${locked ? ' is-locked' : ''}`}>
       <div className="svk-kpi-top">
         <span className="svk-kpi-label">{label}</span>
-        <span className="svk-kpi-icon" aria-hidden="true">
-          {locked ? <Lock /> : <Icon />}
-        </span>
+        {locked && (
+          <span className="svk-kpi-lock" aria-hidden="true">
+            <Lock />
+          </span>
+        )}
       </div>
       <strong className="svk-kpi-value">{value}</strong>
       {sub && <small className="svk-kpi-sub">{sub}</small>}
@@ -194,6 +197,7 @@ export function MonthlyTrendChart({
   seriesKey,
   seriesLabel,
   variant = 'area',
+  highlightPeak = false,
   valueFormatter,
   controls,
   emptyCopy = 'Todavía no hay datos en este periodo.',
@@ -205,12 +209,15 @@ export function MonthlyTrendChart({
   seriesKey: string
   seriesLabel: string
   variant?: 'area' | 'bar'
+  highlightPeak?: boolean
   valueFormatter?: (value: number) => string
   controls?: ReactNode
   emptyCopy?: string
 }) {
   const gradientId = useId().replace(/:/g, '')
-  const hasValues = data.some((point) => Number(point[seriesKey] ?? 0) > 0)
+  const values = data.map((point) => Number(point[seriesKey] ?? 0))
+  const maxVal = Math.max(0, ...values)
+  const hasValues = maxVal > 0
   const formatVal = (val: unknown) => {
     const num = Number(val ?? 0)
     return valueFormatter ? valueFormatter(num) : String(num)
@@ -229,16 +236,16 @@ export function MonthlyTrendChart({
         <div className="svk-chart-empty" role="status">{emptyCopy}</div>
       ) : (
         <div className="svk-chart-box">
-          <ResponsiveContainer width="100%" height={240}>
+          <ResponsiveContainer width="100%" height={232}>
             {variant === 'area' ? (
-              <AreaChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+              <AreaChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                 <defs>
                   <linearGradient id={`svkGrad-${gradientId}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--acid-deep)" stopOpacity={0.42} />
-                    <stop offset="95%" stopColor="var(--acid-deep)" stopOpacity={0.02} />
+                    <stop offset="0%" stopColor="var(--acid-deep)" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="var(--acid-deep)" stopOpacity={0.01} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} strokeOpacity={0.6} />
                 <XAxis
                   dataKey={xKey}
                   tick={{ fill: 'var(--muted)', fontSize: 12 }}
@@ -266,15 +273,15 @@ export function MonthlyTrendChart({
                   type="monotone"
                   dataKey={seriesKey}
                   stroke="var(--acid-deep)"
-                  strokeWidth={2.5}
+                  strokeWidth={2.25}
                   fill={`url(#svkGrad-${gradientId})`}
                   activeDot={{ r: 5, fill: 'var(--acid)', stroke: 'var(--ink)', strokeWidth: 2 }}
-                  isAnimationActive
+                  isAnimationActive={false}
                 />
               </AreaChart>
             ) : (
-              <BarChart data={data} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} />
+              <BarChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" vertical={false} strokeOpacity={0.6} />
                 <XAxis
                   dataKey={xKey}
                   tick={{ fill: 'var(--muted)', fontSize: 12 }}
@@ -288,7 +295,7 @@ export function MonthlyTrendChart({
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'color-mix(in srgb, var(--acid) 14%, transparent)' }}
+                  cursor={{ fill: 'color-mix(in srgb, var(--acid) 10%, transparent)' }}
                   contentStyle={{
                     background: 'var(--surface-raised)',
                     border: '1px solid var(--line)',
@@ -303,11 +310,134 @@ export function MonthlyTrendChart({
                   fill="var(--acid-deep)"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={36}
-                  isAnimationActive
-                />
+                  isAnimationActive={false}
+                >
+                  {highlightPeak &&
+                    data.map((entry, idx) => {
+                      const val = Number(entry[seriesKey] ?? 0)
+                      const isPeak = maxVal > 0 && val >= maxVal * 0.85
+                      return (
+                        <Cell
+                          key={`bar-${idx}`}
+                          fill={isPeak ? 'var(--acid-deep)' : 'color-mix(in srgb, var(--ink) 22%, var(--surface-muted))'}
+                        />
+                      )
+                    })}
+                </Bar>
               </BarChart>
             )}
           </ResponsiveContainer>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export type DonutSlice = {
+  key: string
+  label: string
+  value: number
+  valueLabel: string
+  meta?: string
+  color?: string
+}
+
+const DEFAULT_DONUT_COLORS = [
+  'var(--acid-deep)',
+  'var(--info-ink)',
+  'var(--rating)',
+  'var(--admin-normal-ink)',
+  'var(--muted)',
+]
+
+export function DonutBreakdownCard({
+  title,
+  subtitle,
+  slices,
+  centerValue,
+  centerLabel,
+  emptyCopy = 'Sin datos suficientes todavía.',
+}: {
+  title: string
+  subtitle?: string
+  slices: DonutSlice[]
+  centerValue: string
+  centerLabel: string
+  emptyCopy?: string
+}) {
+  const total = slices.reduce((acc, s) => acc + s.value, 0)
+  const chartData = slices.filter((s) => s.value > 0)
+
+  return (
+    <section className="svk-chart-card">
+      <header className="svk-chart-head">
+        <div>
+          <h3>{title}</h3>
+          {subtitle && <p>{subtitle}</p>}
+        </div>
+      </header>
+
+      {total === 0 ? (
+        <div className="svk-chart-empty" role="status">{emptyCopy}</div>
+      ) : (
+        <div className="svk-donut-layout">
+          <div className="svk-donut-ring" aria-hidden="true">
+            <ResponsiveContainer width="100%" height={192}>
+              <PieChart>
+                <Pie
+                  data={chartData}
+                  dataKey="value"
+                  nameKey="label"
+                  innerRadius={58}
+                  outerRadius={84}
+                  paddingAngle={chartData.length > 1 ? 3 : 0}
+                  strokeWidth={0}
+                  isAnimationActive={false}
+                >
+                  {chartData.map((slice, idx) => (
+                    <Cell
+                      key={slice.key}
+                      fill={slice.color ?? DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]}
+                    />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--surface-raised)',
+                    border: '1px solid var(--line)',
+                    borderRadius: '10px',
+                    color: 'var(--ink)',
+                    fontSize: '13px',
+                  }}
+                  formatter={(_val, _name, item) => [item.payload?.valueLabel ?? '', item.payload?.label ?? '']}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="svk-donut-center">
+              <strong>{centerValue}</strong>
+              <span>{centerLabel}</span>
+            </div>
+          </div>
+
+          <ul className="svk-donut-list">
+            {slices.map((slice, idx) => {
+              const pct = total > 0 ? Math.round((slice.value / total) * 100) : 0
+              const color = slice.color ?? DEFAULT_DONUT_COLORS[idx % DEFAULT_DONUT_COLORS.length]
+              return (
+                <li key={slice.key}>
+                  <span className="svk-donut-swatch" style={{ background: color }} aria-hidden="true" />
+                  <div className="svk-donut-copy">
+                    <strong>{slice.label}</strong>
+                    {slice.meta && <small>{slice.meta}</small>}
+                  </div>
+                  <div className="svk-donut-nums">
+                    <strong>{slice.valueLabel}</strong>
+                    <small>{pct} %</small>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
         </div>
       )}
     </section>
@@ -383,12 +513,6 @@ export function LockedFeaturePreview({
 }) {
   return (
     <section className="svk-locked-card" aria-label={title}>
-      <div className="svk-locked-backdrop" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
       <div className="svk-locked-content">
         <span className="svk-locked-badge">
           <Lock aria-hidden="true" /> {requirement}
@@ -397,9 +521,7 @@ export function LockedFeaturePreview({
         <p className="svk-locked-remaining">{remainingLabel}</p>
         <ul className="svk-locked-highlights">
           {highlights.map((item) => (
-            <li key={item}>
-              <Sparkles aria-hidden="true" /> {item}
-            </li>
+            <li key={item}>{item}</li>
           ))}
         </ul>
         <Link className="svk-locked-cta" to={actionTo}>

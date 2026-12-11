@@ -2,23 +2,20 @@ import { useEffect, useState } from 'react'
 import {
   Activity,
   Award,
-  Clock,
   Crown,
   Info,
   LoaderCircle,
   RefreshCw,
-  Repeat,
-  Star,
   TrendingUp,
-  Wallet,
 } from 'lucide-react'
 import { euroPrice } from '../data'
 import { api } from '../lib/api'
+import type { WeekdayPoint } from './ClientStatsPanel'
 import {
+  DonutBreakdownCard,
   MetricStatCard,
   MonthlyTrendChart,
   ProgressionRail,
-  RankedBreakdownList,
 } from './StatsVisualKit'
 import './ClientStatsPanel.css'
 
@@ -29,6 +26,7 @@ export type CoachStatsResponse = {
     total_sessions: number
     sessions_90d: number
     total_hours: number
+    hours_90d?: number
     unique_clients: number
     unique_clients_90d: number
     repeat_clients_90d: number
@@ -73,24 +71,23 @@ export type CoachStatsResponse = {
     net_cents: number
     share_percent: number
   }>
-  weekday_distribution: Array<{ day: string; sessions: number }>
+  weekday_distribution: WeekdayPoint[]
+  weekday_distribution_90d?: WeekdayPoint[]
   retention_buckets: Array<{ label: string; clients: number }>
 }
 
-function formatResponseDuration(minutes: number | null) {
-  if (minutes === null || minutes === undefined) return 'Sin datos'
-  const rounded = Math.round(minutes)
-  if (rounded < 60) return `${rounded} min`
-  const h = Math.floor(rounded / 60)
-  const rem = rounded % 60
-  return rem === 0 ? `${h} h` : `${h} h ${rem} min`
-}
+const RETENTION_COLORS = [
+  'color-mix(in srgb, var(--ink) 26%, var(--surface-muted))',
+  'var(--info-ink)',
+  'var(--acid-deep)',
+]
 
 export function CoachStatsPanel({ userId }: { userId: string }) {
   const [data, setData] = useState<CoachStatsResponse | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [metric, setMetric] = useState<'sessions' | 'net_euros' | 'median_response_minutes'>('sessions')
+  const [metric, setMetric] = useState<'sessions' | 'net_euros'>('sessions')
+  const [weekdayScope, setWeekdayScope] = useState<'90d' | 'all'>('90d')
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -140,7 +137,15 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
     )
   }
 
-  const { summary, progression, monthly_series, service_breakdown, weekday_distribution, retention_buckets } = data
+  const {
+    summary,
+    progression,
+    monthly_series,
+    service_breakdown,
+    weekday_distribution,
+    weekday_distribution_90d,
+    retention_buckets,
+  } = data
   const stepIcons = [Activity, TrendingUp, Award, Crown]
 
   const chartSeries = monthly_series.map((row) => ({
@@ -148,7 +153,24 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
     net_euros: Math.round((row.net_cents / 100) * 100) / 100,
   }))
 
-  const totalBucketClients = retention_buckets.reduce((acc, b) => acc + b.clients, 0)
+  const has90dWeekdays = Boolean(weekday_distribution_90d?.some((d) => d.sessions > 0))
+  const effectiveWeekdayScope = weekdayScope === '90d' && !has90dWeekdays ? 'all' : weekdayScope
+  const weekdayData = effectiveWeekdayScope === '90d' && weekday_distribution_90d
+    ? weekday_distribution_90d
+    : weekday_distribution
+
+  const repeatLabel =
+    summary.repeat_rate_90d !== null
+      ? `${Math.round(summary.repeat_rate_90d)} %`
+      : '—'
+
+  const retentionCenterValue =
+    summary.repeat_rate_all_time !== null
+      ? `${Math.round(summary.repeat_rate_all_time)} %`
+      : String(summary.unique_clients)
+
+  const retentionCenterLabel =
+    summary.repeat_rate_all_time !== null ? 'repiten' : summary.unique_clients === 1 ? 'cliente' : 'clientes'
 
   return (
     <section className="stats-panel" aria-labelledby="coach-stats-title">
@@ -188,40 +210,29 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
 
       <div className="svk-kpi-grid">
         <MetricStatCard
-          label="Repetición clientes (90 d)"
-          value={summary.repeat_rate_90d !== null ? `${summary.repeat_rate_90d} %` : 'Sin datos'}
+          label="Sesiones (90 días)"
+          value={String(summary.sessions_90d)}
+          sub={`${summary.total_sessions} en total`}
+          featured
+        />
+        <MetricStatCard
+          label="Ingresos netos (90 días)"
+          value={euroPrice.format(summary.net_revenue_cents_90d / 100)}
+          sub={`${euroPrice.format(summary.total_net_revenue_cents / 100)} en total`}
+        />
+        <MetricStatCard
+          label="Clientes que vuelven"
+          value={repeatLabel}
           sub={
             summary.unique_clients_90d > 0
-              ? `${summary.repeat_clients_90d} de ${summary.unique_clients_90d} clientes repitieron`
-              : 'Sin clientes en los últimos 90 días'
+              ? `${summary.repeat_clients_90d} de ${summary.unique_clients_90d} en 90 días`
+              : 'Sin clientes en 90 días'
           }
-          icon={Repeat}
-          accent="lime"
         />
         <MetricStatCard
-          label="Sesiones (90 d)"
-          value={String(summary.sessions_90d)}
-          sub={`${summary.total_sessions} acumuladas · ${summary.total_hours} h totales`}
-          icon={Activity}
-          accent="blue"
-        />
-        <MetricStatCard
-          label="Ingresos netos (90 d)"
-          value={euroPrice.format(summary.net_revenue_cents_90d / 100)}
-          sub={`Bruto: ${euroPrice.format(summary.gross_revenue_cents_90d / 100)} · Ticket medio: ${euroPrice.format(summary.avg_ticket_cents / 100)}`}
-          icon={Wallet}
-          accent="gold"
-        />
-        <MetricStatCard
-          label="Respuesta mediana (90 d)"
-          value={formatResponseDuration(summary.median_response_minutes_90d)}
-          sub={
-            summary.avg_rating_90d !== null
-              ? `Valoración 90 d: ${summary.avg_rating_90d.toFixed(2)} ★ (${summary.reviews_count_90d})`
-              : 'Sin valoraciones en los últimos 90 días'
-          }
-          icon={summary.median_response_minutes_90d !== null ? Clock : Star}
-          accent="violet"
+          label="Horas impartidas"
+          value={`${summary.total_hours} h`}
+          sub={`${summary.unique_clients} ${summary.unique_clients === 1 ? 'cliente en total' : 'clientes en total'}`}
         />
       </div>
 
@@ -230,20 +241,10 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
           title="Evolución mensual"
           data={chartSeries}
           seriesKey={metric}
-          seriesLabel={
-            metric === 'sessions'
-              ? 'Sesiones'
-              : metric === 'net_euros'
-                ? 'Ingresos netos'
-                : 'Respuesta mediana'
-          }
-          variant={metric === 'median_response_minutes' ? 'bar' : 'area'}
+          seriesLabel={metric === 'sessions' ? 'Sesiones' : 'Ingresos netos'}
+          variant="area"
           valueFormatter={(val) =>
-            metric === 'net_euros'
-              ? euroPrice.format(val)
-              : metric === 'median_response_minutes'
-                ? formatResponseDuration(val)
-                : `${val} ses.`
+            metric === 'net_euros' ? euroPrice.format(val) : `${val} ses.`
           }
           controls={
             <>
@@ -259,58 +260,90 @@ export function CoachStatsPanel({ userId }: { userId: string }) {
                 className={metric === 'net_euros' ? 'is-active' : ''}
                 onClick={() => setMetric('net_euros')}
               >
-                Ingresos
-              </button>
-              <button
-                type="button"
-                className={metric === 'median_response_minutes' ? 'is-active' : ''}
-                onClick={() => setMetric('median_response_minutes')}
-              >
-                Respuesta
+                Ingresos netos
               </button>
             </>
           }
         />
 
         <MonthlyTrendChart
-          title="Carga por día de la semana"
-          data={weekday_distribution}
+          title="Días con más reservas"
+          data={weekdayData}
           xKey="day"
           seriesKey="sessions"
           seriesLabel="Sesiones"
           variant="bar"
+          highlightPeak
           valueFormatter={(val) => `${val} ${val === 1 ? 'sesión' : 'sesiones'}`}
+          controls={
+            <>
+              <button
+                type="button"
+                className={effectiveWeekdayScope === '90d' ? 'is-active' : ''}
+                onClick={() => setWeekdayScope('90d')}
+              >
+                Últimos 90 días
+              </button>
+              <button
+                type="button"
+                className={effectiveWeekdayScope === 'all' ? 'is-active' : ''}
+                onClick={() => setWeekdayScope('all')}
+              >
+                Histórico
+              </button>
+            </>
+          }
         />
       </div>
 
       <div className="svk-charts-grid">
-        <RankedBreakdownList
+        <section className="svk-chart-card">
+          <header className="svk-chart-head">
+            <h3>Entrenamientos que mejor funcionan</h3>
+          </header>
+          {service_breakdown.length === 0 ? (
+            <div className="svk-chart-empty" role="status">
+              Todavía no hay sesiones completadas asociadas a tus servicios.
+            </div>
+          ) : (
+            <ul className="stats-services-list">
+              {service_breakdown.map((svc, idx) => (
+                <li key={svc.name} className={`stats-service-row${idx === 0 ? ' is-top' : ''}`}>
+                  <div className="stats-service-head">
+                    <div className="stats-service-name">
+                      <strong>{svc.name}</strong>
+                      <span>{svc.category_name}</span>
+                    </div>
+                    <div className="stats-service-nums">
+                      <strong>{svc.sessions} {svc.sessions === 1 ? 'sesión' : 'sesiones'}</strong>
+                      <span>{euroPrice.format(svc.net_cents / 100)} netos</span>
+                      <span>{svc.hours} h</span>
+                    </div>
+                  </div>
+                  <div className="svk-bar-track" aria-hidden="true">
+                    <span
+                      className="svk-bar-fill"
+                      style={{ width: `${Math.max(6, Math.min(100, svc.share_percent))}%` }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <DonutBreakdownCard
           title="Fidelización de clientes"
-          subtitle={
-            summary.repeat_rate_all_time !== null
-              ? `Tasa histórica de repetición: ${summary.repeat_rate_all_time} % sobre ${summary.unique_clients} clientes`
-              : 'Distribución de clientes según número de sesiones'
-          }
-          items={retention_buckets.map((bucket) => ({
+          centerValue={retentionCenterValue}
+          centerLabel={retentionCenterLabel}
+          slices={retention_buckets.map((bucket, idx) => ({
             key: bucket.label,
             label: bucket.label,
+            value: bucket.clients,
             valueLabel: `${bucket.clients} ${bucket.clients === 1 ? 'cliente' : 'clientes'}`,
-            percent: totalBucketClients > 0 ? Math.round((bucket.clients / totalBucketClients) * 100) : 0,
-            meta: totalBucketClients > 0 ? `${Math.round((bucket.clients / totalBucketClients) * 100)} %` : '0 %',
+            color: RETENTION_COLORS[idx % RETENTION_COLORS.length],
           }))}
           emptyCopy="Cuando impartas tus primeras sesiones verás aquí cuántos clientes repiten contigo."
-        />
-
-        <RankedBreakdownList
-          title="Rendimiento por servicio"
-          items={service_breakdown.map((svc) => ({
-            key: svc.name,
-            label: svc.name,
-            meta: `${svc.category_name} · ${svc.hours} h · ${euroPrice.format(svc.net_cents / 100)} neto`,
-            valueLabel: `${svc.sessions} ses.`,
-            percent: svc.share_percent,
-          }))}
-          emptyCopy="Todavía no hay sesiones completadas asociadas a tus servicios."
         />
       </div>
     </section>

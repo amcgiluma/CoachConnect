@@ -124,9 +124,24 @@ def test_client_stats_level_15_unlocks_wrapped_reports_and_anonymous_benchmarks(
     assert payload["elite"] is not None
     assert payload["elite"]["comparisons"]["sessions_percentile"] == 78
     assert payload["elite"]["wrapped"]["total_sessions"] == 3
+    assert len(payload["elite"]["wrapped"]["disciplines"]) >= 1
     assert len(payload["elite"]["wrapped"]["slides"]) == 3
     assert len(payload["elite"]["quarterly_reports"]) >= 2
+    assert "Oct–Dic 2026" in [q["label"] for q in payload["elite"]["quarterly_reports"]]
     assert len(payload["elite"]["annual_reports"]) == 1
+    assert len(payload["advanced"]["weekday_distribution_90d"]) == 7
+
+
+def test_client_stats_history_returns_more_than_20_sessions():
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    bookings = [_sample_booking(days_ago=i + 1) for i in range(30)]
+    payload = sv.compute_client_stats_payload(
+        {"tier": "silver", "attended_sessions": 30, "qualifying_review_count": 5, "review_milestone": 5},
+        bookings,
+        now=now,
+    )
+    assert payload["summary"]["completed_sessions"] == 30
+    assert len(payload["history"]) == 30
 
 
 def test_coach_informative_stats_computes_repeat_rate_revenue_and_response():

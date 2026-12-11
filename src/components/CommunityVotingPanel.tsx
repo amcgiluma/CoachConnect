@@ -12,7 +12,6 @@ import {
   Lock,
   RefreshCw,
   Send,
-  Sparkles,
   Vote,
 } from 'lucide-react'
 import { api } from '../lib/api'
@@ -288,7 +287,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
           title: step.rank,
           subtitle: step.benefit,
           reached: step.reached,
-          icon: ladderIcons[idx] ?? Sparkles,
+          icon: ladderIcons[idx] ?? Award,
           actionTo: !step.reached ? '/cuenta/recompensas' : undefined,
           actionLabel: !step.reached ? 'Ver mis recompensas' : undefined,
         }))}

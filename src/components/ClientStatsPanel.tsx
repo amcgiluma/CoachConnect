@@ -1,29 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Activity,
   Award,
   BarChart3,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Flame,
   LoaderCircle,
   RefreshCw,
-  Sparkles,
+  Search,
   Trophy,
-  Users,
+  X,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import {
+  DonutBreakdownCard,
   LockedFeaturePreview,
   MetricStatCard,
   MonthlyTrendChart,
   ProgressionRail,
-  RankedBreakdownList,
 } from './StatsVisualKit'
 import './ClientStatsPanel.css'
+
+export type WeekdayPoint = {
+  day: string
+  sessions: number
+  share_percent?: number
+}
 
 export type ClientStatsResponse = {
   access: {
@@ -77,7 +81,8 @@ export type ClientStatsResponse = {
       sessions: number
       hours: number
     }>
-    weekday_distribution: Array<{ day: string; sessions: number }>
+    weekday_distribution: WeekdayPoint[]
+    weekday_distribution_90d?: WeekdayPoint[]
     records: {
       longest_session_minutes: number
       best_month_label: string | null
@@ -118,10 +123,17 @@ export type ClientStatsResponse = {
       total_sessions: number
       total_hours: number
       favorite_discipline: string
+      favorite_discipline_sessions?: number
       favorite_coach: string
+      favorite_coach_sessions?: number
       best_month: string
       best_streak_weeks: number
       sessions_percentile: number
+      disciplines?: Array<{
+        name: string
+        sessions: number
+        share_percent: number
+      }>
       slides: Array<{
         id: string
         eyebrow: string
@@ -133,6 +145,7 @@ export type ClientStatsResponse = {
     quarterly_reports: Array<{
       period_key: string
       label: string
+      short_label?: string
       year: number
       quarter: number
       sessions: number
@@ -175,9 +188,26 @@ export function clearClientStatsCache() {
 }
 
 const dateFormatter = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
-const modeLabels: Record<string, string> = { online: 'Online', in_person: 'Presencial', hybrid: 'Mixto' }
+const modeLabels: Record<string, string> = {
+  online: 'Online',
+  in_person: 'Presencial',
+  presencial: 'Presencial',
+  hybrid: 'Mixto',
+  hibrido: 'Mixto',
+}
+const HISTORY_PAGE_SIZE = 15
 
 type StatsSubTab = 'overview' | 'wrapped' | 'history'
+
+function computeOrbSizes(userVal: number, avgVal: number): { userPx: number; avgPx: number } {
+  const maxVal = Math.max(userVal, avgVal, 1)
+  const scale = (v: number) => Math.round(46 + Math.sqrt(Math.max(0, v) / maxVal) * 46)
+  return { userPx: scale(userVal), avgPx: scale(avgVal) }
+}
+
+function formatCompactNum(val: number) {
+  return Number.isInteger(val) ? String(val) : val.toFixed(1).replace('.', ',')
+}
 
 export function ClientStatsPanel({ userId }: { userId: string }) {
   const [data, setData] = useState<ClientStatsResponse | null>(() =>
@@ -186,8 +216,13 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
   const [error, setError] = useState(false)
   const [subTab, setSubTab] = useState<StatsSubTab>('overview')
   const [monthlyMetric, setMonthlyMetric] = useState<'sessions' | 'hours'>('sessions')
-  const [slideIdx, setSlideIdx] = useState(0)
+  const [weekdayScope, setWeekdayScope] = useState<'90d' | 'all'>('90d')
   const [reportScope, setReportScope] = useState<'quarterly' | 'annual'>('quarterly')
+  const [reportMetric, setReportMetric] = useState<'sessions' | 'hours'>('sessions')
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [historyDiscipline, setHistoryDiscipline] = useState('all')
+  const [historyCoach, setHistoryCoach] = useState('all')
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(HISTORY_PAGE_SIZE)
   const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
@@ -203,6 +238,44 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
       })
     return () => { active = false }
   }, [userId, refreshTick])
+
+  const history = data?.history ?? []
+
+  const historyFilterOptions = useMemo(() => {
+    const discSet = new Set<string>()
+    const coachSet = new Set<string>()
+    for (const item of history) {
+      if (item.category_name) discSet.add(item.category_name)
+      if (item.coach_name) coachSet.add(item.coach_name)
+    }
+    return {
+      disciplines: Array.from(discSet).sort((a, b) => a.localeCompare(b, 'es')),
+      coaches: Array.from(coachSet).sort((a, b) => a.localeCompare(b, 'es')),
+    }
+  }, [history])
+
+  const filteredHistory = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase()
+    return history.filter((item) => {
+      if (historyDiscipline !== 'all' && item.category_name !== historyDiscipline) return false
+      if (historyCoach !== 'all' && item.coach_name !== historyCoach) return false
+      if (q) {
+        const haystack = `${item.service_name} ${item.coach_name} ${item.category_name}`.toLowerCase()
+        if (!haystack.includes(q)) return false
+      }
+      return true
+    })
+  }, [history, historyQuery, historyDiscipline, historyCoach])
+
+  const hasActiveHistoryFilters =
+    historyQuery.trim() !== '' || historyDiscipline !== 'all' || historyCoach !== 'all'
+
+  const resetHistoryFilters = () => {
+    setHistoryQuery('')
+    setHistoryDiscipline('all')
+    setHistoryCoach('all')
+    setVisibleHistoryCount(HISTORY_PAGE_SIZE)
+  }
 
   const handleRefresh = () => {
     clearClientStatsCache()
@@ -239,8 +312,8 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
     )
   }
 
-  const { access, summary, disciplines, history, advanced, elite } = data
-  const levelIcons = [Activity, BarChart3, Sparkles]
+  const { access, summary, disciplines, advanced, elite } = data
+  const levelIcons = [Activity, BarChart3, Trophy]
 
   const progressionStops = access.tiers.map((tier, idx) => ({
     key: tier.level,
@@ -255,8 +328,45 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
     actionLabel: !tier.unlocked ? 'Dejar una reseña' : undefined,
   }))
 
-  const slides = elite?.wrapped.slides ?? []
-  const currentSlide = slides[slideIdx % Math.max(1, slides.length)]
+  const weekdayData =
+    weekdayScope === '90d' && advanced?.weekday_distribution_90d?.some((d) => d.sessions > 0)
+      ? advanced.weekday_distribution_90d
+      : advanced?.weekday_distribution ?? []
+
+  const effectiveWeekdayScope =
+    weekdayScope === '90d' && !advanced?.weekday_distribution_90d?.some((d) => d.sessions > 0)
+      ? 'all'
+      : weekdayScope
+
+  const quarterlyChartData = (elite?.quarterly_reports ?? [])
+    .slice()
+    .reverse()
+    .map((q) => ({
+      label: q.label,
+      sessions: q.sessions,
+      hours: q.hours,
+      top_discipline: q.top_discipline,
+      period_key: q.period_key,
+    }))
+
+  const annualChartData = (elite?.annual_reports ?? [])
+    .slice()
+    .reverse()
+    .map((a) => ({
+      label: String(a.year),
+      sessions: a.sessions,
+      hours: a.hours,
+      top_discipline: a.top_discipline,
+      best_month: a.best_month,
+    }))
+
+  const wrappedDisciplines =
+    elite?.wrapped.disciplines && elite.wrapped.disciplines.length > 0
+      ? elite.wrapped.disciplines
+      : disciplines.slice(0, 5).map((d) => ({ name: d.name, sessions: d.sessions, share_percent: d.share_percent }))
+
+  const visibleHistory = filteredHistory.slice(0, visibleHistoryCount)
+  const remainingHistory = Math.max(0, filteredHistory.length - visibleHistory.length)
 
   return (
     <section className="stats-panel" aria-labelledby="client-stats-title">
@@ -319,31 +429,24 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
               label="Sesiones completadas"
               value={String(summary.completed_sessions)}
               sub={summary.last_session_at ? `Última: ${dateFormatter.format(new Date(summary.last_session_at))}` : undefined}
-              icon={Activity}
-              accent="lime"
+              featured
             />
             <MetricStatCard
               label="Horas entrenadas"
               value={advanced ? `${advanced.total_hours} h` : '—'}
               sub={advanced ? `Media ${advanced.avg_session_minutes} min` : '1 reseña verificada'}
-              icon={Clock}
-              accent="blue"
               locked={!advanced}
             />
             <MetricStatCard
               label="Racha semanal"
               value={advanced ? `${advanced.streaks.current_weeks} sem.` : '—'}
               sub={advanced ? `Mejor: ${advanced.streaks.best_weeks} sem.` : '1 reseña verificada'}
-              icon={Flame}
-              accent="gold"
               locked={!advanced}
             />
             <MetricStatCard
               label="Entrenadores"
               value={String(summary.unique_coaches)}
               sub={`${summary.unique_disciplines} ${summary.unique_disciplines === 1 ? 'disciplina' : 'disciplinas'}`}
-              icon={Users}
-              accent="violet"
             />
           </div>
 
@@ -378,38 +481,57 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
                 />
 
                 <MonthlyTrendChart
-                  title="Ritmo por día de la semana"
-                  data={advanced.weekday_distribution}
+                  title="Días que más entrenas"
+                  data={weekdayData}
                   xKey="day"
                   seriesKey="sessions"
                   seriesLabel="Sesiones"
                   variant="bar"
+                  highlightPeak
                   valueFormatter={(val) => `${val} ${val === 1 ? 'sesión' : 'sesiones'}`}
+                  controls={
+                    <>
+                      <button
+                        type="button"
+                        className={effectiveWeekdayScope === '90d' ? 'is-active' : ''}
+                        onClick={() => setWeekdayScope('90d')}
+                      >
+                        Últimos 90 días
+                      </button>
+                      <button
+                        type="button"
+                        className={effectiveWeekdayScope === 'all' ? 'is-active' : ''}
+                        onClick={() => setWeekdayScope('all')}
+                      >
+                        Histórico
+                      </button>
+                    </>
+                  }
                 />
               </div>
 
               <div className="svk-charts-grid">
                 <section className="svk-chart-card">
                   <header className="svk-chart-head">
-                    <div>
-                      <h3>Rachas de constancia</h3>
-                      <p>Actividad en las últimas 12 semanas</p>
-                    </div>
+                    <h3>Constancia semanal</h3>
                     <span className="svk-rail-counter">
-                      {advanced.streaks.active_months_streak} {advanced.streaks.active_months_streak === 1 ? 'mes seguido' : 'meses seguidos'}
+                      Racha actual: {advanced.streaks.current_weeks} {advanced.streaks.current_weeks === 1 ? 'sem.' : 'sem.'}
                     </span>
                   </header>
-                  <div className="stats-streak-grid" aria-label="Actividad de las últimas 12 semanas">
-                    {advanced.streaks.weekly_activity.map((week) => (
-                      <div
-                        key={week.week_start}
-                        className={`stats-streak-cell${week.active ? ' is-active' : ''}`}
-                        title={`${week.week_label}: ${week.sessions} ${week.sessions === 1 ? 'sesión' : 'sesiones'}`}
-                      >
-                        <span className="stats-streak-dot">{week.sessions || '·'}</span>
-                        <small>{week.week_label}</small>
-                      </div>
-                    ))}
+                  <div className="stats-streak-strip" aria-label="Sesiones por semana en las últimas 12 semanas">
+                    {advanced.streaks.weekly_activity.map((week) => {
+                      const intensity = week.sessions >= 2 ? 'is-strong' : week.sessions === 1 ? 'is-active' : ''
+                      return (
+                        <div
+                          key={week.week_start}
+                          className={`stats-streak-week ${intensity}`}
+                          title={`Semana del ${week.week_label}: ${week.sessions} ${week.sessions === 1 ? 'sesión' : 'sesiones'}`}
+                        >
+                          <span className="stats-streak-orb">{week.sessions > 0 ? week.sessions : ''}</span>
+                          <small>{week.week_label}</small>
+                        </div>
+                      )
+                    })}
                   </div>
                 </section>
 
@@ -423,7 +545,7 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
                       <dd>
                         <strong>{advanced.records.best_month_label || 'Sin datos'}</strong>
                         {advanced.records.best_month_sessions > 0 && (
-                          <small>{advanced.records.best_month_sessions} sesiones · {advanced.records.best_month_hours} h</small>
+                          <small>{advanced.records.best_month_sessions} sesiones</small>
                         )}
                       </dd>
                     </div>
@@ -431,22 +553,20 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
                       <dt><Clock aria-hidden="true" /> Sesión más larga</dt>
                       <dd>
                         <strong>{advanced.records.longest_session_minutes ? `${advanced.records.longest_session_minutes} min` : '—'}</strong>
-                        <small>Duración confirmada</small>
                       </dd>
                     </div>
                     <div>
                       <dt><Flame aria-hidden="true" /> Mejor racha</dt>
                       <dd>
                         <strong>{advanced.streaks.best_weeks} {advanced.streaks.best_weeks === 1 ? 'semana' : 'semanas'}</strong>
-                        <small>Semanas consecutivas entrenando</small>
                       </dd>
                     </div>
                     <div>
-                      <dt><Award aria-hidden="true" /> Entrenador frecuente</dt>
+                      <dt><Award aria-hidden="true" /> Entrenador habitual</dt>
                       <dd>
                         <strong>{advanced.records.top_coach_name || '—'}</strong>
                         {advanced.records.top_coach_sessions > 0 && (
-                          <small>{advanced.records.top_coach_sessions} sesiones completadas</small>
+                          <small>{advanced.records.top_coach_sessions} sesiones</small>
                         )}
                       </dd>
                     </div>
@@ -459,20 +579,22 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
               title="Gráficas mensuales, récords y rachas"
               requirement="1 reseña verificada"
               remainingLabel="Deja tu primera reseña verificada tras un entrenamiento asistido."
-              highlights={['Horas totales', 'Gráficas mensuales', 'Récords personales', 'Rachas']}
+              highlights={['Horas totales', 'Gráficas mensuales', 'Récords personales', 'Constancia semanal']}
               actionTo="/reservas"
               actionLabel="Ir a entrenamientos"
             />
           )}
 
-          <RankedBreakdownList
+          <DonutBreakdownCard
             title="Disciplinas entrenadas"
-            items={disciplines.map((d) => ({
+            centerValue={String(summary.completed_sessions)}
+            centerLabel={summary.completed_sessions === 1 ? 'sesión' : 'sesiones'}
+            slices={disciplines.map((d) => ({
               key: d.name,
               label: d.name,
-              meta: d.hours !== null ? `${d.hours} h · ${d.share_percent} %` : `${d.share_percent} %`,
+              value: d.sessions,
               valueLabel: `${d.sessions} ${d.sessions === 1 ? 'sesión' : 'sesiones'}`,
-              percent: d.share_percent,
+              meta: d.hours !== null ? `${d.hours} h` : undefined,
             }))}
             emptyCopy="Cuando completes tu primera sesión asistida aparecerá aquí tu reparto por disciplinas."
           />
@@ -483,168 +605,212 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
         <div className="stats-stage" role="tabpanel" aria-label="Wrapped e informes">
           {elite ? (
             <>
-              <section className="stats-wrapped-hero" aria-label={`CoachConnect Wrapped ${elite.wrapped.year}`}>
-                <div className="stats-wrapped-top">
-                  <span className="stats-wrapped-tag">
-                    <Sparkles aria-hidden="true" /> CoachConnect Wrapped {elite.wrapped.year}
-                  </span>
-                  <span className="stats-wrapped-archetype">{elite.wrapped.archetype}</span>
-                </div>
-
-                {currentSlide && (
-                  <div className="stats-wrapped-slide" key={currentSlide.id}>
-                    <span className="stats-wrapped-eyebrow">{currentSlide.eyebrow}</span>
-                    <strong className="stats-wrapped-metric">{currentSlide.metric}</strong>
-                    <span className="stats-wrapped-secondary">{currentSlide.secondary}</span>
-                    <p>{currentSlide.copy}</p>
+              <section className="stats-wrapped-board" aria-label={`Resumen ${elite.wrapped.year}`}>
+                <header className="svk-chart-head">
+                  <div>
+                    <h3>Resumen {elite.wrapped.year}</h3>
+                    <p>{elite.wrapped.headline}</p>
                   </div>
-                )}
+                  <span className="svk-rail-counter">{elite.wrapped.archetype}</span>
+                </header>
 
-                <div className="stats-wrapped-controls">
-                  <div className="stats-wrapped-dots" role="tablist" aria-label="Tarjetas del Wrapped">
-                    {slides.map((slide, idx) => (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={idx === slideIdx}
-                        aria-label={`Tarjeta ${idx + 1}: ${slide.eyebrow}`}
-                        className={idx === slideIdx ? 'is-active' : ''}
-                        onClick={() => setSlideIdx(idx)}
+                <div className="stats-wrapped-visual">
+                  <div className="stats-orb-cluster" aria-label={`Hitos principales de ${elite.wrapped.year}`}>
+                    <div className="stats-orb stats-orb-xl stats-orb-acid">
+                      <strong>{elite.wrapped.total_sessions}</strong>
+                      <span>sesiones</span>
+                    </div>
+                    <div className="stats-orb stats-orb-lg stats-orb-ink">
+                      <strong>{elite.wrapped.total_hours} h</strong>
+                      <span>entrenadas</span>
+                    </div>
+                    <div className="stats-orb stats-orb-md stats-orb-soft">
+                      <strong>{elite.wrapped.favorite_discipline}</strong>
+                      <span>favorita</span>
+                    </div>
+                    <div className="stats-orb stats-orb-md stats-orb-neutral">
+                      <strong>{elite.wrapped.favorite_coach}</strong>
+                      <span>entrenador top</span>
+                    </div>
+                    <div className="stats-orb stats-orb-sm stats-orb-neutral">
+                      <strong>{elite.wrapped.best_streak_weeks} sem.</strong>
+                      <span>mejor racha</span>
+                    </div>
+                    <div className="stats-orb stats-orb-sm stats-orb-soft">
+                      <strong>{elite.wrapped.best_month}</strong>
+                      <span>mejor mes</span>
+                    </div>
+                  </div>
+
+                  {wrappedDisciplines.length > 0 && (
+                    <div className="stats-wrapped-mix">
+                      <DonutBreakdownCard
+                        title={`Tu reparto en ${elite.wrapped.year}`}
+                        centerValue={String(elite.wrapped.total_sessions)}
+                        centerLabel="sesiones"
+                        slices={wrappedDisciplines.map((d) => ({
+                          key: d.name,
+                          label: d.name,
+                          value: d.sessions,
+                          valueLabel: `${d.sessions} ses.`,
+                        }))}
                       />
-                    ))}
-                  </div>
-                  <div className="stats-wrapped-nav">
-                    <button
-                      type="button"
-                      aria-label="Tarjeta anterior"
-                      onClick={() => setSlideIdx((i) => (i - 1 + slides.length) % slides.length)}
-                    >
-                      <ChevronLeft aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Siguiente tarjeta"
-                      onClick={() => setSlideIdx((i) => (i + 1) % slides.length)}
-                    >
-                      <ChevronRight aria-hidden="true" />
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </div>
               </section>
 
-              <section className="svk-chart-card" aria-label="Comparativas anónimas con la comunidad">
+              <section className="svk-chart-card" aria-label="Tú frente a la comunidad">
                 <header className="svk-chart-head">
-                  <div>
-                    <h3>Comparativa anónima</h3>
-                    <p>
-                      Agregado anónimo sobre {elite.comparisons.sample_size} usuarios activos.
-                    </p>
-                  </div>
+                  <h3>Tú frente a la comunidad</h3>
+                  {elite.comparisons.sample_size > 0 && (
+                    <span className="stats-subtle-meta">Media de {elite.comparisons.sample_size} usuarios activos</span>
+                  )}
                 </header>
-                <div className="stats-benchmarks-grid">
-                  <article className="stats-benchmark-tile">
-                    <span>Percentil en sesiones</span>
-                    <strong>Top {Math.max(1, 100 - elite.comparisons.sessions_percentile + 1)} %</strong>
-                    <small>
-                      Tú: {elite.comparisons.user_sessions} · Media comunidad: {elite.comparisons.avg_sessions}
-                    </small>
-                    <div className="svk-bar-track" aria-hidden="true">
-                      <span className="svk-bar-fill" style={{ width: `${elite.comparisons.sessions_percentile}%` }} />
-                    </div>
-                  </article>
-                  <article className="stats-benchmark-tile">
-                    <span>Percentil en horas</span>
-                    <strong>Percentil {elite.comparisons.hours_percentile}</strong>
-                    <small>
-                      Tú: {elite.comparisons.user_hours} h · Media comunidad: {elite.comparisons.avg_hours} h
-                    </small>
-                    <div className="svk-bar-track" aria-hidden="true">
-                      <span className="svk-bar-fill" style={{ width: `${elite.comparisons.hours_percentile}%` }} />
-                    </div>
-                  </article>
-                  <article className="stats-benchmark-tile">
-                    <span>Variedad de disciplinas</span>
-                    <strong>{elite.comparisons.user_categories}</strong>
-                    <small>Media comunidad: {elite.comparisons.avg_categories} disciplinas</small>
-                  </article>
+
+                <div className="stats-compare-grid">
+                  {[
+                    {
+                      id: 'sessions',
+                      title: 'Sesiones',
+                      userVal: elite.comparisons.user_sessions,
+                      avgVal: elite.comparisons.avg_sessions,
+                      userLabel: formatCompactNum(elite.comparisons.user_sessions),
+                      avgLabel: formatCompactNum(elite.comparisons.avg_sessions),
+                    },
+                    {
+                      id: 'hours',
+                      title: 'Horas entrenadas',
+                      userVal: elite.comparisons.user_hours,
+                      avgVal: elite.comparisons.avg_hours,
+                      userLabel: `${formatCompactNum(elite.comparisons.user_hours)} h`,
+                      avgLabel: `${formatCompactNum(elite.comparisons.avg_hours)} h`,
+                    },
+                    {
+                      id: 'disciplines',
+                      title: 'Disciplinas',
+                      userVal: elite.comparisons.user_categories,
+                      avgVal: elite.comparisons.avg_categories,
+                      userLabel: formatCompactNum(elite.comparisons.user_categories),
+                      avgLabel: formatCompactNum(elite.comparisons.avg_categories),
+                    },
+                  ].map((item) => {
+                    const { userPx, avgPx } = computeOrbSizes(item.userVal, item.avgVal)
+                    return (
+                      <article className="stats-compare-card" key={item.id}>
+                        <h4>{item.title}</h4>
+                        <div className="stats-compare-orbs">
+                          <div className="stats-compare-col">
+                            <span
+                              className="stats-compare-bubble is-user"
+                              style={{ width: `${userPx}px`, height: `${userPx}px` }}
+                            >
+                              <strong>{item.userLabel}</strong>
+                            </span>
+                            <small>Tú</small>
+                          </div>
+                          <div className="stats-compare-col">
+                            <span
+                              className="stats-compare-bubble is-avg"
+                              style={{ width: `${avgPx}px`, height: `${avgPx}px` }}
+                            >
+                              <strong>{item.avgLabel}</strong>
+                            </span>
+                            <small>Media</small>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
                 </div>
               </section>
 
               <section className="svk-chart-card">
                 <header className="svk-chart-head">
-                  <h3>Informes por periodo</h3>
-                  <div className="svk-chart-controls">
-                    <button
-                      type="button"
-                      className={reportScope === 'quarterly' ? 'is-active' : ''}
-                      onClick={() => setReportScope('quarterly')}
-                    >
-                      Trimestrales
-                    </button>
-                    <button
-                      type="button"
-                      className={reportScope === 'annual' ? 'is-active' : ''}
-                      onClick={() => setReportScope('annual')}
-                    >
-                      Anuales
-                    </button>
+                  <h3>Evolución por periodo</h3>
+                  <div className="stats-head-actions">
+                    <div className="svk-chart-controls">
+                      <button
+                        type="button"
+                        className={reportScope === 'quarterly' ? 'is-active' : ''}
+                        onClick={() => setReportScope('quarterly')}
+                      >
+                        Trimestres
+                      </button>
+                      <button
+                        type="button"
+                        className={reportScope === 'annual' ? 'is-active' : ''}
+                        onClick={() => setReportScope('annual')}
+                      >
+                        Años
+                      </button>
+                    </div>
+                    <div className="svk-chart-controls">
+                      <button
+                        type="button"
+                        className={reportMetric === 'sessions' ? 'is-active' : ''}
+                        onClick={() => setReportMetric('sessions')}
+                      >
+                        Sesiones
+                      </button>
+                      <button
+                        type="button"
+                        className={reportMetric === 'hours' ? 'is-active' : ''}
+                        onClick={() => setReportMetric('hours')}
+                      >
+                        Horas
+                      </button>
+                    </div>
                   </div>
                 </header>
 
-                {reportScope === 'quarterly' ? (
-                  elite.quarterly_reports.length === 0 ? (
-                    <div className="svk-chart-empty">Aún no tienes trimestres con sesiones completadas.</div>
-                  ) : (
-                    <div className="stats-reports-grid">
-                      {elite.quarterly_reports.map((report) => (
-                        <article className="stats-report-card" key={report.period_key}>
-                          <header>
-                            <strong>{report.label}</strong>
-                            {report.delta_sessions_pct !== null && (
-                              <span className={`stats-delta${report.delta_sessions_pct >= 0 ? ' is-up' : ' is-down'}`}>
-                                {report.delta_sessions_pct >= 0 ? `+${report.delta_sessions_pct}%` : `${report.delta_sessions_pct}%`}
-                              </span>
-                            )}
-                          </header>
-                          <div className="stats-report-nums">
-                            <span><strong>{report.sessions}</strong> sesiones</span>
-                            <span><strong>{report.hours} h</strong> entrenadas</span>
-                            <span><strong>{report.active_weeks}</strong> sem. activas</span>
-                          </div>
-                          <small>Disciplina principal: {report.top_discipline}</small>
-                        </article>
-                      ))}
-                    </div>
-                  )
-                ) : elite.annual_reports.length === 0 ? (
-                  <div className="svk-chart-empty">Aún no tienes informes anuales disponibles.</div>
-                ) : (
-                  <div className="stats-reports-grid">
-                    {elite.annual_reports.map((report) => (
-                      <article className="stats-report-card" key={report.year}>
-                        <header>
-                          <strong>Año {report.year}</strong>
-                          <span className="svk-rail-counter">{report.avg_monthly_sessions} ses./mes</span>
-                        </header>
-                        <div className="stats-report-nums">
-                          <span><strong>{report.sessions}</strong> sesiones</span>
-                          <span><strong>{report.hours} h</strong> entrenadas</span>
-                          <span><strong>{report.unique_coaches}</strong> entrenadores</span>
-                        </div>
-                        <small>Mejor mes: {report.best_month} · Top: {report.top_discipline}</small>
-                      </article>
+                <MonthlyTrendChart
+                  title={reportScope === 'quarterly' ? 'Actividad por trimestre' : 'Actividad por año'}
+                  data={reportScope === 'quarterly' ? quarterlyChartData : annualChartData}
+                  xKey="label"
+                  seriesKey={reportMetric}
+                  seriesLabel={reportMetric === 'hours' ? 'Horas' : 'Sesiones'}
+                  variant="bar"
+                  highlightPeak
+                  valueFormatter={(val) => (reportMetric === 'hours' ? `${val} h` : `${val} ses.`)}
+                  emptyCopy={
+                    reportScope === 'quarterly'
+                      ? 'Aún no tienes trimestres con sesiones completadas.'
+                      : 'Aún no tienes informes anuales disponibles.'
+                  }
+                />
+
+                {reportScope === 'quarterly' && elite.quarterly_reports.length > 0 && (
+                  <ul className="stats-period-chips" aria-label="Resumen por trimestre">
+                    {elite.quarterly_reports.map((report) => (
+                      <li key={report.period_key}>
+                        <strong>{report.label}</strong>
+                        <span>{report.sessions} ses. · {report.hours} h</span>
+                        <small>{report.top_discipline}</small>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
+                )}
+
+                {reportScope === 'annual' && elite.annual_reports.length > 0 && (
+                  <ul className="stats-period-chips" aria-label="Resumen por año">
+                    {elite.annual_reports.map((report) => (
+                      <li key={report.year}>
+                        <strong>{report.year}</strong>
+                        <span>{report.sessions} ses. · {report.hours} h</span>
+                        <small>Mejor mes: {report.best_month}</small>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </section>
             </>
           ) : (
             <LockedFeaturePreview
-              title="CoachConnect Wrapped, comparativas e informes"
+              title="Resumen anual, comparativas e informes"
               requirement="15 reseñas verificadas"
               remainingLabel={`Te ${Math.max(1, 15 - Math.max(access.qualifying_review_count, access.review_milestone)) === 1 ? 'falta 1 reseña verificada' : `faltan ${Math.max(1, 15 - Math.max(access.qualifying_review_count, access.review_milestone))} reseñas verificadas`}.`}
-              highlights={['Wrapped interactivo', 'Comparativas anónimas', 'Informes trimestrales y anuales', 'Voto ×1,5']}
+              highlights={['Resumen anual visual', 'Tú frente a la comunidad', 'Informes trimestrales y anuales', 'Voto ×1,5']}
               actionTo="/cuenta/recompensas"
               actionLabel="Ver recompensas"
             />
@@ -657,28 +823,121 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
           <section className="svk-chart-card">
             <header className="svk-chart-head">
               <h3>Historial de entrenamientos</h3>
-              <span className="svk-rail-counter">{summary.completed_sessions} en total</span>
+              <span className="svk-rail-counter">
+                {hasActiveHistoryFilters
+                  ? `${filteredHistory.length} de ${history.length}`
+                  : `${summary.completed_sessions} en total`}
+              </span>
             </header>
+
+            {history.length > 0 && (
+              <div className="stats-history-filters" role="search" aria-label="Filtrar historial">
+                <div className="stats-history-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="Buscar entrenamiento o entrenador"
+                    placeholder="Buscar entrenamiento o entrenador…"
+                    value={historyQuery}
+                    onChange={(e) => {
+                      setHistoryQuery(e.target.value)
+                      setVisibleHistoryCount(HISTORY_PAGE_SIZE)
+                    }}
+                  />
+                </div>
+
+                <label className="stats-history-select">
+                  <span>Disciplina</span>
+                  <select
+                    value={historyDiscipline}
+                    onChange={(e) => {
+                      setHistoryDiscipline(e.target.value)
+                      setVisibleHistoryCount(HISTORY_PAGE_SIZE)
+                    }}
+                  >
+                    <option value="all">Todas</option>
+                    {historyFilterOptions.disciplines.map((disc) => (
+                      <option key={disc} value={disc}>{disc}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="stats-history-select">
+                  <span>Entrenador</span>
+                  <select
+                    value={historyCoach}
+                    onChange={(e) => {
+                      setHistoryCoach(e.target.value)
+                      setVisibleHistoryCount(HISTORY_PAGE_SIZE)
+                    }}
+                  >
+                    <option value="all">Todos</option>
+                    {historyFilterOptions.coaches.map((coach) => (
+                      <option key={coach} value={coach}>{coach}</option>
+                    ))}
+                  </select>
+                </label>
+
+                {hasActiveHistoryFilters && (
+                  <button type="button" className="stats-filter-reset" onClick={resetHistoryFilters}>
+                    <X aria-hidden="true" /> Limpiar
+                  </button>
+                )}
+              </div>
+            )}
+
             {history.length === 0 ? (
               <div className="svk-chart-empty">
                 Aún no tienes sesiones completadas con asistencia confirmada.
               </div>
+            ) : filteredHistory.length === 0 ? (
+              <div className="svk-chart-empty">
+                No hay sesiones que coincidan con estos filtros.
+              </div>
             ) : (
-              <ul className="stats-history-list">
-                {history.map((item) => (
-                  <li key={item.id}>
-                    <div className="stats-history-main">
-                      <strong>{item.service_name}</strong>
-                      <span>{item.coach_name} · {item.category_name}</span>
+              <>
+                <ul className="stats-history-list">
+                  {visibleHistory.map((item) => (
+                    <li key={item.id}>
+                      <div className="stats-history-main">
+                        <strong>{item.service_name}</strong>
+                        <span>{item.coach_name} · {item.category_name}</span>
+                      </div>
+                      <div className="stats-history-meta">
+                        <span><Calendar aria-hidden="true" /> {dateFormatter.format(new Date(item.starts_at))}</span>
+                        <span className="stats-history-chip">{item.duration_minutes} min</span>
+                        <span className="stats-history-chip">{modeLabels[item.mode] || item.mode}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <footer className="stats-history-footer">
+                  <span className="stats-subtle-meta">
+                    Mostrando {visibleHistory.length} de {filteredHistory.length}
+                  </span>
+                  {remainingHistory > 0 && (
+                    <div className="stats-history-pager">
+                      <button
+                        type="button"
+                        className="stats-pill-link"
+                        onClick={() => setVisibleHistoryCount((c) => c + HISTORY_PAGE_SIZE)}
+                      >
+                        Mostrar {Math.min(HISTORY_PAGE_SIZE, remainingHistory)} más
+                      </button>
+                      {remainingHistory > HISTORY_PAGE_SIZE && (
+                        <button
+                          type="button"
+                          className="stats-pill-link"
+                          onClick={() => setVisibleHistoryCount(filteredHistory.length)}
+                        >
+                          Ver todas ({filteredHistory.length})
+                        </button>
+                      )}
                     </div>
-                    <div className="stats-history-meta">
-                      <span><Calendar aria-hidden="true" /> {dateFormatter.format(new Date(item.starts_at))}</span>
-                      <span className="stats-history-chip">{item.duration_minutes} min</span>
-                      <span className="stats-history-chip">{modeLabels[item.mode] || item.mode}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                </footer>
+              </>
             )}
           </section>
         </div>
