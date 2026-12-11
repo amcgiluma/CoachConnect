@@ -183,6 +183,7 @@ describe('profile loading transitions', () => {
     window.history.replaceState(null, '', '/admin?tab=matching')
     const config = {
       fit_weight: 65, quality_weight: 18, reliability_weight: 12, response_weight: 5,
+      prior_rating: 4.2, prior_reviews: 8, missing_reliability_percent: 50, missing_response_percent: 50,
       boost_points: 2, boost_days: 60, boost_sessions: 10, rotation_margin: 0.5,
     }
     const settingsPath = '/api/v1/admin/matching/settings'
@@ -196,8 +197,11 @@ describe('profile loading transitions', () => {
 
     const fit = await screen.findByRole('spinbutton', { name: 'Encaje (%)' })
     expect(fit).toHaveValue(65)
+    const prior = screen.getByRole('spinbutton', { name: 'Valoración inicial (sobre 5)' })
+    expect(prior).toHaveValue(4.2)
     const save = screen.getByRole('button', { name: 'Guardar configuración' })
     expect(save).toBeDisabled()
+    fireEvent.change(prior, { target: { value: '4.4' } })
     fireEvent.change(fit, { target: { value: '70' } })
     fireEvent.click(save)
     expect(screen.getByRole('alert')).toHaveTextContent('Los pesos deben sumar 100 %.')
@@ -208,7 +212,7 @@ describe('profile loading transitions', () => {
     expect(await screen.findByText('Configuración guardada.')).toBeInTheDocument()
     expect(apiMock).toHaveBeenCalledWith(settingsPath, {
       method: 'PUT',
-      body: JSON.stringify({ ...config, fit_weight: 70, response_weight: 0, boost_days: 45 }),
+      body: JSON.stringify({ ...config, prior_rating: 4.4, fit_weight: 70, response_weight: 0, boost_days: 45 }),
     })
     expect(save).toBeDisabled()
   })
@@ -228,7 +232,7 @@ describe('profile loading transitions', () => {
     apiMock.mockImplementation(async (path: string) => {
       if (path === '/api/v1/me') return { id: 'coach-1', role: 'coach', admin_enabled: admin }
       if (path === '/api/v1/feedback/pending') return { items: [] }
-      if (path === adminPath) return { ...response, scores: { 'marcos-sanz': 92.16 } }
+      if (path === adminPath) return { ...response, scores: { 'marcos-sanz': 92.16 }, breakdowns: { 'marcos-sanz': { fit: 65, quality: 16.16, reliability: 8, response: 3, boost: 0 } } }
       if (path === publicPath) return response
       return []
     })
@@ -237,9 +241,11 @@ describe('profile loading transitions', () => {
     expect(await screen.findByText('Marcos Sanz')).toBeInTheDocument()
     if (admin) {
       expect(await screen.findByText('92,16')).toBeInTheDocument()
+      expect(screen.getByText('16,16')).toBeInTheDocument()
       expect(apiMock).toHaveBeenCalledWith(adminPath, expect.objectContaining({ method: 'POST', cache: 'no-store' }))
     } else {
       expect(screen.queryByText('Puntuación de matching')).not.toBeInTheDocument()
+      expect(screen.queryByText('16,16')).not.toBeInTheDocument()
       expect(apiMock).not.toHaveBeenCalledWith(adminPath, expect.anything())
     }
   })

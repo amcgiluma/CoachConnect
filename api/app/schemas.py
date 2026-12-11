@@ -39,6 +39,10 @@ class MatchingSettings(BaseModel):
     quality_weight: int = Field(default=18, ge=0, le=49)
     reliability_weight: int = Field(default=12, ge=0, le=49)
     response_weight: int = Field(default=5, ge=0, le=49)
+    prior_rating: float = Field(default=4.2, ge=1, le=5)
+    prior_reviews: int = Field(default=8, ge=1, le=100)
+    missing_reliability_percent: float = Field(default=50, ge=0, le=100)
+    missing_response_percent: float = Field(default=50, ge=0, le=100)
     boost_points: float = Field(default=2, ge=0, le=10)
     boost_days: int = Field(default=60, ge=1, le=365)
     boost_sessions: int = Field(default=10, ge=1, le=1000)
@@ -107,14 +111,28 @@ class CoachSummary(BaseModel):
     matching_metrics: MatchingMetrics = Field(default_factory=MatchingMetrics, exclude=True)
 
 
+class MatchScoreBreakdown(BaseModel):
+    fit: float
+    quality: float
+    reliability: float
+    response: float
+    boost: float
+
+    @property
+    def total(self) -> float:
+        return self.fit + self.quality + self.reliability + self.response + self.boost
+
+
 class MatchResponse(BaseModel):
     items: list[CoachSummary]
     relaxed_filter: str | None = None
     internal_scores: dict[str, float] = Field(default_factory=dict, exclude=True)
+    internal_breakdowns: dict[str, MatchScoreBreakdown] = Field(default_factory=dict, exclude=True)
 
 
 class AdminMatchResponse(MatchResponse):
     scores: dict[str, float]
+    breakdowns: dict[str, MatchScoreBreakdown]
 
 
 class AuthUser(BaseModel):

@@ -162,8 +162,13 @@ def test_admin_matching_settings_take_effect_in_the_next_search(monkeypatch) -> 
     assert [item["id"] for item in ranked["items"]] == search()
     assert set(ranked["scores"]) == {recent.id, established.id}
     assert ranked["scores"][recent.id] > ranked["scores"][established.id]
+    assert sum(ranked["breakdowns"][recent.id].values()) == pytest.approx(ranked["scores"][recent.id])
+    assert ranked["breakdowns"][recent.id]["boost"] == settings["boost_points"]
 
-    response = client.put(path, json={**settings, "boost_points": 0})
+    response = client.put(path, json={**settings, "boost_points": 0, "missing_response_percent": 45})
     assert response.status_code == 200
     assert response.json()["boost_points"] == 0
+    assert response.json()["missing_response_percent"] == 45
+    changed = client.post(admin_search_path, json=query).json()
+    assert changed["breakdowns"][recent.id]["response"] == pytest.approx(settings["response_weight"] * 0.45)
     assert search() == [established.id, recent.id]

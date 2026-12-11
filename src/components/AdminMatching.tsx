@@ -20,7 +20,14 @@ const rotation = [
   { key: 'rotation_margin', label: 'Diferencia máxima (puntos)', min: 0, max: 5, step: 'any' },
 ] as const
 
-const fields = [...weights, ...boost, ...rotation]
+const defaults = [
+  { key: 'prior_rating', label: 'Valoración inicial (sobre 5)', min: 1, max: 5, step: 'any' },
+  { key: 'prior_reviews', label: 'Reseñas de referencia', min: 1, max: 100 },
+  { key: 'missing_reliability_percent', label: 'Fiabilidad sin historial (%)', min: 0, max: 100, step: 'any' },
+  { key: 'missing_response_percent', label: 'Rapidez sin historial (%)', min: 0, max: 100, step: 'any' },
+] as const
+
+const fields = [...weights, ...defaults, ...boost, ...rotation]
 type Field = (typeof fields)[number]['key']
 type Settings = Record<Field, number>
 type Draft = Record<Field, string>
@@ -126,6 +133,11 @@ export function AdminMatching() {
           <legend>Pesos</legend>
           <div className="admin-rec-grid">{weights.map(renderField)}</div>
           <p className="admin-dist-hint" id="matching-weights-total">Total {total} %. Los pesos deben sumar 100 %.</p>
+        </fieldset>
+        <fieldset disabled={saving}>
+          <legend>Valores de partida</legend>
+          <div className="admin-rec-grid">{defaults.map(renderField)}</div>
+          <p className="admin-dist-hint">Las reseñas de referencia dan peso a la valoración inicial hasta que se acumulan valoraciones reales.</p>
         </fieldset>
         <fieldset disabled={saving} aria-describedby="matching-boost-hint">
           <legend>Impulso tras la verificación</legend>

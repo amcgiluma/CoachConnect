@@ -389,6 +389,7 @@ async def admin_match_coaches(
         items=result.items,
         relaxed_filter=result.relaxed_filter,
         scores=result.internal_scores,
+        breakdowns=result.internal_breakdowns,
     )
 
 

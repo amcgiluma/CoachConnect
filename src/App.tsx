@@ -91,10 +91,18 @@ type MatchApiCoach = {
     cadence_weeks?: number | null
   } | null
 }
+const matchingFactors = [
+  ['fit', 'Encaje'], ['quality', 'Valoraciones'], ['reliability', 'Fiabilidad'],
+  ['response', 'Respuesta'], ['boost', 'Impulso'],
+] as const
+type MatchBreakdown = Record<(typeof matchingFactors)[number][0], number>
+const matchPoints = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
 type MatchApiResponse = {
   items: MatchApiCoach[]
   relaxed_filter: string | null
   scores?: Record<string, number>
+  breakdowns?: Record<string, MatchBreakdown>
 }
 type LocalBooking = {
   id: string
@@ -1153,7 +1161,7 @@ function Results() {
   const initialSearch = getCachedSearch<MatchApiResponse>(payload)
   const [items, setItems] = useState<Coach[]>(() => (initialSearch ? initialSearch.items.map(coachFromMatch) : []))
   const [matchingScores, setMatchingScores] = useState<{
-    adminId: string; searchKey: string; values: Record<string, number>
+    adminId: string; searchKey: string; values: Record<string, number>; breakdowns?: Record<string, MatchBreakdown>
   } | null>(null)
   const [loading, setLoading] = useState(!initialSearch)
   const [refreshing, setRefreshing] = useState(false)
@@ -1226,7 +1234,7 @@ function Results() {
         setItems(mapped)
         setRelaxedFilter(data.relaxed_filter)
         if (adminId && data.scores) {
-          setMatchingScores({ adminId, searchKey: currentSearchKey, values: data.scores })
+          setMatchingScores({ adminId, searchKey: currentSearchKey, values: data.scores, breakdowns: data.breakdowns })
         }
         prewarmNeighbors(mapped)
       })
@@ -1250,7 +1258,7 @@ function Results() {
     }
   }, [adminId, buildSearchPayload, currentSearchKey, mode, retryKey])
   const visibleScores = matchingScores?.adminId === adminId && matchingScores?.searchKey === currentSearchKey
-    ? matchingScores.values
+    ? matchingScores
     : undefined
   const shown = useMemo(() => {
     if (sort === 'match') return items
@@ -1378,7 +1386,7 @@ function Results() {
             </div>
           )}
           {!loading && !loadError && shown.map((coach) => (
-            <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} score={visibleScores?.[coach.id]} />
+            <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} score={visibleScores?.values[coach.id]} breakdown={visibleScores?.breakdowns?.[coach.id]} />
           ))}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
@@ -1426,7 +1434,7 @@ function OfferLabel({ format }: { format: ReturnType<typeof trainingFormat> }) {
   return <span className={`offer-format tone-${tone}`}><Icon aria-hidden="true" /> {label}</span>
 }
 
-function TrainingCard({ coach, to, resultsPath, score }: { coach: Coach; to: string; resultsPath: string; score?: number }) {
+function TrainingCard({ coach, to, resultsPath, score, breakdown }: { coach: Coach; to: string; resultsPath: string; score?: number; breakdown?: MatchBreakdown }) {
   const training = coach.training
   const Icon = getTrainingIcon(training?.discipline || coach.specialty, coach.category, training?.iconKey)
   const modeValue = training?.mode || coach.mode
@@ -1501,11 +1509,6 @@ function TrainingCard({ coach, to, resultsPath, score }: { coach: Coach; to: str
                 <span>{showRating ? `· ${coach.reviews}` : coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
               </span>
             )}
-            {score !== undefined && (
-              <span className="training-match-score">
-                Puntuación de matching <strong>{score.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-              </span>
-            )}
             {coach.verified && (
               <span className="training-verification">
                 <BadgeCheck aria-hidden="true" /> Verificado
@@ -1514,6 +1517,16 @@ function TrainingCard({ coach, to, resultsPath, score }: { coach: Coach; to: str
             {coach.featured && <PublicFeaturedBadge iconKey={coach.featuredIcon} compact />}
             {!coach.featured && coach.risingStar && <RisingStarBadge iconKey={coach.risingStarIcon} compact />}
           </div>
+          {score !== undefined && (
+            <div className="training-match-panel">
+              <span className="training-match-score">Puntuación de matching <strong>{matchPoints.format(score)}</strong></span>
+              {breakdown && <dl className="training-match-breakdown" aria-label="Desglose en puntos">
+                {matchingFactors.map(([key, label]) => <div key={key}>
+                  <dt>{label}</dt><dd>{matchPoints.format(breakdown[key])}</dd>
+                </div>)}
+              </dl>}
+            </div>
+          )}
         </div>
       </Link>
     </article>

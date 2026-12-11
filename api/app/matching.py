@@ -6,11 +6,9 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from .schemas import CoachSummary, MatchRequest, MatchResponse, MatchingSettings, ServiceMode
+from .schemas import CoachSummary, MatchRequest, MatchResponse, MatchScoreBreakdown, MatchingSettings, ServiceMode
 
 
-RATING_PRIOR = 4.2
-PRIOR_REVIEWS = 8
 MAX_RATING_REVIEWS = 40
 RESPONSE_REFERENCE_MINUTES = 240
 
@@ -39,23 +37,27 @@ def normalize_matching_language(value: str) -> str:
 class RankedOffer:
     coach: CoachSummary
     fit: float
-    score: float
+    breakdown: MatchScoreBreakdown
     failed_filters: set[str]
 
+    @property
+    def score(self) -> float:
+        return self.breakdown.total
 
-def score_offer(
+
+def score_breakdown(
     coach: CoachSummary,
     fit: float,
     config: MatchingSettings,
     now: datetime,
-) -> float:
+) -> MatchScoreBreakdown:
     metrics = coach.matching_metrics
     review_count = min(max(coach.reviews, 0), MAX_RATING_REVIEWS)
     rating = min(max(coach.rating, 1), 5)
-    quality = (rating * review_count + RATING_PRIOR * PRIOR_REVIEWS) / (review_count + PRIOR_REVIEWS) / 5
-    reliability = 0.5 if metrics.reliability_percent is None else min(max(metrics.reliability_percent / 100, 0), 1)
+    quality = (rating * review_count + config.prior_rating * config.prior_reviews) / (review_count + config.prior_reviews) / 5
+    reliability = config.missing_reliability_percent / 100 if metrics.reliability_percent is None else min(max(metrics.reliability_percent / 100, 0), 1)
     response = (
-        0.5 if metrics.median_response_minutes is None
+        config.missing_response_percent / 100 if metrics.median_response_minutes is None
         else 1 / (1 + max(metrics.median_response_minutes, 0) / RESPONSE_REFERENCE_MINUTES)
     )
 
@@ -69,13 +71,17 @@ def score_offer(
     ):
         boost = config.boost_points
 
-    return (
-        config.fit_weight * fit
-        + config.quality_weight * quality
-        + config.reliability_weight * reliability
-        + config.response_weight * response
-        + boost
+    return MatchScoreBreakdown(
+        fit=config.fit_weight * fit,
+        quality=config.quality_weight * quality,
+        reliability=config.reliability_weight * reliability,
+        response=config.response_weight * response,
+        boost=boost,
     )
+
+
+def score_offer(coach: CoachSummary, fit: float, config: MatchingSettings, now: datetime) -> float:
+    return score_breakdown(coach, fit, config, now).total
 
 
 def rotate_ties(offers: list[RankedOffer], session_id: str | None, margin: float) -> list[RankedOffer]:
@@ -168,7 +174,7 @@ def rank_coaches(
         ranked.append(RankedOffer(
             coach.model_copy(update={"match_reasons": reasons}),
             fit,
-            score_offer(coach, fit, config, now),
+            score_breakdown(coach, fit, config, now),
             failed_filters,
         ))
 
@@ -190,4 +196,5 @@ def rank_coaches(
         items=[offer.coach for offer in ordered],
         relaxed_filter=relaxed_filter,
         internal_scores={offer.coach.id: offer.score for offer in ordered},
+        internal_breakdowns={offer.coach.id: offer.breakdown for offer in ordered},
     )
