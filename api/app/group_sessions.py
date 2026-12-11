@@ -11,8 +11,13 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 import stripe
 
+from .communications import publish_event
 from .config import settings
-from .referrals import revoke_referral_for_booking_or_payment
+from .referrals import (
+    evaluate_referral_for_payment,
+    revoke_referral_for_booking_or_payment,
+    stripe_card_fingerprint,
+)
 from .schemas import (
     AdminGroupSessionSettingsRequest,
     GroupScheduleBatchCreateRequest,
@@ -29,6 +34,7 @@ from .services import (
     provision_meeting,
     require_ready_stripe_account,
     snapshot_service_location,
+    stripe_receipt_url,
 )
 
 logger = logging.getLogger(__name__)
@@ -701,6 +707,121 @@ async def handle_group_seat_confirmed(booking_id: str, database: Any | None = No
             )
     elif session["status"] in {"confirmed", "confirmed_reduced"}:
         await _ensure_shared_group_video_url(session, confirmed_bookings, target)
+
+
+async def reconcile_pending_booking_checkouts(
+    booking_ids: list[str],
+    database: Any | None = None,
+) -> int:
+    """Verify pending automatic-capture Stripe Checkout sessions directly with Stripe.
+
+    Ensures completed payments confirm immediately even when Stripe webhooks are
+    delayed or unreachable (for example in local development), and releases
+    expired holds so abandoned checkouts do not block seats indefinitely.
+    """
+    target = database or db
+    unique_ids = list(dict.fromkeys(bid for bid in booking_ids if bid))[:10]
+    if not unique_ids or not settings.stripe_secret_key or not getattr(target, "ready", False):
+        return 0
+
+    pending_payments = await target.select(
+        "payments",
+        select="id,booking_id,consumer_id,status,capture_method,stripe_checkout_session_id",
+        booking_id=f"in.({','.join(unique_ids)})",
+        status="eq.pending",
+        capture_method="eq.automatic",
+        stripe_checkout_session_id="not.is.null",
+    )
+    if not pending_payments:
+        return 0
+
+    stripe.api_key = settings.stripe_secret_key
+    reconciled = 0
+
+    for payment in pending_payments:
+        checkout_session_id = payment.get("stripe_checkout_session_id")
+        booking_id = payment.get("booking_id")
+        if not checkout_session_id or not booking_id:
+            continue
+        try:
+            checkout_session = await asyncio.to_thread(stripe.checkout.Session.retrieve, checkout_session_id)
+        except stripe.StripeError as exc:
+            logger.warning("No se pudo comprobar sesión Stripe %s: %s", checkout_session_id, exc)
+            continue
+
+        status = checkout_session.get("status")
+        payment_status = checkout_session.get("payment_status")
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        if status == "complete" and payment_status in {"paid", "no_payment_required"}:
+            payment_intent = checkout_session.get("payment_intent")
+            card_fp = await asyncio.to_thread(stripe_card_fingerprint, payment_intent) if payment_intent else None
+            receipt_url = await asyncio.to_thread(stripe_receipt_url, payment_intent) if payment_intent else None
+            updated_payments = await target.update(
+                "payments",
+                {
+                    "status": "paid",
+                    "stripe_payment_intent_id": payment_intent,
+                    "stripe_receipt_url": receipt_url,
+                    **({"card_fingerprint": card_fp} if card_fp else {}),
+                    "updated_at": now_iso,
+                },
+                id=f"eq.{payment['id']}",
+                status="eq.pending",
+            )
+            if not updated_payments:
+                continue
+            await target.update(
+                "bookings",
+                {
+                    "status": "confirmed",
+                    "stripe_payment_intent_id": payment_intent,
+                    "updated_at": now_iso,
+                },
+                id=f"eq.{booking_id}",
+                status="eq.pending_payment",
+            )
+            bookings_found = await target.select("bookings", id=f"eq.{booking_id}", limit="1")
+            if bookings_found:
+                booking_row = bookings_found[0]
+                if booking_row.get("group_session_id"):
+                    await handle_group_seat_confirmed(booking_id, database=target)
+                try:
+                    await evaluate_referral_for_payment(
+                        consumer_id=booking_row["consumer_id"],
+                        payment_id=updated_payments[0]["id"],
+                        booking_id=booking_id,
+                        card_fingerprint=card_fp,
+                        database=target,
+                    )
+                except Exception:
+                    logger.warning("Error evaluando referido en reconciliación de pago %s", payment["id"], exc_info=True)
+                try:
+                    await publish_event(
+                        "booking.confirmed",
+                        "booking",
+                        booking_id,
+                        f"booking.confirmed:checkout:{checkout_session_id}",
+                        actor_id=booking_row["consumer_id"],
+                        payload={"checkout_session_id": checkout_session_id},
+                    )
+                except Exception:
+                    logger.warning("Error publicando evento booking.confirmed para %s", booking_id, exc_info=True)
+            reconciled += 1
+        elif status == "expired":
+            try:
+                await target.rpc("release_checkout_hold", {"p_payment_id": payment["id"]})
+            except Exception:
+                await target.update("payments", {"status": "cancelled", "updated_at": now_iso}, id=f"eq.{payment['id']}", status="eq.pending")
+            await target.update(
+                "bookings",
+                {"status": "cancelled", "updated_at": now_iso},
+                id=f"eq.{booking_id}",
+                status="eq.pending_payment",
+            )
+            reconciled += 1
+
+    return reconciled
 
 
 async def handle_group_seat_cancelled(
@@ -1498,6 +1619,17 @@ async def list_public_group_sessions(
             id=f"in.({','.join(service_ids)})",
         ),
     )
+    pending_booking_ids = [item["id"] for item in bookings if item.get("status") == "pending_payment"]
+    if pending_booking_ids and await reconcile_pending_booking_checkouts(pending_booking_ids, database=target):
+        sessions, bookings = await asyncio.gather(
+            target.select("group_sessions", **filters),
+            target.select(
+                "bookings",
+                select="id,group_session_id,consumer_id,status,accept_reduced_group,amount_cents,outcome_status",
+                group_session_id=f"in.({','.join(session_ids)})",
+                status="in.(pending_payment,confirmed,completed,disputed)",
+            ),
+        )
     bookings_by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in bookings:
         bookings_by_session[item["group_session_id"]].append(item)
@@ -1547,6 +1679,16 @@ async def list_coach_group_sessions(
         if session_ids
         else []
     )
+    pending_booking_ids = [item["id"] for item in bookings if item.get("status") == "pending_payment"]
+    if pending_booking_ids and await reconcile_pending_booking_checkouts(pending_booking_ids, database=target):
+        sessions, bookings = await asyncio.gather(
+            target.select("group_sessions", coach_id=f"eq.{coach_id}", starts_at=f"gte.{since_iso}", order="starts_at.asc"),
+            target.select(
+                "bookings",
+                select="id,group_session_id,consumer_id,status,accept_reduced_group,amount_cents,outcome_status",
+                group_session_id=f"in.({','.join(session_ids)})",
+            ),
+        )
     consumer_ids = list({item["consumer_id"] for item in bookings if item.get("consumer_id")})
     profiles = (
         await target.select("profiles", select="id,display_name,avatar_url", id=f"in.({','.join(consumer_ids)})")

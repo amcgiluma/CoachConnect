@@ -116,6 +116,7 @@ from .group_sessions import (
     handle_group_seat_confirmed,
     list_coach_group_sessions,
     list_public_group_sessions,
+    reconcile_pending_booking_checkouts,
     update_group_session_settings,
     validate_coach_group_cutoffs,
 )
@@ -1313,15 +1314,26 @@ async def coach_calendar(
         raise HTTPException(422, "El final del calendario debe ser posterior al inicio")
     if date_to - date_from > timedelta(days=62):
         raise HTTPException(422, "El rango del calendario no puede superar 62 días")
-    return {
-        "bookings": await db.select(
+    calendar_bookings = await db.select(
+        "bookings",
+        select="*,coach_services(name,description,duration_minutes,mode,service_format),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+        coach_id=f"eq.{user.id}",
+        starts_at=f"lt.{date_to.isoformat()}",
+        ends_at=f"gt.{date_from.isoformat()}",
+        order="starts_at.asc",
+    )
+    pending_calendar_ids = [item["id"] for item in calendar_bookings if item.get("status") == "pending_payment"]
+    if pending_calendar_ids and await reconcile_pending_booking_checkouts(pending_calendar_ids, database=db):
+        calendar_bookings = await db.select(
             "bookings",
             select="*,coach_services(name,description,duration_minutes,mode,service_format),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
             coach_id=f"eq.{user.id}",
             starts_at=f"lt.{date_to.isoformat()}",
             ends_at=f"gt.{date_from.isoformat()}",
             order="starts_at.asc",
-        ),
+        )
+    return {
+        "bookings": calendar_bookings,
         "exceptions": await db.select(
             "availability_exceptions",
             coach_id=f"eq.{user.id}",
@@ -1636,12 +1648,38 @@ async def bookings(
         **role_filter,
         order="starts_at.desc",
     )
+    pending_ids = [item["id"] for item in rows if item.get("status") == "pending_payment"]
+    if pending_ids and await reconcile_pending_booking_checkouts(pending_ids, database=db):
+        rows = await db.select(
+            "bookings",
+            select="*,payments(promo_credit_cents,settlement_mode,transfer_status,stripe_fee_loss_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label,service_format,min_participants,max_participants),group_sessions(id,status,min_participants,max_participants,min_check_at,final_confirm_at,coach_decision,video_url),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)",
+            **role_filter,
+            order="starts_at.desc",
+        )
     confirmed_ids = [item["id"] for item in rows if item["status"] == "confirmed"]
     locations = await db.select("booking_private_locations", booking_id=f"in.({','.join(confirmed_ids)})") if confirmed_ids else []
     locations_by_booking = {item["booking_id"]: item for item in locations}
     for item in rows:
         item["private_location"] = locations_by_booking.get(item["id"])
     return rows
+
+
+@app.post("/api/v1/bookings/{booking_id}/sync-checkout", tags=["payments"])
+async def sync_booking_checkout(
+    booking_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    found = await db.select("bookings", select="id,consumer_id,coach_id,status", id=f"eq.{booking_id}", limit="1")
+    if not found:
+        raise HTTPException(404, "Reserva no encontrada")
+    booking = found[0]
+    if user.id not in {booking["consumer_id"], booking["coach_id"]}:
+        raise HTTPException(403, "No tienes permiso sobre esta reserva")
+    reconciled = 0
+    if booking.get("status") == "pending_payment":
+        reconciled = await reconcile_pending_booking_checkouts([str(booking_id)], database=db)
+    refreshed = await db.select("bookings", select="id,status", id=f"eq.{booking_id}", limit="1")
+    return {"booking_id": str(booking_id), "status": refreshed[0]["status"] if refreshed else booking["status"], "reconciled": reconciled > 0}
 
 
 @app.get("/api/v1/feedback/pending", tags=["reviews"])
@@ -2688,7 +2726,6 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
         elif booking_id:
             payment_intent = obj.get("payment_intent")
             card_fp = stripe_card_fingerprint(payment_intent)
-            await db.update("bookings", {"status": "confirmed", "stripe_payment_intent_id": payment_intent, "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{booking_id}")
             paid_payments = await db.update(
                 "payments",
                 {
@@ -2699,12 +2736,19 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 },
                 booking_id=f"eq.{booking_id}",
+                status="eq.pending",
             )
-            bookings_found = await db.select("bookings", id=f"eq.{booking_id}")
-            if bookings_found:
-                if bookings_found[0].get("group_session_id"):
-                    await handle_group_seat_confirmed(booking_id, database=db)
-                if paid_payments:
+            await db.update(
+                "bookings",
+                {"status": "confirmed", "stripe_payment_intent_id": payment_intent, "updated_at": datetime.now(timezone.utc).isoformat()},
+                id=f"eq.{booking_id}",
+                status="eq.pending_payment",
+            )
+            if paid_payments:
+                bookings_found = await db.select("bookings", id=f"eq.{booking_id}")
+                if bookings_found:
+                    if bookings_found[0].get("group_session_id"):
+                        await handle_group_seat_confirmed(booking_id, database=db)
                     await evaluate_referral_for_payment(
                         consumer_id=bookings_found[0]["consumer_id"],
                         payment_id=paid_payments[0]["id"],
@@ -2712,10 +2756,10 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                         card_fingerprint=card_fp,
                         database=db,
                     )
-                await publish_event(
-                    "booking.confirmed", "booking", booking_id, f"booking.confirmed:stripe:{event_id}",
-                    actor_id=bookings_found[0]["consumer_id"], payload={"stripe_event_id": event_id},
-                )
+                    await publish_event(
+                        "booking.confirmed", "booking", booking_id, f"booking.confirmed:stripe:{event_id}",
+                        actor_id=bookings_found[0]["consumer_id"], payload={"stripe_event_id": event_id},
+                    )
         elif package_id:
             payment_intent = obj.get("payment_intent")
             card_fp = stripe_card_fingerprint(payment_intent)

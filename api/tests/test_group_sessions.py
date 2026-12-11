@@ -67,6 +67,9 @@ class FakeGroupDB:
             elif expr.startswith("lt."):
                 if val is None or str(val) >= expr[3:]:
                     return False
+            elif expr == "not.is.null":
+                if val is None:
+                    return False
         return True
 
     async def select(self, table: str, select: str = "*", **filters: str) -> list[dict[str, Any]]:
@@ -520,3 +523,71 @@ def test_batch_schedule_supports_custom_date_range_and_batched_delete() -> None:
     deleted = asyncio.run(gs.delete_group_schedule(coach_id, first_sched_id, database=fake_db))
     assert deleted["deleted"] is True
     assert deleted["removed_empty_sessions"] == 2
+
+
+def test_reconcile_pending_booking_checkout_confirms_paid_group_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    booking_id = str(uuid4())
+    session_id = str(uuid4())
+    payment_id = str(uuid4())
+    now = datetime.now(timezone.utc)
+    fake_db = FakeGroupDB({
+        "group_sessions": [{
+            "id": session_id,
+            "service_id": "svc-1",
+            "coach_id": "coach-1",
+            "starts_at": (now + timedelta(days=3)).isoformat(),
+            "ends_at": (now + timedelta(days=3, hours=1)).isoformat(),
+            "min_participants": 2,
+            "max_participants": 8,
+            "price_cents": 2000,
+            "min_check_at": (now + timedelta(days=2)).isoformat(),
+            "final_confirm_at": (now + timedelta(days=2, hours=12)).isoformat(),
+            "status": "open",
+        }],
+        "bookings": [
+            {
+                "id": "existing-seat",
+                "group_session_id": session_id,
+                "consumer_id": "client-1",
+                "coach_id": "coach-1",
+                "status": "confirmed",
+            },
+            {
+                "id": booking_id,
+                "group_session_id": session_id,
+                "consumer_id": "client-2",
+                "coach_id": "coach-1",
+                "status": "pending_payment",
+            },
+        ],
+        "payments": [{
+            "id": payment_id,
+            "booking_id": booking_id,
+            "consumer_id": "client-2",
+            "status": "pending",
+            "capture_method": "automatic",
+            "stripe_checkout_session_id": "cs_test_reconcile_1",
+        }],
+    })
+
+    monkeypatch.setattr(gs.settings, "stripe_secret_key", "sk_test_fake")
+    monkeypatch.setattr(
+        gs.stripe.checkout.Session,
+        "retrieve",
+        lambda _sid: {"status": "complete", "payment_status": "paid", "payment_intent": "pi_test_1"},
+    )
+    monkeypatch.setattr(gs, "stripe_card_fingerprint", lambda _pi: None)
+    monkeypatch.setattr(gs, "stripe_receipt_url", lambda _pi: "https://stripe.test/receipt")
+
+    async def _noop(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(gs, "evaluate_referral_for_payment", _noop)
+    monkeypatch.setattr(gs, "publish_event", _noop)
+    monkeypatch.setattr(gs, "notify_user", _noop)
+
+    count = asyncio.run(gs.reconcile_pending_booking_checkouts([booking_id], database=fake_db))
+    assert count == 1
+    assert fake_db.tables["bookings"][1]["status"] == "confirmed"
+    assert fake_db.tables["payments"][0]["status"] == "paid"
+    assert fake_db.tables["group_sessions"][0]["status"] == "confirmed"

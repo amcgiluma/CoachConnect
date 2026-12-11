@@ -3888,6 +3888,26 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
 
   useEffect(() => {
     const bookingId = accountSearch.get('booking')
+    const checkoutState = accountSearch.get('checkout')
+    if (userId && bookingId && checkoutState === 'success') {
+      void api<{ status: string; reconciled: boolean }>(`/api/v1/bookings/${bookingId}/sync-checkout`, { method: 'POST' })
+        .then((res) => {
+          if (res.reconciled) {
+            if (loadTrainings) {
+              void loadTrainings()
+            } else {
+              void api<BookingRecord[]>('/api/v1/bookings?perspective=consumer')
+                .then((nextRemote) => setLocalRemote(nextRemote))
+                .catch(() => undefined)
+            }
+          }
+        })
+        .catch(() => undefined)
+    }
+  }, [userId, accountSearch, loadTrainings])
+
+  useEffect(() => {
+    const bookingId = accountSearch.get('booking')
     if (!bookingId || openedBookingRef.current === bookingId || !remote.length) return
     const booking = remote.find((item) => item.id === bookingId)
     if (booking) {
