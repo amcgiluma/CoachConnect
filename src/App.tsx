@@ -13,7 +13,7 @@ import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminMatching } from './components/AdminMatching'
-import { LoyaltyWallet, type ClientReward } from './components/LoyaltyWallet'
+import { ClientRewards, clientTierLabels, type ClientTier } from './components/ClientRewards'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
@@ -262,7 +262,7 @@ type PendingFeedbackItem = {
   review_deadline: string
   action_url: string
 }
-type PendingFeedbackResponse = { items: PendingFeedbackItem[]; reward: ClientReward }
+type PendingFeedbackResponse = { items: PendingFeedbackItem[] }
 type ProfessionalOverviewData = {
   coachProfile: (CoachProfileRecord & { availability_rules?: any[]; stripe_account_id?: string | null }) | null
   services: CoachServiceRecord[]
@@ -443,13 +443,6 @@ const formatServiceHours = (startsAt = '00:00', endsAt = '23:59') => {
   return start === '00:00' && end === '23:59' ? 'Según agenda general' : `${start}–${end}`
 }
 
-const rewardLabels: Record<ClientReward['tier'], string> = {
-  standard: 'Estándar',
-  bronze: 'Bronce',
-  silver: 'Plata',
-  gold: 'Oro',
-}
-
 const notifyFeedbackUpdated = () => window.dispatchEvent(new Event('coachconnect:feedback-updated'))
 
 function Time24Field({ value, onChange, label, disabled = false }: { value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) {
@@ -600,6 +593,7 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
             <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={openSignIn} />} />
             <Route element={<AccountLayout />}>
               <Route path="/cuenta" element={<Account onAuth={openSignIn} />} />
+              <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
               <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
               <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
@@ -2808,11 +2802,12 @@ function ReadonlyAccountEmail({ email }: { email?: string | null }) {
   return <div className="profile-readonly-field"><span>Correo de la cuenta</span><strong>{email || 'Correo no disponible'}</strong><small>El correo de acceso no se puede editar desde aquí.</small></div>
 }
 
-export type AccountSection = 'profile' | 'trainings' | 'messages' | 'notifications' | 'professional'
+export type AccountSection = 'profile' | 'rewards' | 'trainings' | 'messages' | 'notifications' | 'professional'
 
 export function AccountNavigation({ active, onPrefetch }: { active: AccountSection; onPrefetch?: (section: AccountSection) => void }) {
   const links = [
     { key: 'profile', label: 'Mi perfil', to: '/cuenta' },
+    { key: 'rewards', label: 'Recompensas', to: '/cuenta/recompensas' },
     { key: 'trainings', label: 'Mis entrenamientos', to: '/reservas' },
     { key: 'messages', label: 'Mensajes', to: '/mensajes' },
     { key: 'notifications', label: 'Notificaciones', to: '/notificaciones' },
@@ -2844,7 +2839,6 @@ type AccountWorkspaceContextValue = {
   refreshProfile: () => Promise<Profile | null>
   prefetchSection: (section: AccountSection) => void
   warmAllSections: () => void
-  reward: ClientReward | null
   pendingFeedback: PendingFeedbackItem[]
   bookings: BookingRecord[]
   setBookings: Dispatch<SetStateAction<BookingRecord[]>>
@@ -2883,6 +2877,7 @@ type AccountWorkspaceContextValue = {
 const AccountWorkspaceContext = createContext<AccountWorkspaceContextValue | null>(null)
 
 function accountSectionForPath(pathname: string): AccountSection {
+  if (pathname.startsWith('/cuenta/recompensas')) return 'rewards'
   if (pathname.startsWith('/reservas')) return 'trainings'
   if (pathname.startsWith('/mensajes')) return 'messages'
   if (pathname.startsWith('/notificaciones')) return 'notifications'
@@ -2895,7 +2890,6 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileLoadedFor, setProfileLoadedFor] = useState<string | null>(null)
-  const [reward, setReward] = useState<ClientReward | null>(null)
   const [pendingFeedback, setPendingFeedback] = useState<PendingFeedbackItem[]>([])
   const [bookings, setBookings] = useState<BookingRecord[]>([])
   const [packages, setPackages] = useState<any[]>([])
@@ -2943,7 +2937,6 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     fetchedAtRef.current = {}
     setProfile(null)
     setProfileLoadedFor(null)
-    setReward(null)
     setPendingFeedback([])
     setBookings([])
     setPackages([])
@@ -2996,7 +2989,6 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
       try {
         const feedback = await api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer')
         if (activeUserRef.current !== userId) return
-        setReward(feedback.reward)
         setPendingFeedback(feedback.items)
       } catch {
         return
@@ -3116,8 +3108,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
-    if (section === 'profile') void loadFeedbackSummary()
-    else if (section === 'trainings') void loadTrainings()
+    if (section === 'trainings') void loadTrainings()
     else if (section === 'messages') void loadMessages()
     else if (section === 'notifications') {
       void loadNotifications()
@@ -3126,7 +3117,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
       void loadProOverview()
       proTabs.warmAllTabs()
     }
-  }, [userId, loadFeedbackSummary, loadTrainings, loadMessages, loadNotifications, loadCommunicationSettings, loadProOverview, proTabs])
+  }, [userId, loadTrainings, loadMessages, loadNotifications, loadCommunicationSettings, loadProOverview, proTabs])
 
   const warmAllSections = useCallback(() => {
     if (!userId) return
@@ -3148,7 +3139,6 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     refreshProfile,
     prefetchSection,
     warmAllSections,
-    reward,
     pendingFeedback,
     bookings,
     setBookings,
@@ -3183,7 +3173,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     loadProOverview,
     proTabs,
   }), [
-    profile, profileReady, refreshProfile, prefetchSection, warmAllSections, reward, pendingFeedback, bookings, packages, userId, trainingsLoadedFor,
+    profile, profileReady, refreshProfile, prefetchSection, warmAllSections, pendingFeedback, bookings, packages, userId, trainingsLoadedFor,
     loadTrainings, loadFeedbackSummary, conversations, blockedUsers, messagesLoadedFor, messagesError,
     loadMessages, messagesByConversation, setMessagesForConversation, loadConversationMessages, notifications, notificationsLoadedFor, notificationsError, loadNotifications,
     notificationPreferences, connectedIntegrations, loadCommunicationSettings, proOverview, proLoadedFor,
@@ -3336,22 +3326,14 @@ export function Account({ onAuth }: { onAuth: () => void }) {
   const [accountSearch] = useSearchParams()
   const workspace = useContext(AccountWorkspaceContext)
   const [localProfile, setLocalProfile] = useState<Profile | null>(null)
-  const [localReward, setLocalReward] = useState<ClientReward | null>(null)
   const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
 
   const userId = user?.id ?? null
   const inShell = Boolean(workspace?.inShell)
   const profile = inShell ? workspace!.profile : localProfile
   const setProfile = inShell ? workspace!.setProfile : setLocalProfile
-  const reward = inShell ? workspace!.reward : localReward
-  const loadFeedbackSummary = workspace?.loadFeedbackSummary
-
   useEffect(() => {
-    if (!userId) return
-    if (loadFeedbackSummary) {
-      void loadFeedbackSummary()
-      return
-    }
+    if (!userId || inShell) return
     let current = true
     api<Profile>('/api/v1/me', { cache: 'no-store' })
       .catch(() => null)
@@ -3360,15 +3342,13 @@ export function Account({ onAuth }: { onAuth: () => void }) {
         setLocalProfile(nextProfile)
         setLocalLoadedUserId(userId)
       })
-    void api<PendingFeedbackResponse>('/api/v1/feedback/pending?perspective=consumer')
-      .then((feedback) => { if (current) setLocalReward(feedback.reward) })
-      .catch(() => undefined)
     return () => { current = false }
-  }, [userId, loadFeedbackSummary])
+  }, [userId, inShell])
 
   if (accountSearch.get('booking')) {
     return <Navigate to={`/reservas${location.search}`} replace />
   }
+  if (location.hash === '#cliente-rewards') return <Navigate to="/cuenta/recompensas" replace />
   if (!inShell && (loading || (user && localLoadedUserId !== user.id))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tu perfil" />
 
@@ -3381,7 +3361,6 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       </div>
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
       {profile && <MfaSettings />}
-      {reward && <LoyaltyWallet reward={reward} tier={rewardLabels[reward.tier]} />}
     </>
   )
 
@@ -3401,6 +3380,13 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       {content}
     </section>
   )
+}
+
+function Rewards({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
+  return <ClientRewards key={user.id} />
 }
 
 export function Trainings({ onAuth }: { onAuth: () => void }) {
@@ -4912,7 +4898,7 @@ function BookingRequestsPanel({
                 <span>{summary?.completed_sessions || 0} sesiones completadas</span>
                 {item.client_reward && item.client_reward.tier !== 'standard' && (
                   <span className={`client-tier tier-${item.client_reward.tier}`}>
-                    <BadgeCheck aria-hidden="true" /> Cliente {rewardLabels[item.client_reward.tier as ClientReward['tier']]}
+                    <BadgeCheck aria-hidden="true" /> Cliente {clientTierLabels[item.client_reward.tier as ClientTier]}
                   </span>
                 )}
               </div>

@@ -111,6 +111,7 @@ from .services import (
     booking_notice_minutes,
     cancel_payment_intent,
     capture_payment_intent,
+    client_reward_journey,
     client_reward_terms,
     create_checkout,
     create_package_checkout,
@@ -461,6 +462,11 @@ async def admin_loyalty(user: AuthUser = Depends(current_user)) -> dict[str, Any
 async def save_loyalty(payload: LoyaltySettings, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     await assert_admin(user.id)
     return (await db.update("loyalty_settings", {**payload.model_dump(), "updated_by": user.id}, id="eq.1"))[0]
+
+
+@app.get("/api/v1/loyalty", tags=["payments"])
+async def loyalty_journey(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await client_reward_journey(user.id)
 
 
 @app.get("/api/v1/loyalty/quote/{service_id}", tags=["payments"])

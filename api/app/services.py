@@ -24,6 +24,8 @@ from .schemas import CheckoutOptions
 
 logger = logging.getLogger(__name__)
 
+CLIENT_SESSION_MILESTONES = (10, 25, 50, 100)
+
 
 def platform_fee(amount_cents: int, rate_bps: int | None = None) -> int:
     effective_rate_bps = settings.platform_fee_percent * 100 if rate_bps is None else rate_bps
@@ -34,7 +36,7 @@ async def client_reward_terms(user_id: str) -> dict[str, Any]:
     rows = await db.select("loyalty_wallets", consumer_id=f"eq.{user_id}", limit="1")
     reward = rows[0] if rows else {}
     sessions = int(reward.get("attended_sessions") or 0)
-    threshold = next((n for n in (10, 25, 50, 100) if n > sessions), None)
+    threshold = next((n for n in CLIENT_SESSION_MILESTONES if n > sessions), None)
     milestone = int(reward.get("review_milestone") or 0)
     return {
         "attended_sessions": sessions,
@@ -50,6 +52,24 @@ async def client_reward_terms(user_id: str) -> dict[str, Any]:
         "next_tier_at": threshold,
         "next_session_credit_cents": int(reward.get("next_session_credit_cents") or 0),
     }
+
+
+async def client_reward_journey(user_id: str) -> dict[str, Any]:
+    reward, configs, awards = await asyncio.gather(
+        client_reward_terms(user_id),
+        db.select("loyalty_settings", select="sessions_10,sessions_25,sessions_50,sessions_100", id="eq.1"),
+        db.select("loyalty_awards", select="milestone,amount_cents", consumer_id=f"eq.{user_id}", source="eq.sessions"),
+    )
+    config = configs[0] if configs else {}
+    earned = {award["milestone"]: award["amount_cents"] for award in awards}
+    milestones = []
+    for sessions in CLIENT_SESSION_MILESTONES:
+        milestones.append({
+            "sessions": sessions,
+            "earned_credit_cents": earned.get(sessions),
+            "configured_credit_cents": int(config.get(f"sessions_{sessions}") or 0),
+        })
+    return {**reward, "session_milestones": milestones}
 
 
 def booking_notice_minutes(service: dict[str, Any], coach: dict[str, Any]) -> int:

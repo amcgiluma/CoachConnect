@@ -86,6 +86,30 @@ def test_loyalty_uses_attendance_and_keeps_review_unlocks_separate(monkeypatch) 
     assert reward["entitlements"]["vote_weight"] == 1
 
 
+def test_loyalty_journey_preserves_historical_credits_and_reads_current_settings(monkeypatch) -> None:
+    class RewardDatabase:
+        async def select(self, table: str, select: str = "*", **filters):
+            if table == "loyalty_settings":
+                assert filters == {"id": "eq.1"}
+                return [{"sessions_10": 999, "sessions_25": 500, "sessions_50": 1500, "sessions_100": 0}]
+            assert filters["consumer_id"] == "eq.consumer-1"
+            if table == "loyalty_wallets":
+                return [{"attended_sessions": 25, "tier": "silver", "balance_cents": 200}]
+            assert table == "loyalty_awards" and filters["source"] == "eq.sessions"
+            return [{"milestone": 10, "amount_cents": 300}, {"milestone": 25, "amount_cents": 0}]
+
+    monkeypatch.setattr(services_module, "db", RewardDatabase())
+    reward = asyncio.run(main_module.loyalty_journey(AuthUser(id="consumer-1")))
+
+    assert reward["balance_cents"] == 200
+    assert reward["session_milestones"] == [
+        {"sessions": 10, "earned_credit_cents": 300, "configured_credit_cents": 999},
+        {"sessions": 25, "earned_credit_cents": 0, "configured_credit_cents": 500},
+        {"sessions": 50, "earned_credit_cents": None, "configured_credit_cents": 1500},
+        {"sessions": 100, "earned_credit_cents": None, "configured_credit_cents": 0},
+    ]
+
+
 def test_booking_schedule_enforces_notice_horizon_and_weekday() -> None:
     now = datetime.now(timezone.utc)
     service = {"booking_window_days": 60, "available_weekdays": [now.weekday()]}

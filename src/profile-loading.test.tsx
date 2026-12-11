@@ -53,20 +53,15 @@ describe('profile loading transitions', () => {
     expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Administración' })).toHaveAttribute('href', '/admin')
+    expect(screen.getByRole('link', { name: 'Recompensas' })).toHaveAttribute('href', '/cuenta/recompensas')
     expect(screen.getByRole('link', { name: 'Mis entrenamientos' })).toHaveAttribute('href', '/reservas')
     expect(screen.getByRole('link', { name: 'Notificaciones' })).toHaveAttribute('href', '/notificaciones')
     expect(screen.getByRole('link', { name: 'Perfil profesional' })).toHaveAttribute('href', '/profesional')
     expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sesiones' })).not.toBeInTheDocument()
 
-    await resolveRequest('/api/v1/feedback/pending?perspective=consumer', {
-      items: [],
-      reward: { qualifying_review_count: 0, tier: 'standard', attended_sessions: 3, review_milestone: 0, balance_cents: 500, next_tier_at: 10 },
-    })
-
-    expect(await screen.findByRole('heading', { name: 'Saldo promocional' })).toBeInTheDocument()
-    expect(screen.getByText('3 sesiones asistidas')).toBeInTheDocument()
-    expect(screen.getByText(/^5,00\s*€$/)).toBeInTheDocument()
+    expect(screen.queryByText('Saldo promocional')).not.toBeInTheDocument()
+    expect(apiMock).not.toHaveBeenCalledWith('/api/v1/loyalty', expect.anything())
   })
 
   it('shows bookings and pending session feedback in the dedicated trainings tab', async () => {
@@ -99,10 +94,14 @@ describe('profile loading transitions', () => {
     expect(screen.getByRole('button', { name: /valorar entrenador/i })).toBeInTheDocument()
   })
 
-  it('keeps the account navigation bar mounted without full-page loading when switching across all five tabs', async () => {
-    window.history.replaceState(null, '', '/cuenta')
+  it('keeps the account navigation mounted across all tabs and redirects old rewards links', async () => {
+    window.history.replaceState(null, '', '/cuenta#cliente-rewards')
     apiMock.mockImplementation(async (path: string) => {
       if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', admin_enabled: true, email: 'correo@example.com', city: 'Madrid' }
+      if (path === '/api/v1/loyalty') return {
+        qualifying_review_count: 2, review_milestone: 1, attended_sessions: 3, tier: 'standard', balance_cents: 500,
+        session_milestones: [10, 25, 50, 100].map(sessions => ({ sessions, earned_credit_cents: null, configured_credit_cents: 0 })),
+      }
       if (path === '/api/v1/feedback/pending' || path === '/api/v1/feedback/pending?perspective=consumer') {
         return {
           items: [],
@@ -130,7 +129,10 @@ describe('profile loading transitions', () => {
     const mainNavigation = screen.getByRole('navigation', { name: 'Navegación principal' })
     expect(within(mainNavigation).getByRole('link', { name: 'Mi cuenta' })).toHaveAttribute('aria-current', 'page')
     const navBar = screen.getByRole('navigation', { name: /secciones de tu cuenta/i })
-    expect(within(navBar).getByRole('link', { name: 'Mi perfil' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: 'Recompensas' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/cuenta/recompensas')
+    expect(within(navBar).getByRole('link', { name: 'Recompensas' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByText('Saldo promocional')).toBeInTheDocument()
 
     fireEvent.click(within(navBar).getByRole('link', { name: 'Mis entrenamientos' }))
     expect(await screen.findByRole('heading', { name: 'Mis entrenamientos' })).toBeInTheDocument()

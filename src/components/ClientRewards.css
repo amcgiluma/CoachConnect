@@ -1,0 +1,398 @@
+.client-rewards {
+  gap: 20px;
+}
+
+.reward-summary {
+  padding: clamp(16px, 3vw, 32px);
+  gap: 16px 32px;
+}
+
+.reward-summary .rec-identity {
+  gap: 16px;
+}
+
+.reward-summary .rec-rank-meta {
+  margin: 0 0 4px;
+}
+
+.reward-summary .rec-rank-title {
+  font-size: clamp(22px, 3vw, 36px);
+}
+
+.reward-emblem,
+.reward-node {
+  --reward-tone: var(--acid-deep);
+}
+
+.client-rewards [data-tone="bronze"] { --reward-tone: var(--tier-bronze); }
+.client-rewards [data-tone="silver"] { --reward-tone: var(--tier-silver); }
+.client-rewards [data-tone="gold"] { --reward-tone: var(--tier-gold); }
+
+.reward-emblem {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(48px, 6vw, 68px);
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--reward-tone) 50%, var(--line));
+  background: color-mix(in srgb, var(--reward-tone) 12%, var(--surface));
+  color: var(--ink);
+}
+
+.reward-emblem svg {
+  width: 52%;
+  height: 52%;
+  stroke-width: 1.65;
+}
+
+.reward-balance {
+  text-align: end;
+}
+
+.reward-balance > span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.reward-balance svg,
+.reward-step-status svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.reward-balance strong {
+  font-size: clamp(24px, 3vw, 36px);
+  font-variant-numeric: tabular-nums;
+}
+
+.reward-balance small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.reward-track {
+  --reward-columns: 5;
+  --reward-node-size: 48px;
+  padding: clamp(16px, 3vw, 24px);
+}
+
+.reward-track-reviews {
+  --reward-columns: 8;
+}
+
+.reward-track-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reward-track-heading h3 {
+  margin: 0;
+  font: 700 clamp(17px, 2vw, 21px)/1.2 var(--display);
+  letter-spacing: -.025em;
+}
+
+.reward-track-heading > span {
+  color: var(--muted);
+  font: 600 14px var(--mono);
+}
+
+.reward-track .rec-timeline-track-wrap {
+  padding-top: 0;
+}
+
+.reward-track .rec-timeline-rail {
+  display: block;
+  inset: calc(var(--reward-node-size) / 2 - 1px) calc(50% / var(--reward-columns)) auto;
+}
+
+.reward-track .reward-track-nodes {
+  grid-template-columns: repeat(var(--reward-columns), minmax(0, 1fr));
+  grid-template-rows: auto auto;
+  gap: 12px 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.reward-step {
+  display: contents;
+}
+
+.reward-node {
+  grid-row: 1;
+  align-content: start;
+  min-width: 0;
+  padding: 0 2px 6px;
+}
+
+.reward-node:focus-visible {
+  outline: 2px solid var(--acid-deep);
+  outline-offset: 2px;
+}
+
+.reward-node .reward-node-crest {
+  position: relative;
+  width: var(--reward-node-size);
+  height: var(--reward-node-size);
+}
+
+.reward-node.is-reached .reward-node-crest {
+  background: color-mix(in srgb, var(--reward-tone) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--reward-tone) 55%, var(--line));
+}
+
+.reward-node.is-inspected .reward-node-crest {
+  box-shadow: 0 0 0 1px var(--acid-deep);
+  border-color: var(--acid-deep);
+}
+
+.reward-node-crest svg {
+  width: 52%;
+  height: 52%;
+  stroke-width: 1.7;
+}
+
+.reward-node-crest .reward-reached-check {
+  position: absolute;
+  inset: auto -4px -4px auto;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border: 1px solid var(--surface);
+  border-radius: 50%;
+  color: var(--on-acid);
+  background: var(--acid);
+  stroke-width: 2.4;
+}
+
+.reward-node-copy {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+
+.reward-node .rec-node-label {
+  font: 700 16px/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.reward-node-name {
+  display: none;
+}
+
+.reward-track-sessions .reward-node-copy {
+  grid-template-rows: auto 1em auto;
+}
+
+.reward-track-sessions .reward-node-name {
+  display: block;
+  grid-row: 2;
+  font-size: 12px;
+}
+
+.reward-track-sessions .rec-node-fee {
+  grid-row: 3;
+}
+
+.reward-node .rec-node-fee {
+  white-space: nowrap;
+}
+
+.reward-inspector {
+  grid-area: 2 / 1 / 3 / -1;
+  min-width: 0;
+  padding: 12px 16px;
+  margin-top: 0;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+}
+
+.reward-inspector-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--muted);
+}
+
+.reward-inspector-copy strong {
+  color: var(--ink);
+}
+
+.reward-credit {
+  color: var(--acid-deep);
+  font-weight: 600;
+}
+
+.reward-planned {
+  margin-inline-start: 4px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.reward-step-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 12px var(--mono);
+  color: var(--muted);
+}
+
+.reward-step-status.is-emphasized {
+  color: var(--acid-deep);
+}
+
+.reward-load {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.reward-load p {
+  margin: 0;
+}
+
+.reward-load svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 700px) {
+  .reward-track {
+    --reward-node-size: 40px;
+  }
+
+  .reward-track-reviews .rec-timeline-rail {
+    display: none;
+  }
+
+  .reward-track-reviews .reward-track-nodes {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .reward-track-reviews .reward-step {
+    position: relative;
+    display: grid;
+    gap: 8px;
+  }
+
+  .reward-track-reviews .reward-step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset: 20px auto -28px 19px;
+    width: 2px;
+    background: var(--line);
+  }
+
+  .reward-track-reviews .reward-step.is-reached:has(+ .is-reached)::before {
+    background: var(--acid-deep);
+  }
+
+  .reward-track-reviews .reward-node {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--reward-node-size) minmax(0, 1fr);
+    align-items: center;
+    justify-items: start;
+    gap: 12px;
+    min-height: 48px;
+    padding: 4px 0;
+    text-align: start;
+  }
+
+  .reward-track-reviews .reward-node-copy {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: start;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  .reward-track-reviews .rec-node-label {
+    color: var(--muted);
+    font: 600 12px var(--mono);
+  }
+
+  .reward-track-reviews .rec-node-label::after {
+    content: " reseñas";
+  }
+
+  .reward-track-reviews .reward-step:first-child .rec-node-label::after {
+    content: " reseña";
+  }
+
+  .reward-track-reviews .reward-node-name {
+    grid-area: 2 / 1;
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .reward-track-reviews .rec-node-fee {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+  }
+
+  .reward-track-reviews .reward-inspector {
+    grid-area: auto;
+    grid-row: 2;
+    margin-inline-start: calc(var(--reward-node-size) + 12px);
+  }
+
+  .reward-track-reviews .reward-inspector-copy strong {
+    display: none;
+  }
+}
+
+@media (max-width: 370px) {
+  .reward-summary {
+    gap: 12px 8px;
+  }
+
+  .reward-summary .rec-identity {
+    gap: 8px;
+  }
+
+  .reward-summary .rec-rank-title {
+    font-size: 20px;
+  }
+
+  .reward-emblem {
+    width: 40px;
+  }
+
+  .reward-balance > span {
+    font-size: 11px;
+  }
+
+  .reward-balance svg {
+    display: none;
+  }
+
+  .reward-track-reviews .reward-inspector {
+    padding-inline: 8px;
+  }
+
+  .reward-track-sessions .reward-node-name,
+  .reward-track-sessions .rec-node-fee {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client-rewards .rec-timeline-fill,
+  .client-rewards .rec-node,
+  .client-rewards .rec-node-crest {
+    transition: none;
+  }
+}

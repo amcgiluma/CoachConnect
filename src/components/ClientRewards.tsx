@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState } from 'react'
+import { Award, Check, LoaderCircle, Lock, Wallet } from 'lucide-react'
+import { euroPrice } from '../data'
+import { api } from '../lib/api'
+import { getCatalogIcon } from './icons/iconCatalog'
+import './CoachRecognitionPanel.css'
+import './ClientRewards.css'
+
+export type ClientTier = 'standard' | 'bronze' | 'silver' | 'gold'
+
+export const clientTierLabels: Record<ClientTier, string> = {
+  standard: 'Estándar',
+  bronze: 'Bronce',
+  silver: 'Plata',
+  gold: 'Oro',
+}
+
+type RewardsData = {
+  tier: ClientTier
+  balance_cents: number
+  attended_sessions: number
+  qualifying_review_count: number
+  review_milestone: number
+  session_milestones: Array<{
+    sessions: number
+    earned_credit_cents: number | null
+    configured_credit_cents: number
+  }>
+}
+
+type RewardStep = {
+  threshold: number
+  label: string
+  icon: string
+  tone?: ClientTier
+  credit: number
+  reached: boolean
+  planned?: string
+  benefit?: string
+}
+
+const tierIcons: Record<ClientTier, string> = {
+  standard: 'badge-check',
+  bronze: 'medal',
+  silver: 'award',
+  gold: 'trophy',
+}
+
+const sessionTiers: Record<number, ClientTier | undefined> = { 10: 'bronze', 25: 'silver', 50: 'gold' }
+
+const reviewSteps = [
+  { threshold: 1, label: 'Primera aportación', icon: 'star', credit: 0, planned: 'Estadísticas personales' },
+  { threshold: 5, label: 'Colaborador', icon: 'handshake', credit: 0, planned: 'Votaciones (voto ×1)' },
+  { threshold: 10, label: 'Colaborador activo', icon: 'gift', credit: 500 },
+  { threshold: 15, label: 'Colaborador destacado', icon: 'ribbon', credit: 0, planned: 'Wrapped ampliado, comparativas, informes y voto ×1,5' },
+  { threshold: 25, label: 'Embajador', icon: 'award', credit: 1000, planned: 'Votaciones (voto ×2)' },
+  { threshold: 50, label: 'Embajador veterano', icon: 'medal', credit: 1500 },
+  { threshold: 75, label: 'Embajador de élite', icon: 'gem', credit: 0, planned: 'Proponer funcionalidades' },
+  { threshold: 100, label: 'Leyenda de la comunidad', icon: 'crown', credit: 2500, benefit: 'Distinción permanente' },
+]
+
+function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; count: number; steps: RewardStep[] }) {
+  const [picked, setPicked] = useState<number | null>(null)
+  const detail = useRef<HTMLDivElement>(null)
+  const sessions = kind === 'sessions'
+  const title = sessions ? 'Sesiones asistidas' : 'Reseñas verificadas'
+  const unit = sessions ? 'sesiones' : 'reseñas'
+  const singular = sessions ? 'sesión' : 'reseña'
+  const next = steps.find(step => !step.reached)
+  const selected = picked ?? next?.threshold ?? steps.at(-1)?.threshold
+  const detailId = `reward-${kind}-detail`
+
+  useEffect(() => {
+    if (picked !== null) detail.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [picked])
+
+  const upperIndex = steps.findIndex(step => step.threshold > count)
+  let progress = 100
+  if (upperIndex === 0) progress = 0
+  if (upperIndex > 0) {
+    const lower = steps[upperIndex - 1].threshold
+    const fraction = (count - lower) / (steps[upperIndex].threshold - lower)
+    progress = ((upperIndex - 1 + fraction) / (steps.length - 1)) * 100
+  }
+
+  return (
+    <section className={`rec-timeline-block reward-track reward-track-${kind}`} aria-labelledby={`reward-${kind}-title`}>
+      <header className="reward-track-heading">
+        <h3 id={`reward-${kind}-title`}>{title}</h3>
+        <span aria-label={`${count} ${count === 1 ? singular : unit}`}>{count}</span>
+      </header>
+      <div className="rec-timeline-track-wrap">
+        <div className="rec-timeline-rail" aria-hidden="true">
+          <span className="rec-timeline-fill" style={{ width: `${progress}%` }} />
+        </div>
+        <ol className="rec-timeline-nodes reward-track-nodes" role="list">
+          {steps.map(step => {
+            const Icon = getCatalogIcon(step.icon, Award)
+            const isNext = step === next
+            const active = step.threshold === selected
+            const amount = step.credit > 0 ? euroPrice.format(step.credit / 100) : null
+            const left = step.threshold - count
+            const status = step.reached ? 'Alcanzado' : isNext ? 'Próximo hito' : 'Pendiente'
+            const goal = `${step.threshold} ${step.threshold === 1 ? singular : unit}`
+            const name = step.label === goal ? goal : `${step.label}, ${goal}`
+
+            return (
+              <li key={step.threshold} role="listitem" className={`reward-step${step.reached ? ' is-reached' : ''}`}>
+                <button
+                  type="button"
+                  className={`rec-node reward-node${isNext ? ' is-current' : ''}${step.reached ? ' is-reached' : ''}${active ? ' is-inspected' : ''}`}
+                  data-tone={step.tone}
+                  aria-label={`${name}, ${status}${amount ? ', ' + amount : ''}`}
+                  aria-pressed={active}
+                  aria-describedby={active ? detailId : undefined}
+                  onClick={() => setPicked(step.threshold)}
+                >
+                  <span className="rec-node-crest reward-node-crest" aria-hidden="true">
+                    <Icon />
+                    {step.reached && <Check className="reward-reached-check" />}
+                  </span>
+                  <span className="reward-node-copy">
+                    <span className="rec-node-label">{step.threshold}</span>
+                    {(!sessions || step.tone) && <span className="reward-node-name">
+                      {step.tone ? clientTierLabels[step.tone] : step.label}
+                    </span>}
+                    {amount && <span className="rec-node-fee">+{amount}</span>}
+                  </span>
+                </button>
+                {active && <div id={detailId} ref={detail} className="rec-timeline-inspector reward-inspector">
+                  <div className="reward-inspector-copy">
+                    <strong>{step.label}</strong>
+                    {amount && <span className="reward-credit">+{amount} de saldo</span>}
+                    {step.benefit && <span>{step.benefit}</span>}
+                    {step.planned && <span>{step.planned} <small className="reward-planned">Previsto</small></span>}
+                  </div>
+                  <span className={`reward-step-status${step.reached || isNext ? ' is-emphasized' : ''}`}>
+                    {step.reached ? <Check aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                    {step.reached || !isNext || left <= 0 ? status : `${left === 1 ? 'Falta' : 'Faltan'} ${left} ${left === 1 ? singular : unit}`}
+                  </span>
+                </div>}
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </section>
+  )
+}
+
+export function ClientRewards() {
+  const [data, setData] = useState<RewardsData | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void api<RewardsData>('/api/v1/loyalty', { cache: 'no-store', signal: controller.signal })
+      .then(rewards => { if (!controller.signal.aborted) setData(rewards) })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [attempt])
+
+  const TierIcon = data ? getCatalogIcon(tierIcons[data.tier], Award) : null
+  const sessionSteps: RewardStep[] = data ? [
+    { threshold: 0, label: 'Nivel Estándar', icon: tierIcons.standard, tone: 'standard', credit: 0, reached: true },
+    ...data.session_milestones.map(milestone => {
+      const tone = sessionTiers[milestone.sessions]
+      const reached = milestone.earned_credit_cents !== null || data.attended_sessions >= milestone.sessions
+      return {
+        threshold: milestone.sessions,
+        label: tone ? `Nivel ${clientTierLabels[tone]}` : `${milestone.sessions} sesiones`,
+        tone,
+        icon: tone ? tierIcons[tone] : 'crown',
+        credit: reached ? milestone.earned_credit_cents ?? 0 : milestone.configured_credit_cents,
+        reached,
+      }
+    }),
+  ] : []
+
+  return (
+    <section className="rec-panel client-rewards" aria-labelledby="client-rewards-title">
+      <header className="rec-head">
+        <h2 id="client-rewards-title" className="form-title">Recompensas</h2>
+      </header>
+      {!data && (failed
+        ? <div className="rec-loading reward-load">
+          <p role="alert">No se pudieron cargar tus recompensas.</p>
+          <button type="button" className="login-button" onClick={() => {
+            setFailed(false)
+            setAttempt(attempt + 1)
+          }}>Reintentar</button>
+        </div>
+        : <div className="rec-loading reward-load" role="status"><LoaderCircle className="spin" aria-hidden="true" />Cargando recompensas…</div>
+      )}
+      {data && TierIcon && <>
+        <div className="rec-summary-band reward-summary">
+          <div className="rec-identity">
+            <span className="reward-emblem" data-tone={data.tier} aria-hidden="true"><TierIcon /></span>
+            <div>
+              <span className="rec-rank-meta">Tu nivel</span>
+              <strong className="rec-rank-title">{clientTierLabels[data.tier]}</strong>
+            </div>
+          </div>
+          <div className="rec-number-primary reward-balance">
+            <span><Wallet aria-hidden="true" /> Saldo promocional</span>
+            <strong>{euroPrice.format(data.balance_cents / 100)}</strong>
+            {data.balance_cents > 0 && <small>Disponible al reservar</small>}
+          </div>
+        </div>
+        <RewardTrack kind="sessions" count={data.attended_sessions} steps={sessionSteps} />
+        <RewardTrack kind="reviews" count={data.qualifying_review_count} steps={reviewSteps.map(step => ({
+          ...step, reached: data.review_milestone >= step.threshold,
+        }))} />
+      </>}
+    </section>
+  )
+}
