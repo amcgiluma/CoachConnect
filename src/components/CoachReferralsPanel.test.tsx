@@ -91,7 +91,7 @@ describe('CoachReferralsPanel', () => {
 
     expect(await screen.findByText(/^12\s*€$/)).toBeInTheDocument()
     expect(screen.getByText('MARCOS-PRO')).toBeInTheDocument()
-    expect(screen.getByText(/Verificado · 2\/3 sesiones · 2\/2 clientes/)).toBeInTheDocument()
+    expect(screen.getByText(/Perfil verificado · 2 de 3 sesiones · 2 de 2 clientes/)).toBeInTheDocument()
     expect(screen.getByText(/-3\s*€ comisión/)).toBeInTheDocument()
 
     const toggle = screen.getByRole('switch', { name: 'Usar en próximas reservas' })

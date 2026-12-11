@@ -232,13 +232,25 @@ def _normalize_referral_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     return merged
 
 
+_SETTINGS_CACHE_TTL_SECONDS = 30.0
+_settings_cache: tuple[float, dict[str, Any]] | None = None
+
+
 async def get_referral_settings(database: Any = None) -> dict[str, Any]:
+    global _settings_cache
     db = database or default_db
+    use_cache = database is None or database is default_db
+    now_mono = asyncio.get_running_loop().time()
+    if use_cache and _settings_cache is not None and _settings_cache[0] > now_mono:
+        return dict(_settings_cache[1])
     try:
         rows = await db.select("referral_settings", id="eq.1", limit="1")
     except Exception:
         rows = []
-    return _normalize_referral_settings(rows[0] if rows else None)
+    normalized = _normalize_referral_settings(rows[0] if rows else None)
+    if use_cache:
+        _settings_cache = (now_mono + _SETTINGS_CACHE_TTL_SECONDS, normalized)
+    return dict(normalized)
 
 
 async def update_referral_settings(
@@ -247,6 +259,7 @@ async def update_referral_settings(
     *,
     database: Any = None,
 ) -> dict[str, Any]:
+    global _settings_cache
     db = database or default_db
     cleaned = _normalize_referral_settings(payload)
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -257,6 +270,7 @@ async def update_referral_settings(
         "updated_at": now_iso,
     }
     saved = await db.upsert("referral_settings", row_payload, "id")
+    _settings_cache = None
     try:
         await db.insert(
             "audit_logs",
@@ -1052,14 +1066,19 @@ async def get_my_referral_state(
     db = database or default_db
     current_time = now or datetime.now(timezone.utc)
 
-    # Best-effort sync so finalized sessions / newly verified coaches reflect immediately.
-    try:
-        await sync_pending_referral_qualifications(user_id=user_id, database=db)
-    except Exception:
-        logger.debug("No se pudo sincronizar cualificaciones pendientes para %s", user_id, exc_info=True)
-
-    code_row, inbound_rows, outbound_rows, cfg, coach_rows, ledger_rows = await asyncio.gather(
-        ensure_user_referral_code(user_id, database=db),
+    # Batch 1: fetch all core user state in a single parallel roundtrip.
+    (
+        code_rows,
+        profile_rows,
+        inbound_rows,
+        outbound_rows,
+        cfg,
+        coach_rows,
+        ledger_rows,
+        coach_payments,
+    ) = await asyncio.gather(
+        db.select("referral_codes", user_id=f"eq.{user_id}", limit="1"),
+        db.select("profiles", select="display_name,created_at", id=f"eq.{user_id}", limit="1"),
         db.select("referral_attributions", invited_user_id=f"eq.{user_id}", limit="1"),
         db.select(
             "referral_attributions",
@@ -1070,24 +1089,63 @@ async def get_my_referral_state(
         get_referral_settings(db),
         db.select("coach_profiles", select="user_id,verification_status,apply_commission_credit", user_id=f"eq.{user_id}", limit="1"),
         db.select("referral_reward_ledger", user_id=f"eq.{user_id}"),
+        db.select(
+            "payments",
+            select="id,booking_id,package_id,amount_cents,platform_fee_cents,coach_commission_credit_cents,coach_commission_credit_refunded_cents,status,created_at",
+            coach_id=f"eq.{user_id}",
+            coach_commission_credit_cents="gt.0",
+            order="created_at.desc",
+            limit="50",
+        ),
+    )
+
+    profile = profile_rows[0] if profile_rows else {}
+    code_row = code_rows[0] if code_rows else await ensure_user_referral_code(
+        user_id,
+        display_name=profile.get("display_name"),
+        database=db,
     )
     inbound = inbound_rows[0] if inbound_rows else None
 
-    can_apply_manual = False
+    # Only check post-signup manual code eligibility if unattributed AND within the 24h window.
+    within_manual_window = False
     if inbound is None:
-        can_apply_manual, _ = await _can_apply_manual_code_after_signup(user_id, now=current_time, database=db)
+        created_raw = profile.get("created_at")
+        if created_raw:
+            created_at = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+            within_manual_window = current_time - created_at <= timedelta(hours=MANUAL_POST_SIGNUP_WINDOW_HOURS)
+        else:
+            within_manual_window = True
 
     invited_ids = sorted({row["invited_user_id"] for row in outbound_rows if row.get("invited_user_id")})
-    invited_profiles: dict[str, str] = {}
-    invited_coach_ids: set[str] = set()
-    if invited_ids:
+
+    # Batch 2 (only if needed): run optional lookups in parallel instead of sequentially.
+    async def _check_no_bookings() -> bool:
+        if not within_manual_window:
+            return False
+        b_rows, p_rows = await asyncio.gather(
+            db.select("bookings", select="id", consumer_id=f"eq.{user_id}", limit="1"),
+            db.select("booking_packages", select="id", consumer_id=f"eq.{user_id}", limit="1"),
+        )
+        return not b_rows and not p_rows
+
+    async def _load_invited_meta() -> tuple[dict[str, str], set[str]]:
+        if not invited_ids:
+            return {}, set()
         id_filter = f"in.({','.join(invited_ids)})"
         prof_rows, inv_coaches = await asyncio.gather(
             db.select("profiles", select="id,display_name", id=id_filter),
             db.select("coach_profiles", select="user_id,verification_status", user_id=id_filter),
         )
-        invited_profiles = {row["id"]: row.get("display_name") or "" for row in prof_rows}
-        invited_coach_ids = {row["user_id"] for row in inv_coaches}
+        return (
+            {row["id"]: row.get("display_name") or "" for row in prof_rows},
+            {row["user_id"] for row in inv_coaches},
+        )
+
+    can_apply_manual, (invited_profiles, invited_coach_ids) = await asyncio.gather(
+        _check_no_bookings(),
+        _load_invited_meta(),
+    )
 
     # Build lookup of active referrer rewards by attribution_id and milestones by (program, milestone).
     reward_by_attr: dict[str, int] = {}
@@ -1108,7 +1166,7 @@ async def get_my_referral_state(
         elif entry.get("entry_kind") == "coach_milestone" and entry.get("milestone") is not None:
             coach_milestones_earned[int(entry["milestone"])] = cents
 
-    # Pre-fetch coach progress for pending invited coaches (up to 15 most recent).
+    # Pre-fetch coach progress only for pending invited coaches (up to 15 most recent).
     pending_coach_progress: dict[str, dict[str, Any]] = {}
     pending_invited_coaches = [
         row["invited_user_id"]
@@ -1192,14 +1250,6 @@ async def get_my_referral_state(
     coach_program: dict[str, Any] | None = None
     if coach_rows:
         coach_profile = coach_rows[0]
-        coach_payments = await db.select(
-            "payments",
-            select="id,booking_id,package_id,amount_cents,platform_fee_cents,coach_commission_credit_cents,coach_commission_credit_refunded_cents,status,created_at",
-            coach_id=f"eq.{user_id}",
-            coach_commission_credit_cents="gt.0",
-            order="created_at.desc",
-            limit="50",
-        )
         balance_cents, earned_cents, used_cents = _compute_coach_credit_totals(ledger_rows, coach_payments)
         coach_block = build_program_block("coach")
         coach_total = coach_block["total_qualified"]

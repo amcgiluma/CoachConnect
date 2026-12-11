@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { categories as fallbackCategories } from '../data'
 import { api } from '../lib/api'
+import { prefetchMyReferralState } from '../lib/referrals'
 import { hasSupabase, supabase } from '../lib/supabase'
 import type { CoachRecognitionDashboard } from './CoachRecognitionPanel'
 import {
@@ -481,6 +482,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
       if (tab === 'requests') void loadRequests()
       else if (tab === 'reviews') void loadReviews()
       else if (tab === 'recognition') void loadRecognition()
+      else if (tab === 'referrals') void prefetchMyReferralState(userId).catch(() => undefined)
       else if (tab === 'services') void loadCatalog()
       else if (tab === 'availability') {
         void loadAvailability()
@@ -512,6 +514,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
     if (hasCoachProfile) {
       void loadRecognition()
       void loadCredentials()
+      void prefetchMyReferralState(userId).catch(() => undefined)
     }
     const week = currentWeekRange()
     void loadCalendarRange(week.key, week.fromISO, week.toISO).catch(() => undefined)

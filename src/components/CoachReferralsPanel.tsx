@@ -309,9 +309,9 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
               </span>
               <div className="ref-offer-copy">
                 <strong>
-                  Invita a un cliente: +{euroPrice.format(config.coach_to_client_referrer_cents / 100)} comisiones, +{euroPrice.format(config.coach_to_client_invited_cents / 100)} saldo
+                  Invita a un cliente: +{euroPrice.format(config.coach_to_client_referrer_cents / 100)} en comisiones para ti y +{euroPrice.format(config.coach_to_client_invited_cents / 100)} de saldo para él
                 </strong>
-                <span>Tras su 1.ª sesión</span>
+                <span>Cuando complete su primera sesión pagada.</span>
               </div>
             </div>
 
@@ -323,10 +323,12 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
                 <strong>
                   Invita a un entrenador:{' '}
                   {config.coach_to_coach_referrer_cents === config.coach_to_coach_invited_cents
-                    ? `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} cada uno en comisiones`
-                    : `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} tú, +${euroPrice.format(config.coach_to_coach_invited_cents / 100)} él`}
+                    ? `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} en comisiones para cada uno`
+                    : `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} para ti y +${euroPrice.format(config.coach_to_coach_invited_cents / 100)} para él en comisiones`}
                 </strong>
-                <span>Verificado, {config.coach_qualifying_min_sessions} sesiones y {config.coach_qualifying_min_clients} clientes</span>
+                <span>
+                  Cuando verifique su perfil e imparta {config.coach_qualifying_min_sessions} sesiones a {config.coach_qualifying_min_clients} clientes distintos.
+                </span>
               </div>
             </div>
           </div>

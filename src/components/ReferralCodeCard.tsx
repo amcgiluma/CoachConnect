@@ -230,10 +230,10 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
               <strong>
                 Invita a un amigo:{' '}
                 {config.client_to_client_referrer_cents === config.client_to_client_invited_cents
-                  ? `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} cada uno`
-                  : `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} tú, +${euroPrice.format(config.client_to_client_invited_cents / 100)} él`}
+                  ? `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} de saldo para cada uno`
+                  : `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} para ti y +${euroPrice.format(config.client_to_client_invited_cents / 100)} para él`}
               </strong>
-              <span>Tras su 1.ª sesión</span>
+              <span>Cuando complete su primera sesión pagada.</span>
             </div>
           </div>
 
@@ -243,9 +243,11 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             </span>
             <div className="ref-offer-copy">
               <strong>
-                Invita a un entrenador: +{euroPrice.format(config.client_to_coach_referrer_cents / 100)} saldo, +{euroPrice.format(config.client_to_coach_invited_cents / 100)} comisiones
+                Invita a un entrenador: +{euroPrice.format(config.client_to_coach_referrer_cents / 100)} de saldo para ti y +{euroPrice.format(config.client_to_coach_invited_cents / 100)} en comisiones para él
               </strong>
-              <span>Verificado y {config.coach_qualifying_min_sessions} sesiones</span>
+              <span>
+                Cuando verifique su perfil e imparta {config.coach_qualifying_min_sessions} sesiones a {config.coach_qualifying_min_clients} clientes distintos.
+              </span>
             </div>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { clearReferralCache, prefetchMyReferralState } from '../lib/referrals'
@@ -152,11 +152,12 @@ it('renders client referral milestones (1 to 50), reward offers, and invitations
 
   render(<ReferralCodeCard userId="u-client-milestones" />)
 
-  expect(await screen.findByText(/Invita a un amigo: \+5\s*€ cada uno/)).toBeInTheDocument()
+  expect(await screen.findByText(/Invita a un amigo: \+5\s*€ de saldo para cada uno/)).toBeInTheDocument()
   expect(screen.getByText('Niveles por invitaciones')).toBeInTheDocument()
   expect(screen.getByText('Marta R.')).toBeInTheDocument()
   expect(screen.getByText('Pedro L.')).toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: /promotor, 5 invitaciones/i }))
-  expect(screen.getByText(/\+10\s*€ de saldo/)).toBeInTheDocument()
+  const rail = within(screen.getByRole('region', { name: 'Niveles por invitaciones' }))
+  fireEvent.click(rail.getByRole('button', { name: /promotor, 5 invitaciones/i }))
+  expect(rail.getByText(/\+10\s*€ de saldo/)).toBeInTheDocument()
 })

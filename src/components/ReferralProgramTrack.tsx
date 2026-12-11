@@ -189,7 +189,7 @@ export function ReferralInvitationsList({
                   {prog && (
                     <span className="ref-coach-progress">
                       <ShieldCheck size={12} aria-hidden="true" />
-                      {prog.verified ? 'Verificado' : 'Sin verificar'} · {prog.valid_sessions}/{prog.min_sessions} sesiones · {prog.distinct_clients}/{prog.min_clients} clientes
+                      {prog.verified ? 'Perfil verificado' : 'Pendiente de verificar'} · {prog.valid_sessions} de {prog.min_sessions} sesiones · {prog.distinct_clients} de {prog.min_clients} clientes
                     </span>
                   )}
                   {item.blocked_notice && (
