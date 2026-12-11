@@ -24,6 +24,7 @@ from .schemas import CheckoutOptions
 
 logger = logging.getLogger(__name__)
 
+SHOWCASE_FIXTURE_ACCOUNT = "coachconnect_showcase_fixture"
 LOYALTY_MIN_FEE_BPS = 800
 CLIENT_SESSION_MILESTONES = (10, 25, 50, 100)
 
@@ -119,7 +120,7 @@ def validate_booking_schedule(
 
 def stripe_account_status(account_id: str | None) -> dict[str, Any]:
     """Return the usable Connect state, not merely whether an ID was saved."""
-    if not account_id:
+    if not account_id or account_id == SHOWCASE_FIXTURE_ACCOUNT:
         return {"status": "not_connected", "ready": False, "requirements_due": 0}
     if not settings.stripe_secret_key:
         return {"status": "unavailable", "ready": False, "requirements_due": 0}

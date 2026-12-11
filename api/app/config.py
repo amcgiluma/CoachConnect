@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     google_oauth_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
     internal_cron_secret: str = ""
     demo_mode: bool = True
+    showcase_fixtures_enabled: bool = False
 
     model_config = SettingsConfigDict(env_file=(".env", "api/.env", "api/.env.local"), extra="ignore")
 

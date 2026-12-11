@@ -103,6 +103,7 @@ from .seed import CATEGORIES, COACHES
 from .services import (
     LOYALTY_MIN_FEE_BPS,
     MAX_TOTP_FACTORS,
+    SHOWCASE_FIXTURE_ACCOUNT,
     auth_admin_delete_user_factor,
     auth_admin_list_user_factors,
     auth_admin_list_users,
@@ -393,6 +394,8 @@ async def admin_match_coaches(
 
 @lru_cache(maxsize=512)
 def showcase_connect_ready(account_id: str, interval: int) -> bool:
+    if account_id == SHOWCASE_FIXTURE_ACCOUNT:
+        return settings.environment == "development" and settings.showcase_fixtures_enabled
     # Each account is checked at most once per five-minute interval.
     return stripe_account_status(account_id)["ready"]
 
