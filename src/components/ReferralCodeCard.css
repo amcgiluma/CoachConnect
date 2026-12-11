@@ -56,6 +56,18 @@
   font-weight: 700;
 }
 
+.referral-cross-link {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.referral-cross-link:hover,
+.referral-cross-link:focus-visible {
+  color: var(--acid-deep);
+}
+
 .referral-card-count {
   display: block;
   font-size: 12.5px;

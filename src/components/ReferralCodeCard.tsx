@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import { AlertTriangle, Briefcase, Check, Copy, LoaderCircle, Pencil, Users, X } from 'lucide-react'
 import { IconGift, IconShare2 } from '@tabler/icons-react'
 import { toast } from 'sonner'
@@ -21,6 +22,7 @@ import { ReferralInvitationsList, ReferralMilestoneRail } from './ReferralProgra
 import './ReferralCodeCard.css'
 
 export function ReferralCodeCard({ userId }: { userId: string }) {
+  const inRouter = useInRouterContext()
   const initialCached = getCachedReferralState(userId)
   const [state, setState] = useState<MyReferralState | null>(() => initialCached)
   const [settled, setSettled] = useState(() => Boolean(initialCached))
@@ -169,7 +171,17 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
           <div>
             <h3 id="referral-card-title">Código de cliente</h3>
             <p className="referral-card-explain">
-              Empieza por <strong>CLI-</strong>. Acumula saldo promocional para tus reservas y sube tu nivel de cliente.
+              Acumula saldo promocional para tus reservas. Si eres entrenador, tienes otro código en{' '}
+              {inRouter ? (
+                <Link className="referral-cross-link" to="/profesional?tab=referrals">
+                  Invitaciones profesionales
+                </Link>
+              ) : (
+                <a className="referral-cross-link" href="/profesional?tab=referrals">
+                  Invitaciones profesionales
+                </a>
+              )}
+              .
             </p>
             {totalInvited > 0 && (
               <span className="referral-card-count">

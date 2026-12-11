@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import {
   Award,
   Briefcase,
@@ -44,6 +45,7 @@ function formatShortDate(iso?: string | null) {
 }
 
 export function CoachReferralsPanel({ userId }: { userId: string }) {
+  const inRouter = useInRouterContext()
   const [state, setState] = useState<MyReferralState | null>(() => getCachedReferralState(userId))
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -267,7 +269,17 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
             <div>
               <h3>Código de entrenador</h3>
               <p className="referral-card-explain">
-                Empieza por <strong>COA-</strong>. Acumula crédito para reducir comisiones y sube tu nivel profesional.
+                Acumula crédito para reducir comisiones. Si invitas como cliente, tienes otro código en{' '}
+                {inRouter ? (
+                  <Link className="referral-cross-link" to="/cuenta/recompensas">
+                    Recompensas de cliente
+                  </Link>
+                ) : (
+                  <a className="referral-cross-link" href="/cuenta/recompensas">
+                    Recompensas de cliente
+                  </a>
+                )}
+                .
               </p>
             </div>
           </div>
