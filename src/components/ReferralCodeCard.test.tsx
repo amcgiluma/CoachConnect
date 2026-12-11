@@ -164,3 +164,49 @@ it('renders client referral milestones (1 to 50), reward offers, and invitations
   fireEvent.click(rail.getByRole('button', { name: /promotor, 5 invitaciones/i }))
   expect(rail.getByText(/\+10\s*€ de saldo/)).toBeInTheDocument()
 })
+
+it('paginates sent invitations to at most 5 per page with page tabs', async () => {
+  const invitations = Array.from({ length: 7 }, (_, i) => ({
+    id: `inv-${i + 1}`,
+    label: `Persona ${i + 1}`,
+    invited_role: 'client' as const,
+    status: 'qualified' as const,
+    reward_cents: 500,
+    expected_reward_cents: 500,
+    created_at: `2026-12-0${i + 1}T10:00:00Z`,
+  }))
+
+  mockApi.mockResolvedValueOnce({
+    code: 'CLI-PAGE',
+    is_custom: true,
+    attribution: null,
+    can_apply_manual_code: false,
+    summary: { total_invited: 7, qualified_count: 7, pending_count: 0, blocked_or_revoked_count: 0 },
+    client_program: {
+      code: 'CLI-PAGE',
+      is_custom: true,
+      total_invited: 7,
+      clients_invited: 7,
+      coaches_invited: 0,
+      total_qualified: 7,
+      pending_count: 0,
+      blocked_or_revoked_count: 0,
+      earned_cents: 3500,
+      current_level: { threshold: 5, code: 'client-promotor', label: 'Promotor', icon_key: 'gift' },
+      entitlements: { shared_stats: true, private_challenges: true, together_wrapped: false, permanent_referente: false },
+      milestones: [],
+      invitations,
+    },
+  })
+
+  render(<ReferralCodeCard userId="u-paged" />)
+
+  expect(await screen.findByText('Persona 1')).toBeInTheDocument()
+  expect(screen.getByText('Persona 5')).toBeInTheDocument()
+  expect(screen.queryByText('Persona 6')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('tab', { name: '2' }))
+  expect(screen.getByText('Persona 6')).toBeInTheDocument()
+  expect(screen.getByText('Persona 7')).toBeInTheDocument()
+  expect(screen.queryByText('Persona 1')).not.toBeInTheDocument()
+})

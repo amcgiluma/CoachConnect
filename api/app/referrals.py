@@ -1295,7 +1295,7 @@ async def get_my_referral_state(
             ledger_milestones=earned_map,
         )
         invitations = []
-        for row in rows[:25]:
+        for row in rows:
             inv_uid = row["invited_user_id"]
             eff_role = "coach" if (row.get("invited_role") == "coach" or inv_uid in invited_coach_ids) else "client"
             expected_ref_cents, _, _, _ = _pair_reward_amounts(program, eff_role, cfg)

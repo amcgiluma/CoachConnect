@@ -265,7 +265,10 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
               <IconGift size={18} stroke={1.9} />
             </span>
             <div>
-              <h3>Tu enlace profesional</h3>
+              <h3>Código de entrenador</h3>
+              <p className="referral-card-explain">
+                Empieza por <strong>COA-</strong>. Acumula crédito para reducir comisiones y sube tu nivel profesional.
+              </p>
             </div>
           </div>
 

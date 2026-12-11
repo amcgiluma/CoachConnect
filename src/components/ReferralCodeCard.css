@@ -43,6 +43,19 @@
   font-weight: 700;
 }
 
+.referral-card-explain {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.referral-card-explain strong {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+
 .referral-card-count {
   display: block;
   font-size: 12.5px;
@@ -398,6 +411,55 @@
   border-color: var(--warning-line, var(--line));
   background: var(--warning-surface, var(--surface-muted));
   color: var(--warning-ink, var(--muted));
+}
+
+.ref-history-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.ref-page-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ref-page-tab,
+.ref-page-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 12px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.ref-page-tab:hover,
+.ref-page-btn:hover:not(:disabled) {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.ref-page-tab.is-active {
+  border-color: var(--acid-deep);
+  background: color-mix(in srgb, var(--acid) 18%, var(--surface));
+  color: var(--ink);
+}
+
+.ref-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .referral-skeleton-pill,

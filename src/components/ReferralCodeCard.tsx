@@ -167,7 +167,10 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
             <IconGift size={18} stroke={1.9} />
           </span>
           <div>
-            <h3 id="referral-card-title">Tu código de invitación</h3>
+            <h3 id="referral-card-title">Código de cliente</h3>
+            <p className="referral-card-explain">
+              Empieza por <strong>CLI-</strong>. Acumula saldo promocional para tus reservas y sube tu nivel de cliente.
+            </p>
             {totalInvited > 0 && (
               <span className="referral-card-count">
                 {qualifiedCount} {qualifiedCount === 1 ? 'invitación completada' : 'invitaciones completadas'}

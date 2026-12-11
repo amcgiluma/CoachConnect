@@ -5,6 +5,8 @@ import {
   Ban,
   Briefcase,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Lock,
   ShieldCheck,
@@ -150,6 +152,8 @@ const STATUS_META: Record<
   revoked: { label: 'Revocada', icon: Ban, tone: 'is-revoked' },
 }
 
+const INVITATIONS_PAGE_SIZE = 5
+
 export function ReferralInvitationsList({
   invitations,
   program,
@@ -157,8 +161,18 @@ export function ReferralInvitationsList({
   invitations: ReferralInvitationItem[]
   program: ReferralProgram
 }) {
+  const [page, setPage] = useState(1)
+  const totalPages = Math.max(1, Math.ceil(invitations.length / INVITATIONS_PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
+
   if (!invitations.length) return null
   const creditLabel = program === 'coach' ? 'comisiones' : 'saldo'
+  const start = (safePage - 1) * INVITATIONS_PAGE_SIZE
+  const visible = invitations.slice(start, start + INVITATIONS_PAGE_SIZE)
 
   return (
     <div className="ref-history-wrap">
@@ -167,7 +181,7 @@ export function ReferralInvitationsList({
         <span>{invitations.length}</span>
       </div>
       <ul className="ref-history-list" aria-label="Invitaciones enviadas">
-        {invitations.map((item) => {
+        {visible.map((item) => {
           const meta = STATUS_META[item.status] || STATUS_META.attributed
           const StatusIcon = meta.icon
           const RoleIcon = item.invited_role === 'coach' ? Briefcase : UserRound
@@ -215,6 +229,47 @@ export function ReferralInvitationsList({
           )
         })}
       </ul>
+      {totalPages > 1 && (
+        <nav className="ref-history-pagination" aria-label="Páginas de invitaciones enviadas">
+          <button
+            type="button"
+            className="ref-page-btn"
+            aria-label="Página anterior"
+            disabled={safePage <= 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+          </button>
+          <div className="ref-page-tabs" role="tablist" aria-label="Seleccionar página">
+            {Array.from({ length: totalPages }, (_, index) => {
+              const pageNum = index + 1
+              const active = pageNum === safePage
+              return (
+                <button
+                  key={pageNum}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-current={active ? 'page' : undefined}
+                  className={`ref-page-tab${active ? ' is-active' : ''}`}
+                  onClick={() => setPage(pageNum)}
+                >
+                  {pageNum}
+                </button>
+              )
+            })}
+          </div>
+          <button
+            type="button"
+            className="ref-page-btn"
+            aria-label="Página siguiente"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </nav>
+      )}
     </div>
   )
 }
