@@ -358,6 +358,10 @@ test('muestra los escaparates bajo el selector y enlaza el servicio con su orige
     events.push(route.request().postDataJSON().event)
     return route.fulfill({ json: { ok: true } })
   })
+  await page.route('**/api/v1/coaches/c829a70b-80f8-44c8-be4a-9b82f89dba83', route => route.fulfill({ json: {
+    user_id: featuredCoach.coach_id, headline: 'Entrenadora', verification_status: 'verified',
+    profiles: { display_name: featuredCoach.name }, coach_services: [],
+  } }))
   await page.reload()
   await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
   const group = page.getByRole('region', { name: 'Entrenadores destacados' })
@@ -370,6 +374,9 @@ test('muestra los escaparates bajo el selector y enlaza el servicio con su orige
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/entrenadores\/c829a70b.*training=boxeo&source=home_featured&session=/)
   await expect.poll(() => events.includes('profile_click')).toBe(true)
+  await page.getByRole('link', { name: 'Volver al inicio' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('button', { name: 'Buscar entrenadores' })).toBeVisible()
 })
 
 test('mantiene accesible el escaparate si no hay perfiles elegibles', async ({ page }) => {

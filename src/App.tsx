@@ -1618,7 +1618,10 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const ownProfile = user?.id === coachId
   const origin = location.state as AppRouteState | null
   const bookingDraft = origin?.bookingDraft
-  const resultsPath = origin?.resultsPath || '/buscar'
+  const source = profileSearch.get('source')
+  const fromShowcase = source === 'home_featured' || source === 'home_rising'
+  const backPath = preview ? '/profesional' : fromShowcase ? '/' : origin?.resultsPath || '/buscar'
+  const backLabel = preview ? 'Volver al panel' : fromShowcase ? 'Volver al inicio' : 'Volver a resultados'
   const initial = origin?.coach || coaches.find((item) => item.id === coachId)
   const cachedProfileRow = !preview && isRemoteCoach(coachId)
     ? getCachedCoachProfile<CoachProfileRecord>(coachId)
@@ -1780,8 +1783,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       <section className="auth-required">
         <h1>No pudimos abrir este perfil.</h1>
         <p>{profileError}</p>
-        <Link className="button button-primary button-md" to={preview ? '/profesional' : resultsPath}>
-          {preview ? 'Volver al panel' : 'Volver a resultados'}
+        <Link className="button button-primary button-md" to={backPath}>
+          {backLabel}
         </Link>
       </section>
     )
@@ -1923,8 +1926,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
         </div>
       )}
       <div className="profile-top-nav">
-        <Link className="back-link" to={preview ? '/profesional' : resultsPath}>
-          <ArrowLeft aria-hidden="true" /> {preview ? 'Volver al panel' : 'Volver a resultados'}
+        <Link className="back-link" to={backPath}>
+          <ArrowLeft aria-hidden="true" /> {backLabel}
         </Link>
       </div>
       {!trainingLead && (

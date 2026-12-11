@@ -913,12 +913,14 @@ def public_recognition_summary(
         distinctions=distinctions,
         now=now,
     )
+    # The automatic tracks are generated in ascending threshold order.
+    highest = {item["kind"]: item for item in milestones if item["kind"] in {"sessions", "seniority"}}
     return {
         "featured": is_featured,
         "featured_icon": cfg["featured_badge_icon"],
         "rising_star": rising_star,
         "rising_star_icon": cfg["rising_star_icon"],
-        "public_milestones": milestones,
+        "public_milestones": [item for item in milestones if highest.get(item["kind"], item) is item],
     }
 
 

@@ -347,6 +347,19 @@ def test_rising_star_and_permanent_milestones():
     assert "loyal-clients-3" in codes
 
 
+def test_public_recognition_only_shows_highest_milestone_per_track():
+    now = datetime.now(timezone.utc)
+    summary = recognition_module.public_recognition_summary(
+        {"completed_sessions_total": 100, "verified_since": (now - timedelta(days=1120)).isoformat()},
+        [{"code": "pionero", "label": "Pionero"}],
+        None,
+        now=now,
+    )
+    assert [item["code"] for item in summary["public_milestones"]] == [
+        "pionero", "sessions-100", "seniority-1095",
+    ]
+
+
 def test_public_recognition_unifies_s_ss_sss_without_matching_monopoly():
     pub_s = recognition_module.public_recognition_summary({"tier": "destacado_s"}, [], None)
     pub_ss = recognition_module.public_recognition_summary({"tier": "destacado_ss"}, [], None)
