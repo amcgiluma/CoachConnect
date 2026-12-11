@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { ClientRewards, clearClientRewardsCache, prefetchClientRewards } from './ClientRewards'
@@ -27,15 +28,22 @@ describe('ClientRewards', () => {
   })
   afterEach(cleanup)
 
-  it('shows both tracks and keeps earned credits separate from current settings', async () => {
+  it('shows both tracks, keeps earned credits separate, and links to stats and voting', async () => {
     mockApi.mockResolvedValue(rewards)
     const prefetched = prefetchClientRewards('client-1')
-    render(<ClientRewards userId="client-1" />)
+    render(
+      <MemoryRouter>
+        <ClientRewards userId="client-1" />
+      </MemoryRouter>,
+    )
     await prefetched
 
     expect(mockApi).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Saldo promocional')).toBeInTheDocument()
     expect(screen.getByText(/^12\s*€$/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /votaciones de la comunidad/i })).toHaveAttribute('href', '/cuenta/votaciones')
+    expect(screen.getByRole('link', { name: /estadísticas y wrapped/i })).toHaveAttribute('href', '/cuenta/estadisticas')
+
     const sessions = within(screen.getByRole('region', { name: 'Sesiones asistidas' }))
     const reviews = within(screen.getByRole('region', { name: 'Reseñas verificadas' }))
     expect(sessions.getAllByRole('button')).toHaveLength(5)
@@ -50,7 +58,7 @@ describe('ClientRewards', () => {
     expect(sessions.queryByText(/\+5\s*€/)).not.toBeInTheDocument()
 
     expect(reviews.getByText('Faltan 5 reseñas')).toBeInTheDocument()
-    expect(reviews.getByText('Previsto')).toBeInTheDocument()
+    expect(reviews.getByRole('link', { name: /ver wrapped e informes/i })).toHaveAttribute('href', '/cuenta/estadisticas')
     fireEvent.click(reviews.getByRole('button', { name: /leyenda de la comunidad.*pendiente/i }))
     expect(reviews.getByText(/\+25\s*€ de saldo/)).toBeInTheDocument()
     expect(reviews.getByText('Distinción permanente')).toBeInTheDocument()
@@ -58,7 +66,11 @@ describe('ClientRewards', () => {
 
   it('offers a retry instead of showing an empty balance if the request fails', async () => {
     mockApi.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(rewards)
-    render(<ClientRewards userId="client-1" />)
+    render(
+      <MemoryRouter>
+        <ClientRewards userId="client-1" />
+      </MemoryRouter>,
+    )
 
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar tus recompensas.')
     expect(screen.queryByText('Saldo promocional')).not.toBeInTheDocument()

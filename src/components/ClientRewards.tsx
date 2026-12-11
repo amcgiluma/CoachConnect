@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Award, Check, LoaderCircle, Lock, Wallet } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowRight, Award, BarChart3, Check, Lightbulb, LoaderCircle, Lock, Sparkles, Vote, Wallet } from 'lucide-react'
 import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { getCatalogIcon } from './icons/iconCatalog'
@@ -56,8 +57,9 @@ type RewardStep = {
   tone?: ClientTier
   credit: number
   reached: boolean
-  planned?: string
   benefit?: string
+  actionTo?: string
+  actionLabel?: string
 }
 
 const tierIcons: Record<ClientTier, string> = {
@@ -71,13 +73,53 @@ const tierIcons: Record<ClientTier, string> = {
 const sessionTiers: Record<number, ClientTier | undefined> = { 10: 'bronze', 25: 'silver', 50: 'gold', 100: 'platinum' }
 
 const reviewSteps = [
-  { threshold: 1, label: 'Primera aportación', icon: 'star', credit: 0, planned: 'Estadísticas personales' },
-  { threshold: 5, label: 'Colaborador', icon: 'handshake', credit: 0, planned: 'Votaciones (voto ×1)' },
+  {
+    threshold: 1,
+    label: 'Primera aportación',
+    icon: 'star',
+    credit: 0,
+    benefit: 'Estadísticas personales avanzadas (horas, gráficas, récords y rachas)',
+    actionTo: '/cuenta/estadisticas',
+    actionLabel: 'Abrir estadísticas',
+  },
+  {
+    threshold: 5,
+    label: 'Colaborador',
+    icon: 'handshake',
+    credit: 0,
+    benefit: 'Votaciones de próximas funcionalidades (voto ×1)',
+    actionTo: '/cuenta/votaciones',
+    actionLabel: 'Ir a votaciones',
+  },
   { threshold: 10, label: 'Colaborador activo', icon: 'gift', credit: 500 },
-  { threshold: 15, label: 'Colaborador destacado', icon: 'ribbon', credit: 0, planned: 'Wrapped ampliado, comparativas, informes y voto ×1,5' },
-  { threshold: 25, label: 'Embajador', icon: 'award', credit: 1000, planned: 'Votaciones (voto ×2)' },
+  {
+    threshold: 15,
+    label: 'Colaborador destacado',
+    icon: 'ribbon',
+    credit: 0,
+    benefit: 'CoachConnect Wrapped, comparativas, informes y voto ×1,5',
+    actionTo: '/cuenta/estadisticas',
+    actionLabel: 'Ver Wrapped e informes',
+  },
+  {
+    threshold: 25,
+    label: 'Embajador',
+    icon: 'award',
+    credit: 1000,
+    benefit: 'Voto ponderado ×2 en votaciones comunitarias',
+    actionTo: '/cuenta/votaciones',
+    actionLabel: 'Ir a votaciones',
+  },
   { threshold: 50, label: 'Embajador veterano', icon: 'medal', credit: 1500 },
-  { threshold: 75, label: 'Embajador de élite', icon: 'gem', credit: 0, planned: 'Proponer funcionalidades' },
+  {
+    threshold: 75,
+    label: 'Embajador de élite',
+    icon: 'gem',
+    credit: 0,
+    benefit: 'Enviar propuestas de funcionalidades para futuras votaciones',
+    actionTo: '/cuenta/votaciones',
+    actionLabel: 'Proponer funcionalidad',
+  },
   { threshold: 100, label: 'Leyenda de la comunidad', icon: 'crown', credit: 2500, benefit: 'Distinción permanente' },
 ]
 
@@ -86,6 +128,9 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
   const detail = useRef<HTMLDivElement>(null)
   const sessions = kind === 'sessions'
   const title = sessions ? 'Sesiones asistidas' : 'Reseñas verificadas'
+  const subtitle = sessions
+    ? 'Premios directos en saldo promocional al acumular asistencia confirmada.'
+    : 'Desbloquea estadísticas, votaciones ponderadas, propuestas y saldo extra.'
   const unit = sessions ? 'sesiones' : 'reseñas'
   const singular = sessions ? 'sesión' : 'reseña'
   const next = steps.find(step => !step.reached)
@@ -108,8 +153,13 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
   return (
     <section className={`rec-timeline-block reward-track reward-track-${kind}`} aria-labelledby={`reward-${kind}-title`}>
       <header className="reward-track-heading">
-        <h3 id={`reward-${kind}-title`}>{title}</h3>
-        <span aria-label={`${count} ${count === 1 ? singular : unit}`}>{count}</span>
+        <div>
+          <h3 id={`reward-${kind}-title`}>{title}</h3>
+          <p className="reward-track-sub">{subtitle}</p>
+        </div>
+        <span className="reward-track-pill" aria-label={`${count} ${count === 1 ? singular : unit}`}>
+          {count} {count === 1 ? singular : unit}
+        </span>
       </header>
       <div className="rec-timeline-track-wrap">
         <div className="rec-timeline-rail" aria-hidden="true">
@@ -154,12 +204,18 @@ function RewardTrack({ kind, count, steps }: { kind: 'sessions' | 'reviews'; cou
                     <strong>{step.label}</strong>
                     {amount && <span className="reward-credit">+{amount} de saldo</span>}
                     {step.benefit && <span>{step.benefit}</span>}
-                    {step.planned && <span>{step.planned} <small className="reward-planned">Previsto</small></span>}
                   </div>
-                  <span className={`reward-step-status${step.reached || isNext ? ' is-emphasized' : ''}`}>
-                    {step.reached ? <Check aria-hidden="true" /> : <Lock aria-hidden="true" />}
-                    {step.reached || !isNext || left <= 0 ? status : `${left === 1 ? 'Falta' : 'Faltan'} ${left} ${left === 1 ? singular : unit}`}
-                  </span>
+                  <div className="reward-inspector-actions">
+                    <span className={`reward-step-status${step.reached || isNext ? ' is-emphasized' : ''}`}>
+                      {step.reached ? <Check aria-hidden="true" /> : <Lock aria-hidden="true" />}
+                      {step.reached || !isNext || left <= 0 ? status : `${left === 1 ? 'Falta' : 'Faltan'} ${left} ${left === 1 ? singular : unit}`}
+                    </span>
+                    {step.actionTo && step.actionLabel && (
+                      <Link className="reward-inspector-cta" to={step.actionTo}>
+                        {step.actionLabel} <ArrowRight aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
                 </div>}
               </li>
             )
@@ -202,10 +258,24 @@ export function ClientRewards({ userId }: { userId: string }) {
     }),
   ] : []
 
+  const voteWeight = !data ? 0 : data.review_milestone >= 25 ? 2 : data.review_milestone >= 15 ? 1.5 : data.review_milestone >= 5 ? 1 : 0
+  const statsTierLabel = !data
+    ? ''
+    : data.review_milestone >= 15
+      ? 'Wrapped e informes activos'
+      : data.review_milestone >= 1
+        ? 'Estadísticas avanzadas activas'
+        : 'Nivel base · 1 reseña para avanzadas'
+
   return (
     <section className="rec-panel client-rewards" aria-labelledby="client-rewards-title">
       <header className="rec-head">
-        <h2 id="client-rewards-title" className="form-title">Recompensas</h2>
+        <div>
+          <h2 id="client-rewards-title" className="form-title">Recompensas</h2>
+          <p className="reward-head-copy">
+            Tu saldo promocional, niveles permanentes por sesiones y ventajas desbloqueadas con tus reseñas verificadas.
+          </p>
+        </div>
       </header>
       {!data && (failed
         ? <div className="rec-loading reward-load">
@@ -218,22 +288,74 @@ export function ClientRewards({ userId }: { userId: string }) {
         : <div className="rec-loading reward-load" role="status"><LoaderCircle className="spin" aria-hidden="true" />Cargando recompensas…</div>
       )}
       {data && TierIcon && <>
-        <div className="rec-summary-band reward-summary">
-          <div className="rec-identity">
+        <div className="reward-hero">
+          <div className="reward-hero-identity">
             <span className="reward-emblem" data-tone={data.tier} aria-hidden="true"><TierIcon /></span>
             <div>
-              <span className="rec-rank-meta">Tu nivel</span>
-              <strong className="rec-rank-title">{clientTierLabels[data.tier]}</strong>
+              <span className="reward-hero-eyebrow">Nivel permanente</span>
+              <strong className="reward-hero-tier">{clientTierLabels[data.tier]}</strong>
+              <span className="reward-hero-meta">
+                {data.attended_sessions} {data.attended_sessions === 1 ? 'sesión asistida' : 'sesiones asistidas'} · {data.qualifying_review_count} {data.qualifying_review_count === 1 ? 'reseña verificada' : 'reseñas verificadas'}
+              </span>
             </div>
           </div>
-          <div className="rec-number-primary reward-balance">
+          <div className="reward-balance">
             <span><Wallet aria-hidden="true" /> Saldo promocional</span>
             <strong>{euroPrice.format(data.balance_cents / 100)}</strong>
-            {data.balance_cents > 0 && <small>Disponible al reservar</small>}
+            <small>{data.balance_cents > 0 ? 'Se aplica al reservar tu próxima sesión' : 'Acumula sesiones o reseñas para ganar saldo'}</small>
           </div>
         </div>
+
+        <div className="reward-unlocks-grid" aria-label="Accesos a ventajas desbloqueables">
+          <Link className={`reward-unlock-card${data.review_milestone >= 1 ? ' is-active' : ''}`} to="/cuenta/estadisticas">
+            <div className="reward-unlock-top">
+              <span className="reward-unlock-icon" aria-hidden="true"><BarChart3 /></span>
+              <span className={`reward-unlock-pill${data.review_milestone >= 1 ? ' is-unlocked' : ''}`}>
+                {data.review_milestone >= 15 ? <><Sparkles aria-hidden="true" /> Nivel máximo</> : data.review_milestone >= 1 ? <><Check aria-hidden="true" /> Desbloqueado</> : 'Nivel base'}
+              </span>
+            </div>
+            <strong>Estadísticas y Wrapped</strong>
+            <p>{statsTierLabel}</p>
+            <span className="reward-unlock-cta">Ver mis estadísticas <ArrowRight aria-hidden="true" /></span>
+          </Link>
+
+          <Link className={`reward-unlock-card${voteWeight > 0 ? ' is-active' : ''}`} to="/cuenta/votaciones">
+            <div className="reward-unlock-top">
+              <span className="reward-unlock-icon" aria-hidden="true"><Vote /></span>
+              <span className={`reward-unlock-pill${voteWeight > 0 ? ' is-unlocked' : ''}`}>
+                {voteWeight > 0 ? <><Check aria-hidden="true" /> Voto ×{String(voteWeight).replace('.', ',')}</> : <><Lock aria-hidden="true" /> Desde 5 reseñas</>}
+              </span>
+            </div>
+            <strong>Votaciones de la comunidad</strong>
+            <p>
+              {voteWeight > 0
+                ? 'Vota qué nuevas funcionalidades priorizamos y sigue los resultados en directo.'
+                : 'Consulta las rondas abiertas en modo lectura y desbloquea tu voto con 5 reseñas.'}
+            </p>
+            <span className="reward-unlock-cta">Ir a votaciones <ArrowRight aria-hidden="true" /></span>
+          </Link>
+
+          <Link className={`reward-unlock-card${data.review_milestone >= 75 ? ' is-active' : ''}`} to="/cuenta/votaciones">
+            <div className="reward-unlock-top">
+              <span className="reward-unlock-icon" aria-hidden="true"><Lightbulb /></span>
+              <span className={`reward-unlock-pill${data.review_milestone >= 75 ? ' is-unlocked' : ''}`}>
+                {data.review_milestone >= 75 ? <><Check aria-hidden="true" /> Embajador de élite</> : <><Lock aria-hidden="true" /> 75 reseñas</>}
+              </span>
+            </div>
+            <strong>Proponer funcionalidades</strong>
+            <p>
+              {data.review_milestone >= 75
+                ? 'Envía ideas directas para que Administración las someta a votación comunitaria.'
+                : `Te faltan ${Math.max(1, 75 - Math.max(data.qualifying_review_count, data.review_milestone))} reseñas verificadas para enviar propuestas directas.`}
+            </p>
+            <span className="reward-unlock-cta">Ver propuestas <ArrowRight aria-hidden="true" /></span>
+          </Link>
+        </div>
+
         <RewardTrack kind="sessions" count={data.attended_sessions} steps={sessionSteps} />
-        <p className="reward-attendance-total"><strong>{euroPrice.format(sessionSteps.reduce((total, step) => total + step.credit, 0) / 100)}</strong> en premios por asistencia hasta Platino</p>
+        <p className="reward-attendance-total">
+          <strong>{euroPrice.format(sessionSteps.reduce((total, step) => total + step.credit, 0) / 100)}</strong> en premios por asistencia hasta Platino
+        </p>
         <RewardTrack kind="reviews" count={data.qualifying_review_count} steps={reviewSteps.map(step => ({
           ...step, reached: data.review_milestone >= step.threshold,
         }))} />

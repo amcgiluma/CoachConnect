@@ -28,6 +28,9 @@ from .schemas import (
     AuthUser,
     ShowcaseEvent, ShowcaseSettings, LoyaltySettings,
     AdminCoachDistinctionCreateRequest,
+    AdminCommunityPollCreateRequest,
+    AdminCommunityPollUpdateRequest,
+    AdminCommunityProposalModerateRequest,
     AdminDistinctionTypeStatusRequest,
     AdminDistinctionTypeWriteRequest,
     AdminMatchResponse,
@@ -55,6 +58,8 @@ from .schemas import (
     CoachOnboardingRequest,
     CoachSummary,
     CoachVideoRequest,
+    CommunityProposalCreateRequest,
+    CommunityVoteRequest,
     ConversationCreateRequest,
     CredentialCreateRequest,
     CustomVideoLinkRequest,
@@ -100,6 +105,18 @@ from .recognition import (
     revoke_coach_recognition_for_sanction,
 )
 from .seed import CATEGORIES, COACHES
+from .stats_voting import (
+    admin_create_poll,
+    admin_delete_poll,
+    admin_moderate_proposal,
+    admin_update_poll,
+    build_client_stats,
+    build_coach_stats,
+    cast_community_vote,
+    get_admin_voting_overview,
+    get_community_voting_board,
+    submit_feature_proposal,
+)
 from .services import (
     LOYALTY_MIN_FEE_BPS,
     MAX_TOTP_FACTORS,
@@ -2925,7 +2942,7 @@ async def admin_product_feedback(
         filters["status"] = f"eq.{status}"
     if before is not None:
         filters["id"] = f"lt.{before}"
-    rows = await db.select("product_feedback", select="id,kind,message,contact_email,status,created_at", **filters)
+    rows = await db.select("product_feedback", select="id,kind,message,contact_email,status,linked_poll_id,created_at", **filters)
     items = rows[:page_size]
     return {"items": items, "next_before": items[-1]["id"] if len(rows) > page_size else None}
 
@@ -3509,3 +3526,103 @@ async def admin_revoke_coach_distinction(
         "coach_effective_fee_bps": updated_state.get("effective_fee_bps"),
         "coach_tier": updated_state.get("tier"),
     }
+
+
+@app.get("/api/v1/client/stats", tags=["account"])
+async def client_stats(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await build_client_stats(user.id)
+
+
+@app.get("/api/v1/coach/stats", tags=["coach"])
+async def coach_stats(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await build_coach_stats(user.id)
+
+
+@app.get("/api/v1/community/voting", tags=["community"])
+async def community_voting(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await get_community_voting_board(user.id)
+
+
+@app.post("/api/v1/community/polls/{poll_id}/vote", tags=["community"])
+async def community_vote(
+    poll_id: UUID,
+    payload: CommunityVoteRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await cast_community_vote(user.id, str(poll_id), str(payload.option_id))
+
+
+@app.post("/api/v1/community/proposals", tags=["community"])
+async def community_create_proposal(
+    payload: CommunityProposalCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await submit_feature_proposal(user.id, payload.title, payload.description, payload.category_tag)
+
+
+@app.get("/api/v1/admin/voting", tags=["admin"], include_in_schema=False)
+async def admin_voting(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await get_admin_voting_overview()
+
+
+@app.post("/api/v1/admin/voting/polls", tags=["admin"], include_in_schema=False)
+async def admin_voting_create_poll(
+    payload: AdminCommunityPollCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await admin_create_poll(
+        user.id,
+        title=payload.title,
+        description=payload.description,
+        poll_type=payload.poll_type,
+        status=payload.status,
+        category_tag=payload.category_tag,
+        closes_at=payload.closes_at.isoformat() if payload.closes_at else None,
+        options=[opt.model_dump() for opt in payload.options] if payload.options is not None else None,
+        source_proposal_id=str(payload.source_proposal_id) if payload.source_proposal_id else None,
+        source_feedback_ids=payload.source_feedback_ids,
+    )
+
+
+@app.patch("/api/v1/admin/voting/polls/{poll_id}", tags=["admin"], include_in_schema=False)
+async def admin_voting_update_poll(
+    poll_id: UUID,
+    payload: AdminCommunityPollUpdateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    patch = payload.model_dump(exclude_unset=True)
+    if "closes_at" in patch and patch["closes_at"] is not None:
+        patch["closes_at"] = payload.closes_at.isoformat() if payload.closes_at else None
+    if "options" in patch and payload.options is not None:
+        patch["options"] = [opt.model_dump() for opt in payload.options]
+    return await admin_update_poll(user.id, str(poll_id), patch)
+
+
+@app.delete("/api/v1/admin/voting/polls/{poll_id}", tags=["admin"], include_in_schema=False)
+async def admin_voting_delete_poll(
+    poll_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await admin_delete_poll(user.id, str(poll_id))
+
+
+@app.patch("/api/v1/admin/voting/proposals/{proposal_id}", tags=["admin"], include_in_schema=False)
+async def admin_voting_moderate_proposal(
+    proposal_id: UUID,
+    payload: AdminCommunityProposalModerateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    return await admin_moderate_proposal(
+        user.id,
+        str(proposal_id),
+        status=payload.status,
+        admin_note=payload.admin_note,
+        create_poll=payload.create_poll,
+        poll_type=payload.poll_type,
+        poll_options=[opt.model_dump() for opt in payload.poll_options] if payload.poll_options is not None else None,
+    )

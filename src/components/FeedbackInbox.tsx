@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
 import { Button } from './ui/button'
@@ -12,6 +13,7 @@ type FeedbackItem = {
   message: string
   contact_email: string | null
   status: Status
+  linked_poll_id?: string | null
   created_at: string
 }
 
@@ -100,6 +102,13 @@ export function FeedbackInbox() {
                 <h3>{item.kind === 'problem' ? 'Problema' : 'Sugerencia'}</h3>
                 <time dateTime={item.created_at}>{dateFormat.format(new Date(item.created_at))}</time>
                 <p>{item.message}</p>
+                {item.kind === 'suggestion' && (
+                  <p>
+                    {item.linked_poll_id
+                      ? <Link to="/admin?tab=voting">Ya convertida en votación comunitaria</Link>
+                      : <Link to="/admin?tab=voting">Agrupar o pasar a votación comunitaria</Link>}
+                  </p>
+                )}
                 {item.contact_email && (
                   <a href={`mailto:${encodeURIComponent(item.contact_email).replace('%40', '@')}`}>{item.contact_email}</a>
                 )}

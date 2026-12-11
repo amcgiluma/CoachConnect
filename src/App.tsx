@@ -4,7 +4,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
-  ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
+  ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Inbox, Languages,
   LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
   ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
@@ -14,6 +14,10 @@ import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
 import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminMatching } from './components/AdminMatching'
 import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
+import { ClientStatsPanel, clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
+import { CoachStatsPanel } from './components/CoachStatsPanel'
+import { CommunityVotingPanel, clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
+import { AdminVoting } from './components/AdminVoting'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
@@ -602,6 +606,8 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
             <Route element={<AccountLayout />}>
               <Route path="/cuenta" element={<Account onAuth={openSignIn} />} />
               <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
+              <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
+              <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
               <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
               <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
@@ -2818,12 +2824,14 @@ function ReadonlyAccountEmail({ email }: { email?: string | null }) {
   return <div className="profile-readonly-field"><span>Correo de la cuenta</span><strong>{email || 'Correo no disponible'}</strong><small>El correo de acceso no se puede editar desde aquí.</small></div>
 }
 
-export type AccountSection = 'profile' | 'rewards' | 'trainings' | 'messages' | 'notifications' | 'professional'
+export type AccountSection = 'profile' | 'rewards' | 'stats' | 'voting' | 'trainings' | 'messages' | 'notifications' | 'professional'
 
 export function AccountNavigation({ active, onPrefetch }: { active: AccountSection; onPrefetch?: (section: AccountSection) => void }) {
   const links = [
     { key: 'profile', label: 'Mi perfil', to: '/cuenta' },
     { key: 'rewards', label: 'Recompensas', to: '/cuenta/recompensas' },
+    { key: 'stats', label: 'Estadísticas', to: '/cuenta/estadisticas' },
+    { key: 'voting', label: 'Votaciones', to: '/cuenta/votaciones' },
     { key: 'trainings', label: 'Mis entrenamientos', to: '/reservas' },
     { key: 'messages', label: 'Mensajes', to: '/mensajes' },
     { key: 'notifications', label: 'Notificaciones', to: '/notificaciones' },
@@ -2894,6 +2902,8 @@ const AccountWorkspaceContext = createContext<AccountWorkspaceContextValue | nul
 
 function accountSectionForPath(pathname: string): AccountSection {
   if (pathname.startsWith('/cuenta/recompensas')) return 'rewards'
+  if (pathname.startsWith('/cuenta/estadisticas')) return 'stats'
+  if (pathname.startsWith('/cuenta/votaciones')) return 'voting'
   if (pathname.startsWith('/reservas')) return 'trainings'
   if (pathname.startsWith('/mensajes')) return 'messages'
   if (pathname.startsWith('/notificaciones')) return 'notifications'
@@ -2950,6 +2960,8 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     clearClientRewardsCache()
+    clearClientStatsCache()
+    clearCommunityVotingCache()
     inFlightRef.current = {}
     fetchedAtRef.current = {}
     setProfile(null)
@@ -3126,6 +3138,8 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
     if (section === 'rewards') void prefetchClientRewards(userId).catch(() => undefined)
+    else if (section === 'stats') void prefetchClientStats(userId).catch(() => undefined)
+    else if (section === 'voting') void prefetchCommunityVoting(userId).catch(() => undefined)
     else if (section === 'trainings') void loadTrainings()
     else if (section === 'messages') void loadMessages()
     else if (section === 'notifications') {
@@ -3368,6 +3382,8 @@ export function Account({ onAuth }: { onAuth: () => void }) {
     return <Navigate to={`/reservas${location.search}`} replace />
   }
   if (location.hash === '#cliente-rewards') return <Navigate to="/cuenta/recompensas" replace />
+  if (location.hash === '#cliente-stats') return <Navigate to="/cuenta/estadisticas" replace />
+  if (location.hash === '#cliente-voting') return <Navigate to="/cuenta/votaciones" replace />
   if (!inShell && (loading || (user && localLoadedUserId !== user.id))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tu perfil" />
 
@@ -3406,6 +3422,20 @@ function Rewards({ onAuth }: { onAuth: () => void }) {
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
   return <ClientRewards key={user.id} userId={user.id} />
+}
+
+function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus estadísticas" />
+  return <ClientStatsPanel key={user.id} userId={user.id} />
+}
+
+function CommunityVotingPage({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver las votaciones de la comunidad" />
+  return <CommunityVotingPanel key={user.id} userId={user.id} />
 }
 
 export function Trainings({ onAuth }: { onAuth: () => void }) {
@@ -4413,6 +4443,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     { key: 'requests', label: 'Solicitudes', icon: Inbox, badge: pendingRequestsCount || undefined, attention: pendingRequestsCount > 0 },
     { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
     { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
+    { key: 'stats', label: 'Estadísticas', icon: BarChart3 },
     { key: 'profile', label: 'Perfil', icon: UserRound },
     { key: 'availability', label: 'Agenda', icon: CalendarDays },
     { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
@@ -4422,6 +4453,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
 
   const profilePrerequisites: Partial<Record<ProTabKey, string>> = {
     recognition: 'Guarda tu perfil para consultar tus niveles e hitos.',
+    stats: 'Guarda tu perfil para consultar tus estadísticas orientativas de actividad.',
     validation: 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.',
     availability: 'Guarda tu perfil para configurar tu disponibilidad.',
     services: 'Guarda tu perfil para empezar a ofrecer servicios.',
@@ -4503,6 +4535,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             />
           )}
           {tab === 'recognition' && hasCoachProfile && <CoachRecognitionPanel store={proTabs} />}
+          {tab === 'stats' && hasCoachProfile && <CoachStatsPanel userId={user.id} />}
           {tab === 'profile' && (
             <CoachOnboarding
               accountProfile={profile}
@@ -6471,6 +6504,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
           ['moderation', 'Moderación'],
           ['sessions', 'Incidencias'],
           ['feedback', 'Feedback'],
+          ['voting', 'Votaciones'],
           ['catalog', 'Categorías'],
           ['recognition', 'Reconocimiento'],
           ['matching', 'Matching'],
@@ -6495,6 +6529,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         onConfirm={() => void setUserPermission()}
       />}
       {tab === 'feedback' && <FeedbackInbox key={userId} />}
+      {tab === 'voting' && <AdminVoting />}
       {tab === 'validation' && (coachId
         ? <AdminCoachValidation
             key={coachId}

@@ -664,3 +664,49 @@ class AdminDistinctionTypeWriteRequest(BaseModel):
 
 class AdminDistinctionTypeStatusRequest(BaseModel):
     active: bool
+
+
+class CommunityPollOptionInput(BaseModel):
+    label: str = Field(min_length=1, max_length=140)
+    description: str = Field(default="", max_length=600)
+
+
+class CommunityVoteRequest(BaseModel):
+    option_id: UUID
+
+
+class CommunityProposalCreateRequest(BaseModel):
+    title: str = Field(min_length=4, max_length=140)
+    description: str = Field(min_length=10, max_length=2000)
+    category_tag: str = Field(default="Producto", min_length=1, max_length=60)
+
+
+class AdminCommunityPollCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    description: str = Field(default="", max_length=2000)
+    poll_type: Literal["multi_choice", "yes_no"] = "multi_choice"
+    status: Literal["draft", "open", "closed", "implemented"] = "open"
+    category_tag: str = Field(default="Producto", min_length=1, max_length=60)
+    closes_at: datetime | None = None
+    options: list[CommunityPollOptionInput] | None = None
+    source_proposal_id: UUID | None = None
+    source_feedback_ids: list[int] = Field(default_factory=list, max_length=30)
+
+
+class AdminCommunityPollUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    category_tag: str | None = Field(default=None, min_length=1, max_length=60)
+    status: Literal["draft", "open", "closed", "implemented"] | None = None
+    closes_at: datetime | None = None
+    clear_closes_at: bool = False
+    options: list[CommunityPollOptionInput] | None = None
+
+
+class AdminCommunityProposalModerateRequest(BaseModel):
+    status: Literal["pending", "approved_for_voting", "rejected", "implemented"]
+    admin_note: str = Field(default="", max_length=1000)
+    create_poll: bool = False
+    poll_type: Literal["multi_choice", "yes_no"] = "yes_no"
+    poll_options: list[CommunityPollOptionInput] | None = None
+
