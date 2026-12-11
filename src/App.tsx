@@ -4,8 +4,8 @@ import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocat
 import { useTranslation } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import {
-  ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
-  ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Inbox, Languages,
+  AlertCircle, ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
+  ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Globe2, Images, Inbox, Languages,
   LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
   ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Video, X, Zap,
 } from 'lucide-react'
@@ -23,6 +23,7 @@ import { AdminPilotSettings } from './components/AdminPilotSettings'
 import { AdminRecognition } from './components/AdminRecognition'
 import { AdminUserMfaPanel, type AdminMfaTargetUser } from './components/AdminUserMfaPanel'
 import { AdminCoachValidation, AdminValidationQueue, verificationLabels } from './components/AdminValidations'
+import { AdminServiceCovers } from './components/AdminServiceCovers'
 import { AuthModal, type AuthNoticeKind } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
@@ -37,12 +38,14 @@ import { HelpDialog } from './components/HelpDialog'
 import { MilestoneBadge, PublicFeaturedBadge, RankCrestSvg, RisingStarBadge } from './components/icons/RankEmblem'
 import { normalizeSearchText } from './components/ServiceSpecialtyPicker'
 import { ServiceWizard } from './components/ServiceWizard'
+import { TrainingCoverMedia } from './components/TrainingCoverMedia'
 import { useProTabsStore, type ProTabKey, type ProTabsStore } from './components/useProTabsStore'
 import { getTrainingIcon } from './components/icons/trainingIcons'
 import { Button } from './components/ui/button'
 import { api, ApiError } from './lib/api'
 import { clearAuthReturn, pendingAuthReturn, rememberAuthReturn } from './lib/authReturn'
-import { categoryImageSize, getCategoryVisual } from './lib/media'
+import { categoryImageSize, getCategoryVisual, getTrainingCoverVisual } from './lib/media'
+import type { ServiceCoverDraft } from './lib/serviceCover'
 import {
   fetchCoachProfileCached,
   fetchCoachReviewsCached,
@@ -109,6 +112,8 @@ type MatchApiCoach = {
     offer_type: CoachService['offerType']
     recurring_schedule_mode?: CoachService['recurringScheduleMode'] | null
     cadence_weeks?: number | null
+    cover_url?: string | null
+    cover_thumb_url?: string | null
   } | null
 }
 const matchingFactors = [
@@ -210,6 +215,11 @@ type CoachServiceRecord = {
   categories?: { slug?: string; name_es?: string; icon_key?: string | null } | null
   location_policy?: 'fixed_private' | 'travel' | 'agreed'
   public_area_label?: string | null
+  cover_url?: string | null
+  cover_thumb_url?: string | null
+  cover_updated_at?: string | null
+  cover_removed_by_admin_at?: string | null
+  cover_removal_reason?: string | null
   private_location?: {
     address_line: string
     locality: string
@@ -382,6 +392,8 @@ const coachFromMatch = (row: MatchApiCoach): Coach => ({
     mode: row.mode,
     discipline: row.training.discipline ?? undefined,
     iconKey: row.training.icon_key ?? undefined,
+    coverUrl: row.training.cover_url ?? undefined,
+    coverThumbUrl: row.training.cover_thumb_url ?? undefined,
   } : undefined,
   matchReasons: row.match_reasons,
 })
@@ -396,6 +408,8 @@ const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
       mode: item.mode,
       discipline: item.categories?.name_es,
       iconKey: item.categories?.icon_key ?? undefined,
+      coverUrl: item.cover_url ?? undefined,
+      coverThumbUrl: item.cover_thumb_url ?? undefined,
       detail: `${item.duration_minutes} min · ${modeLabels[item.mode] || modeLabels[row.mode]}`,
       price: item.price_cents / 100,
       regularPrice: item.regular_price_cents ? item.regular_price_cents / 100 : undefined,
@@ -1566,12 +1580,22 @@ function TrainingCard({ coach, to, resultsPath, score, breakdown }: { coach: Coa
         onFocus={warmProfile}
         onTouchStart={warmProfile}
       >
-        <div className="training-result-body">
-          <span className="training-card-icon" aria-hidden="true">
-            <Icon />
-          </span>
+        <div className={`training-result-body ${training?.coverThumbUrl || training?.coverUrl ? 'has-cover' : ''}`}>
+          {(training?.coverThumbUrl || training?.coverUrl) && (
+            <TrainingCoverMedia
+              coverUrl={training?.coverUrl}
+              coverThumbUrl={training?.coverThumbUrl}
+              variant="thumb"
+              className="training-card-cover"
+            />
+          )}
           <div className="training-result-main">
-            <h2>{training?.name || coach.specialty}</h2>
+            <div className="training-result-title-row">
+              <span className="training-card-icon" aria-hidden="true">
+                <Icon />
+              </span>
+              <h2>{training?.name || coach.specialty}</h2>
+            </div>
             <div className="training-result-facts">
               {format && <OfferLabel format={format} />}
               <span>
@@ -1899,6 +1923,22 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     bookingPanel.current.focus()
     navigate(location, { replace: true, state: { ...origin, resumeBooking: false } })
   }, [location, navigate, origin, profileLoading, selectedService, user])
+  useEffect(() => {
+    if (!coach || !selectedService) return
+    const coverVisual = getTrainingCoverVisual({
+      coverUrl: selectedService.coverUrl,
+      coverThumbUrl: selectedService.coverThumbUrl,
+      variant: 'cover',
+    })
+    if (!coverVisual) return
+    const ogMeta = document.querySelector<HTMLMetaElement>('meta[property="og:image"]')
+    const previousOg = ogMeta?.content ?? null
+    const absoluteUrl = new URL(coverVisual.src, window.location.origin).href
+    if (ogMeta) ogMeta.content = absoluteUrl
+    return () => {
+      if (ogMeta && previousOg !== null) ogMeta.content = previousOg
+    }
+  }, [coach, selectedService])
   if (profileLoading && !coach) return <LoadingPage />
   if (profileError && isRemoteCoach(coachId))
     return (
@@ -2111,6 +2151,14 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       <div className={`profile-grid ${trainingLead ? 'is-training-lead' : ''}`}>
         {trainingLead && (
           <header className="training-profile-heading">
+            <TrainingCoverMedia
+              coverUrl={selectedService?.coverUrl || matchedTraining?.coverUrl}
+              coverThumbUrl={selectedService?.coverThumbUrl || matchedTraining?.coverThumbUrl}
+              variant="cover"
+              eager
+              alt={selectedService?.name || ''}
+              className="training-profile-cover"
+            />
             <div className="training-profile-hero-top">
               <TrainingIcon className="training-hero-icon" aria-hidden="true" />
               <h1>{selectedService?.name}</h1>
@@ -2422,15 +2470,26 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                     : ''
                   const extraDetail = item.description?.trim()
                     || (item.detail && item.detail.trim().toLowerCase() !== autoDetail ? item.detail : '')
+                  const hasCover = Boolean(item.coverThumbUrl || item.coverUrl)
                   return (
                     <div className="service-row-item" key={item.id || item.name}>
-                      <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)}>
+                      <button className={`service-row ${service === index ? 'selected' : ''} ${hasCover ? 'has-cover' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)}>
                         <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
-                        <span className="service-row-icon" aria-hidden="true">
-                          <ServiceIcon />
-                        </span>
+                        {hasCover && (
+                          <TrainingCoverMedia
+                            coverUrl={item.coverUrl}
+                            coverThumbUrl={item.coverThumbUrl}
+                            variant="thumb"
+                            className="service-row-cover"
+                          />
+                        )}
                         <span className="service-row-copy">
-                          <strong>{item.name}</strong>
+                          <span className="service-row-title-line">
+                            <span className="service-row-icon" aria-hidden="true">
+                              <ServiceIcon />
+                            </span>
+                            <strong>{item.name}</strong>
+                          </span>
                           <span className="service-row-meta">
                             <OfferLabel format={trainingFormat(item)} />
                             <span>
@@ -5813,13 +5872,51 @@ function ServicesForm({
     return map
   }, [store.catalogGroups])
 
-  const submitService = async (payload: Record<string, unknown>) => {
+  const submitService = async (payload: Record<string, unknown>, coverDraft?: ServiceCoverDraft) => {
     setBusy(true)
     try {
-      const item = await api<CoachServiceRecord>(
+      let item = await api<CoachServiceRecord>(
         editing ? `/api/v1/coach/services/${editing.id}` : '/api/v1/coach/services',
         { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) },
       )
+      const savedBase = item
+      if (coverDraft) {
+        try {
+          const updatedCover = coverDraft.status === 'upload'
+            ? await api<CoachServiceRecord>(`/api/v1/coach/services/${savedBase.id}/cover`, {
+                method: 'PUT',
+                body: JSON.stringify({
+                  cover_base64: coverDraft.coverBase64,
+                  thumb_base64: coverDraft.thumbBase64,
+                }),
+              })
+            : await api<CoachServiceRecord>(`/api/v1/coach/services/${savedBase.id}/cover`, {
+                method: 'DELETE',
+              })
+          item = {
+            ...savedBase,
+            cover_url: updatedCover.cover_url ?? null,
+            cover_thumb_url: updatedCover.cover_thumb_url ?? null,
+            cover_updated_at: updatedCover.cover_updated_at ?? null,
+            cover_removed_by_admin_at: updatedCover.cover_removed_by_admin_at ?? null,
+            cover_removal_reason: updatedCover.cover_removal_reason ?? null,
+          }
+        } catch (coverError) {
+          setServices((items) =>
+            editing
+              ? items.map((current) => (current.id === savedBase.id ? savedBase : current))
+              : [...items, savedBase],
+          )
+          setEditing(savedBase)
+          setFormOpen(true)
+          toast.error(
+            coverError instanceof Error
+              ? `Servicio guardado, pero falló la portada: ${coverError.message}`
+              : 'Servicio guardado, pero no se pudo actualizar la portada.',
+          )
+          return
+        }
+      }
       setServices((items) =>
         editing ? items.map((current) => (current.id === item.id ? item : current)) : [...items, item],
       )
@@ -5975,13 +6072,29 @@ function ServicesForm({
                   : 'Sesión individual'
               return (
                 <Fragment key={item.id}>
-                  <article>
-                    <div className="service-manager-icon" aria-hidden="true">
-                      {item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}
-                    </div>
+                  <article className={item.cover_thumb_url || item.cover_url ? 'has-cover' : ''}>
+                    {item.cover_thumb_url || item.cover_url ? (
+                      <TrainingCoverMedia
+                        coverUrl={item.cover_url}
+                        coverThumbUrl={item.cover_thumb_url}
+                        variant="thumb"
+                        className="service-manager-cover"
+                      />
+                    ) : (
+                      <div className="service-manager-icon" aria-hidden="true">
+                        {item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}
+                      </div>
+                    )}
                     <div className="service-manager-copy">
                       <div>
-                        {specialtyBadge && <span className="service-specialty-tag">{specialtyBadge}</span>}
+                        <div className="service-manager-tags">
+                          {specialtyBadge && <span className="service-specialty-tag">{specialtyBadge}</span>}
+                          {item.cover_removed_by_admin_at && !item.cover_url && (
+                            <span className="service-cover-removed-pill">
+                              <AlertCircle aria-hidden="true" /> Portada retirada
+                            </span>
+                          )}
+                        </div>
                         <h3>{item.name}</h3>
                       </div>
                       <p>{item.description || 'Sin descripción todavía.'}</p>
@@ -6571,6 +6684,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
   const [permissionChange, setPermissionChange] = useState<{ target: AdminUser; action: AdminPermissionAction } | null>(null)
   const [permissionBusy, setPermissionBusy] = useState(false)
   const [mfaTargetUser, setMfaTargetUser] = useState<AdminMfaTargetUser | null>(null)
+  const [moderationView, setModerationView] = useState<'reports' | 'covers'>('reports')
   const coachId = params.get('coach')
   const tab = coachId ? 'validation' : params.get('tab') || 'validation'
   const requestedPage = Number(params.get('page'))
@@ -6871,63 +6985,89 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       )}
       {tab === 'moderation' && (
         <div className="moderation-workspace">
-          <div className="moderation-summary">
-            <div><span><Flag aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'open').length}</strong><small>Denuncias nuevas</small></div>
-            <div><span><ShieldAlert aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'reviewing').length}</strong><small>En revisión</small></div>
-            <div><span><Ban aria-hidden="true" /></span><strong>{activeSanctions.length}</strong><small>Medidas activas</small></div>
+          <div className="admin-moderation-subnav" role="tablist" aria-label="Áreas de moderación">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={moderationView === 'reports'}
+              className={moderationView === 'reports' ? 'is-active' : ''}
+              onClick={() => setModerationView('reports')}
+            >
+              <Flag aria-hidden="true" /> Denuncias y medidas
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={moderationView === 'covers'}
+              className={moderationView === 'covers' ? 'is-active' : ''}
+              onClick={() => setModerationView('covers')}
+            >
+              <Images aria-hidden="true" /> Portadas publicadas
+            </button>
           </div>
-          <div className="moderation-layout">
-            <div className="report-queue">
-              <header><h2>Denuncias de usuarios</h2><span>{reports.length} casos</span></header>
-              {reports.map((item) => (
-                <article className={`moderation-report status-${item.status}`} key={item.id}>
-                  <header>
-                    <div className="report-identities">
-                      <span className="avatar">{(item.reporter?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
-                      <div><small>Denuncia de</small><strong>{item.reporter?.display_name || 'Usuario'}</strong></div>
-                      <ArrowRight aria-hidden="true" />
-                      <span className="avatar reported">{(item.reported_user?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
-                      <div><small>Usuario denunciado</small><strong>{item.reported_user?.display_name || 'Usuario no disponible'}</strong></div>
-                    </div>
-                    <span className={`report-status ${item.status}`}>{item.status === 'open' ? 'Nueva' : item.status === 'reviewing' ? 'En revisión' : item.status === 'resolved' ? 'Resuelta' : 'Descartada'}</span>
-                  </header>
-                  <div className="report-body">
-                    <div className="report-reason"><Flag aria-hidden="true" /><div><small>Motivo</small><strong>{item.reason}</strong><p>{item.details || 'La persona no añadió más detalles.'}</p></div></div>
-                    {item.message && <blockquote><small>Mensaje señalado, {new Date(item.message.created_at).toLocaleString('es-ES')}</small><p>“{item.message.body}”</p></blockquote>}
-                    <small className="report-date">Recibida el {new Date(item.created_at).toLocaleString('es-ES')}</small>
-                  </div>
-                  {(item.sanctions || []).length > 0 && <div className="report-measures">{item.sanctions.map((sanction: ModerationSanction) => <span className={sanction.revoked_at ? 'revoked' : ''} key={sanction.id}><ShieldCheck aria-hidden="true" /> {sanctionLabels[sanction.kind]}, hasta {new Date(sanction.expires_at).toLocaleDateString('es-ES')}</span>)}</div>}
-                  {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
-                    <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
-                      <strong>Aplicar restricción temporal</strong>
-                      <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
-                      <label>Duración<select name="duration_hours" defaultValue="168"><option value="24">24 horas</option><option value="72">3 días</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option></select></label>
-                      <label className="sanction-reason">Justificación<input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} /></label>
-                      <Button type="submit">Aplicar medida</Button>
-                    </form>
-                  )}
-                  <div className="report-resolution">
-                    <label>Nota interna<textarea value={reportNotes[item.id] ?? item.resolution_note ?? ''} onChange={(event) => setReportNotes((notes) => ({ ...notes, [item.id]: event.target.value }))} rows={2} maxLength={1200} placeholder="Conclusión de la revisión, evidencias o criterio aplicado…" /></label>
-                    <div><button onClick={() => updateReport(item.id, 'reviewing')}>Marcar en revisión</button><button onClick={() => updateReport(item.id, 'dismissed')}>Descartar</button><button className="primary-action" onClick={() => updateReport(item.id, 'resolved')}>Resolver caso</button></div>
-                  </div>
-                </article>
-              ))}
-              {!reports.length && <Empty title="No hay denuncias." copy="Los avisos enviados desde los chats aparecerán aquí." />}
-            </div>
-            <aside className="active-sanctions-panel">
-              <header><h2>Medidas vigentes</h2><span>{activeSanctions.length}</span></header>
-              <div>
-                {activeSanctions.map((item) => (
-                  <article key={item.id}>
-                    <span className={`sanction-icon kind-${item.kind}`} aria-hidden="true">{item.kind === 'account' ? <UserRoundX /> : item.kind === 'messaging' ? <MessageSquareOff /> : <Dumbbell />}</span>
-                    <div><strong>{item.profile?.display_name || 'Usuario'}</strong><span>{sanctionLabels[item.kind]}</span><small>Hasta {new Date(item.expires_at).toLocaleString('es-ES')}</small><p>{item.reason}</p></div>
-                    <button onClick={() => revokeSanction(item.id)}><Unlock aria-hidden="true" /> Retirar</button>
-                  </article>
-                ))}
-                {!activeSanctions.length && <p className="sanctions-empty"><ShieldCheck aria-hidden="true" /> No hay restricciones temporales activas.</p>}
+          {moderationView === 'covers' ? (
+            <AdminServiceCovers />
+          ) : (
+            <>
+              <div className="moderation-summary">
+                <div><span><Flag aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'open').length}</strong><small>Denuncias nuevas</small></div>
+                <div><span><ShieldAlert aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'reviewing').length}</strong><small>En revisión</small></div>
+                <div><span><Ban aria-hidden="true" /></span><strong>{activeSanctions.length}</strong><small>Medidas activas</small></div>
               </div>
-            </aside>
-          </div>
+              <div className="moderation-layout">
+                <div className="report-queue">
+                  <header><h2>Denuncias de usuarios</h2><span>{reports.length} casos</span></header>
+                  {reports.map((item) => (
+                    <article className={`moderation-report status-${item.status}`} key={item.id}>
+                      <header>
+                        <div className="report-identities">
+                          <span className="avatar">{(item.reporter?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
+                          <div><small>Denuncia de</small><strong>{item.reporter?.display_name || 'Usuario'}</strong></div>
+                          <ArrowRight aria-hidden="true" />
+                          <span className="avatar reported">{(item.reported_user?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
+                          <div><small>Usuario denunciado</small><strong>{item.reported_user?.display_name || 'Usuario no disponible'}</strong></div>
+                        </div>
+                        <span className={`report-status ${item.status}`}>{item.status === 'open' ? 'Nueva' : item.status === 'reviewing' ? 'En revisión' : item.status === 'resolved' ? 'Resuelta' : 'Descartada'}</span>
+                      </header>
+                      <div className="report-body">
+                        <div className="report-reason"><Flag aria-hidden="true" /><div><small>Motivo</small><strong>{item.reason}</strong><p>{item.details || 'La persona no añadió más detalles.'}</p></div></div>
+                        {item.message && <blockquote><small>Mensaje señalado, {new Date(item.message.created_at).toLocaleString('es-ES')}</small><p>“{item.message.body}”</p></blockquote>}
+                        <small className="report-date">Recibida el {new Date(item.created_at).toLocaleString('es-ES')}</small>
+                      </div>
+                      {(item.sanctions || []).length > 0 && <div className="report-measures">{item.sanctions.map((sanction: ModerationSanction) => <span className={sanction.revoked_at ? 'revoked' : ''} key={sanction.id}><ShieldCheck aria-hidden="true" /> {sanctionLabels[sanction.kind]}, hasta {new Date(sanction.expires_at).toLocaleDateString('es-ES')}</span>)}</div>}
+                      {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
+                        <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
+                          <strong>Aplicar restricción temporal</strong>
+                          <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
+                          <label>Duración<select name="duration_hours" defaultValue="168"><option value="24">24 horas</option><option value="72">3 días</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option></select></label>
+                          <label className="sanction-reason">Justificación<input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} /></label>
+                          <Button type="submit">Aplicar medida</Button>
+                        </form>
+                      )}
+                      <div className="report-resolution">
+                        <label>Nota interna<textarea value={reportNotes[item.id] ?? item.resolution_note ?? ''} onChange={(event) => setReportNotes((notes) => ({ ...notes, [item.id]: event.target.value }))} rows={2} maxLength={1200} placeholder="Conclusión de la revisión, evidencias o criterio aplicado…" /></label>
+                        <div><button onClick={() => updateReport(item.id, 'reviewing')}>Marcar en revisión</button><button onClick={() => updateReport(item.id, 'dismissed')}>Descartar</button><button className="primary-action" onClick={() => updateReport(item.id, 'resolved')}>Resolver caso</button></div>
+                      </div>
+                    </article>
+                  ))}
+                  {!reports.length && <Empty title="No hay denuncias." copy="Los avisos enviados desde los chats aparecerán aquí." />}
+                </div>
+                <aside className="active-sanctions-panel">
+                  <header><h2>Medidas vigentes</h2><span>{activeSanctions.length}</span></header>
+                  <div>
+                    {activeSanctions.map((item) => (
+                      <article key={item.id}>
+                        <span className={`sanction-icon kind-${item.kind}`} aria-hidden="true">{item.kind === 'account' ? <UserRoundX /> : item.kind === 'messaging' ? <MessageSquareOff /> : <Dumbbell />}</span>
+                        <div><strong>{item.profile?.display_name || 'Usuario'}</strong><span>{sanctionLabels[item.kind]}</span><small>Hasta {new Date(item.expires_at).toLocaleString('es-ES')}</small><p>{item.reason}</p></div>
+                        <button onClick={() => revokeSanction(item.id)}><Unlock aria-hidden="true" /> Retirar</button>
+                      </article>
+                    ))}
+                    {!activeSanctions.length && <p className="sanctions-empty"><ShieldCheck aria-hidden="true" /> No hay restricciones temporales activas.</p>}
+                  </div>
+                </aside>
+              </div>
+            </>
+          )}
         </div>
       )}
       {tab === 'sessions' && (

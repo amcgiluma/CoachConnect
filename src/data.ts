@@ -12,6 +12,7 @@ export type PublicMilestone = {
 export type CoachService = {
   id?: string; name: string; detail: string; price: number; regularPrice?: number; duration?: number; packageSize?: number
   description?: string; mode?: Mode; discipline?: string; iconKey?: string
+  coverUrl?: string; coverThumbUrl?: string
   offerType?: 'single' | 'flex_pack' | 'recurring_plan'; bookingMode?: 'instant' | 'request'; recurringScheduleMode?: 'fixed' | 'flexible'
   expiryDays?: number | null; cadenceWeeks?: number | null; bookingWindowDays?: number; availableWeekdays?: number[]
   availableStartTime?: string; availableEndTime?: string; requestBookingNoticeMinutes?: number; acceptanceWindowHours?: number

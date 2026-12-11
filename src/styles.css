@@ -1698,24 +1698,42 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 
 .training-result-body {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 16px 20px;
-  padding: 24px;
+  padding: 20px 24px;
+}
+
+.training-result-body.has-cover {
+  grid-template-columns: 236px minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.training-card-cover {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.training-result-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .training-card-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   margin-top: 2px;
+  flex: 0 0 auto;
   color: var(--ink);
 }
 
 .training-card-icon svg {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   stroke-width: 1.65;
 }
 
@@ -1939,7 +1957,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 
 /* Compact result card when map split-view is open */
 .results-layout.with-map .training-result-body {
-  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 16px;
 }
 
 .results-layout.with-map .training-result-aside {
@@ -2034,6 +2053,12 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   display: grid;
   gap: 16px;
   min-width: 0;
+}
+
+.training-profile-cover {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--line);
 }
 
 .training-profile-hero-top {
@@ -2713,12 +2738,37 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   border: 1px solid var(--line);
   background: var(--surface);
   display: grid;
-  grid-template-columns: auto 24px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 14px;
-  padding: 20px;
+  gap: 16px;
+  padding: 16px 20px;
   text-align: left;
   transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.profile-details .service-row.has-cover {
+  grid-template-columns: auto 136px minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.service-row-cover {
+  width: 136px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+
+.service-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.service-row-title-line > strong {
+  font: 700 16px/1.25 var(--display);
+  letter-spacing: -.025em;
+  color: var(--ink);
 }
 
 .profile-details .service-row:hover {
@@ -2733,7 +2783,6 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 .profile-details .service-radio {
   width: 20px;
   height: 20px;
-  margin-top: 2px;
   display: grid;
   place-items: center;
   border: 1.5px solid var(--control-border);
@@ -2752,20 +2801,18 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   border-color: var(--ink);
 }
 
-.profile-details .service-row > .service-row-icon {
-  width: 24px;
-  height: 24px;
-  margin-top: 1px;
+.service-row-title-line .service-row-icon {
+  width: 20px;
+  height: 20px;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  gap: 0;
   color: var(--ink);
 }
 
-.profile-details .service-row > .service-row-icon svg {
-  width: 20px;
-  height: 20px;
+.service-row-title-line .service-row-icon svg {
+  width: 18px;
+  height: 18px;
   stroke-width: 1.65;
 }
 
@@ -3272,20 +3319,21 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 @media (max-width: 680px) {
-  .training-result-body {
-    grid-template-columns: 24px minmax(0, 1fr);
+  .training-result-body,
+  .training-result-body.has-cover {
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     padding: 16px;
   }
 
   .training-card-icon {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
   }
 
   .training-card-icon svg {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
   }
 
   .training-result-facts {
@@ -3334,20 +3382,27 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     padding: 16px;
   }
 
-  .profile-details .service-row {
-    grid-template-columns: auto 20px minmax(0, 1fr);
-    gap: 10px 12px;
+  .profile-details .service-row,
+  .profile-details .service-row.has-cover {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
     padding: 16px;
   }
 
-  .profile-details .service-row > .service-row-icon {
-    width: 20px;
-    height: 20px;
+  .service-row-cover {
+    grid-column: 1 / -1;
+    width: 100%;
   }
 
-  .profile-details .service-row > .service-row-icon svg {
+  .service-row-title-line .service-row-icon {
     width: 18px;
     height: 18px;
+  }
+
+  .service-row-title-line .service-row-icon svg {
+    width: 16px;
+    height: 16px;
   }
 
   .service-row-meta {

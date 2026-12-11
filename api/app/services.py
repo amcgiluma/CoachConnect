@@ -496,11 +496,18 @@ def storage_public_url(bucket: str, path: str) -> str:
     return f"{settings.supabase_url.rstrip('/')}/storage/v1/object/public/{bucket}/{path}"
 
 
-async def storage_upload(bucket: str, path: str, content: bytes, content_type: str) -> None:
+async def storage_upload(
+    bucket: str,
+    path: str,
+    content: bytes,
+    content_type: str,
+    *,
+    cache_control: str = "max-age=3600",
+) -> None:
     url = f"{settings.supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{path}"
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.post(url, content=content, headers={
-            **_auth_admin_headers(), "Content-Type": content_type, "Cache-Control": "max-age=3600",
+            **_auth_admin_headers(), "Content-Type": content_type, "Cache-Control": cache_control,
         })
     if not response.is_success:
         raise HTTPException(502, "No se pudo subir la imagen")

@@ -33,6 +33,7 @@ from .schemas import (
     AdminCommunityProposalModerateRequest,
     AdminDistinctionTypeStatusRequest,
     AdminDistinctionTypeWriteRequest,
+    AdminRemoveServiceCoverRequest,
     AdminMatchResponse,
     AdminOutcomeResolutionRequest,
     AdminPermissionRequest,
@@ -116,6 +117,26 @@ from .referrals import (
     validate_referral_code,
 )
 from .seed import CATEGORIES, COACHES
+from .service_covers import (
+    SERVICE_COVER_BUCKET,
+    SERVICE_COVER_CACHE_CONTROL,
+    SERVICE_COVER_MAX_BYTES,
+    SERVICE_COVER_MAX_HEIGHT,
+    SERVICE_COVER_MAX_WIDTH,
+    SERVICE_COVER_MIN_HEIGHT,
+    SERVICE_COVER_MIN_WIDTH,
+    SERVICE_COVER_PAYLOAD_MAX_BYTES,
+    SERVICE_THUMB_MAX_BYTES,
+    SERVICE_THUMB_MAX_HEIGHT,
+    SERVICE_THUMB_MAX_WIDTH,
+    SERVICE_THUMB_MIN_HEIGHT,
+    SERVICE_THUMB_MIN_WIDTH,
+    attach_service_cover_urls,
+    decode_base64_image,
+    inspect_cover_image,
+    remove_service_cover_assets,
+    service_cover_url,
+)
 from .social_links import sanitize_public_social_links
 from .stats_voting import (
     admin_create_poll,
@@ -323,6 +344,7 @@ PUBLIC_COACH_SELECT = (
     "coach_services(id,category_id,name,description,mode,duration_minutes,price_cents,regular_price_cents,package_size,active,"
     "offer_type,booking_mode,expiry_days,cadence_weeks,acceptance_window_hours,request_booking_notice_minutes,"
     "booking_window_days,available_weekdays,available_start_time,available_end_time,recurring_schedule_mode,"
+    "cover_image_path,cover_thumb_path,"
     "categories(id,slug,name_es,parent_id,icon_key))"
 )
 
@@ -366,6 +388,8 @@ async def remote_coaches() -> list[CoachSummary]:
                 offer_type=service.get("offer_type") or ("flex_pack" if package_size > 1 else "single"),
                 recurring_schedule_mode=service.get("recurring_schedule_mode"),
                 cadence_weeks=service.get("cadence_weeks"),
+                cover_url=service_cover_url(service.get("cover_image_path")),
+                cover_thumb_url=service_cover_url(service.get("cover_thumb_path")),
             )
             result.append(CoachSummary(
                 id=row["user_id"],
@@ -570,7 +594,11 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
             video_path = row.pop("video_path", None)
             video_status = row.pop("video_status", None)
             row["social_links"] = sanitize_public_social_links(row.get("social_links"))
-            row["coach_services"] = [service for service in row.get("coach_services", []) if service.get("active")]
+            row["coach_services"] = [
+                attach_service_cover_urls(service)
+                for service in row.get("coach_services", [])
+                if service.get("active")
+            ]
             row["presentation_video_url"] = (
                 await storage_signed_url("coach-videos", video_path, expires_in=3600)
                 if video_path and video_status == "approved"
@@ -927,6 +955,7 @@ async def my_coach_profile(user: AuthUser = Depends(current_user)) -> dict[str, 
     locations_by_service = {item["service_id"]: item for item in private_locations}
     for service in row.get("coach_services", []):
         service["private_location"] = locations_by_service.get(service["id"])
+        attach_service_cover_urls(service, include_moderation=True)
     row["presentation_video_url"] = (
         await storage_signed_url("coach-videos", row["video_path"], expires_in=3600)
         if row.get("video_path")
@@ -966,7 +995,7 @@ async def create_service(payload: ServiceCreateRequest, user: AuthUser = Depends
     if payload.location_policy == "fixed_private":
         await db.upsert("service_private_locations", {"service_id": service["id"], **private_location}, "service_id")
         service["private_location"] = {"service_id": service["id"], **private_location}
-    return service
+    return attach_service_cover_urls(service, include_moderation=True)
 
 
 @app.get("/api/v1/coach/services", tags=["coach"])
@@ -979,6 +1008,7 @@ async def my_services(user: AuthUser = Depends(current_user)) -> list[dict[str, 
     locations_by_service = {item["service_id"]: item for item in private_locations}
     for service in services:
         service["private_location"] = locations_by_service.get(service["id"])
+        attach_service_cover_urls(service, include_moderation=True)
     return services
 
 
@@ -1007,14 +1037,169 @@ async def update_service(service_id: str, payload: ServiceCreateRequest, user: A
         rows[0]["private_location"] = {"service_id": service_id, **private_location}
     else:
         await db.delete("service_private_locations", service_id=f"eq.{service_id}")
-    return rows[0]
+    return attach_service_cover_urls(rows[0], include_moderation=True)
+
+
+@app.put("/api/v1/coach/services/{service_id}/cover", tags=["coach"])
+async def upload_service_cover(
+    service_id: UUID,
+    request: Request,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    existing = await db.select(
+        "coach_services",
+        select="id,coach_id,active",
+        id=f"eq.{service_id}",
+        coach_id=f"eq.{user.id}",
+    )
+    if not existing:
+        raise HTTPException(404, "Servicio no encontrado")
+    if not existing[0].get("active", True):
+        raise HTTPException(409, "No puedes subir portada a un servicio desactivado")
+
+    raw_body = bytearray()
+    async for chunk in request.stream():
+        if len(raw_body) + len(chunk) > SERVICE_COVER_PAYLOAD_MAX_BYTES:
+            raise HTTPException(413, "La portada supera el tamaño máximo permitido")
+        raw_body.extend(chunk)
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(422, "Solicitud de portada no válida") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(422, "Solicitud de portada no válida")
+
+    cover_b64 = payload.get("cover_base64")
+    thumb_b64 = payload.get("thumb_base64")
+    if not isinstance(cover_b64, str) or not isinstance(thumb_b64, str):
+        raise HTTPException(422, "Envía la portada y su miniatura")
+
+    cover_bytes = decode_base64_image(cover_b64, label="portada")
+    thumb_bytes = decode_base64_image(thumb_b64, label="miniatura")
+
+    cover_ext, cover_ct, _, _ = inspect_cover_image(
+        cover_bytes,
+        max_bytes=SERVICE_COVER_MAX_BYTES,
+        min_width=SERVICE_COVER_MIN_WIDTH,
+        min_height=SERVICE_COVER_MIN_HEIGHT,
+        max_width=SERVICE_COVER_MAX_WIDTH,
+        max_height=SERVICE_COVER_MAX_HEIGHT,
+        label="portada",
+    )
+    thumb_ext, thumb_ct, _, _ = inspect_cover_image(
+        thumb_bytes,
+        max_bytes=SERVICE_THUMB_MAX_BYTES,
+        min_width=SERVICE_THUMB_MIN_WIDTH,
+        min_height=SERVICE_THUMB_MIN_HEIGHT,
+        max_width=SERVICE_THUMB_MAX_WIDTH,
+        max_height=SERVICE_THUMB_MAX_HEIGHT,
+        label="miniatura",
+    )
+
+    token = uuid4().hex
+    cover_path = f"{user.id}/{service_id}/{token}.{cover_ext}"
+    thumb_path = f"{user.id}/{service_id}/{token}-thumb.{thumb_ext}"
+
+    await storage_upload(
+        SERVICE_COVER_BUCKET,
+        cover_path,
+        cover_bytes,
+        cover_ct,
+        cache_control=SERVICE_COVER_CACHE_CONTROL,
+    )
+    try:
+        await storage_upload(
+            SERVICE_COVER_BUCKET,
+            thumb_path,
+            thumb_bytes,
+            thumb_ct,
+            cache_control=SERVICE_COVER_CACHE_CONTROL,
+        )
+    except Exception:
+        await remove_service_cover_assets([cover_path])
+        raise
+
+    try:
+        result = await db.rpc("set_service_cover", {
+            "actor_id": user.id,
+            "target_service_id": str(service_id),
+            "next_cover_path": cover_path,
+            "next_thumb_path": thumb_path,
+            "removed_by_admin": False,
+            "removal_reason": None,
+        })
+    except HTTPException as error:
+        if error.status_code < 500:
+            await remove_service_cover_assets([cover_path, thumb_path])
+        raise
+
+    previous = [
+        path for path in (result.get("previous_cover_path"), result.get("previous_thumb_path"))
+        if path and path not in {cover_path, thumb_path}
+    ]
+    if previous:
+        background.add_task(remove_service_cover_assets, previous)
+    return attach_service_cover_urls(dict(result["service"]), include_moderation=True)
+
+
+@app.delete("/api/v1/coach/services/{service_id}/cover", tags=["coach"])
+async def delete_service_cover(
+    service_id: UUID,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    result = await db.rpc("set_service_cover", {
+        "actor_id": user.id,
+        "target_service_id": str(service_id),
+        "next_cover_path": None,
+        "next_thumb_path": None,
+        "removed_by_admin": False,
+        "removal_reason": None,
+    })
+    previous = [
+        path for path in (result.get("previous_cover_path"), result.get("previous_thumb_path"))
+        if path
+    ]
+    if previous:
+        background.add_task(remove_service_cover_assets, previous)
+    return attach_service_cover_urls(dict(result["service"]), include_moderation=True)
 
 
 @app.delete("/api/v1/coach/services/{service_id}", tags=["coach"])
-async def delete_service(service_id: str, user: AuthUser = Depends(current_user)) -> dict[str, bool]:
-    rows = await db.update("coach_services", {"active": False}, id=f"eq.{service_id}", coach_id=f"eq.{user.id}")
+async def delete_service(
+    service_id: str,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, bool]:
+    existing = await db.select(
+        "coach_services",
+        select="id,cover_image_path,cover_thumb_path",
+        id=f"eq.{service_id}",
+        coach_id=f"eq.{user.id}",
+    )
+    if not existing:
+        raise HTTPException(404, "Servicio no encontrado")
+    previous = [
+        path for path in (existing[0].get("cover_image_path"), existing[0].get("cover_thumb_path"))
+        if path
+    ]
+    rows = await db.update(
+        "coach_services",
+        {
+            "active": False,
+            "cover_image_path": None,
+            "cover_thumb_path": None,
+            "cover_updated_at": None,
+        },
+        id=f"eq.{service_id}",
+        coach_id=f"eq.{user.id}",
+    )
     if not rows:
         raise HTTPException(404, "Servicio no encontrado")
+    if previous:
+        background.add_task(remove_service_cover_assets, previous)
     return {"deleted": True}
 
 
@@ -3068,6 +3253,67 @@ async def admin_remove_category_image(
 ) -> dict[str, Any]:
     await assert_admin(user.id)
     return await save_category_image(category_id, user.id, None, background)
+
+
+@app.get("/api/v1/admin/service-covers", tags=["admin"], include_in_schema=False)
+async def admin_list_service_covers(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
+    await assert_admin(user.id)
+    rows = await db.select(
+        "coach_services",
+        select=(
+            "id,coach_id,name,mode,cover_image_path,cover_thumb_path,cover_updated_at,"
+            "categories(slug,name_es,icon_key),"
+            "coach_profiles(profiles(display_name,avatar_url))"
+        ),
+        active="eq.true",
+        cover_image_path="not.is.null",
+        order="cover_updated_at.desc.nullslast",
+        limit="100",
+    )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        category = row.get("categories") or {}
+        coach_profile = (row.get("coach_profiles") or {}).get("profiles") or {}
+        items.append({
+            "service_id": row["id"],
+            "service_name": row["name"],
+            "mode": row.get("mode") or "online",
+            "coach_id": row["coach_id"],
+            "coach_name": coach_profile.get("display_name") or "Entrenador",
+            "coach_avatar_url": coach_profile.get("avatar_url"),
+            "discipline": category.get("name_es"),
+            "icon_key": category.get("icon_key"),
+            "cover_url": service_cover_url(row.get("cover_image_path")),
+            "cover_thumb_url": service_cover_url(row.get("cover_thumb_path")),
+            "cover_updated_at": row.get("cover_updated_at"),
+        })
+    return items
+
+
+@app.delete("/api/v1/admin/services/{service_id}/cover", tags=["admin"], include_in_schema=False)
+async def admin_remove_service_cover(
+    service_id: UUID,
+    background: BackgroundTasks,
+    payload: AdminRemoveServiceCoverRequest | None = None,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_admin(user.id)
+    reason = payload.reason if payload else None
+    result = await db.rpc("set_service_cover", {
+        "actor_id": user.id,
+        "target_service_id": str(service_id),
+        "next_cover_path": None,
+        "next_thumb_path": None,
+        "removed_by_admin": True,
+        "removal_reason": reason,
+    })
+    previous = [
+        path for path in (result.get("previous_cover_path"), result.get("previous_thumb_path"))
+        if path
+    ]
+    if previous:
+        background.add_task(remove_service_cover_assets, previous)
+    return {"removed": True, "service_id": str(service_id)}
 
 
 @app.get("/api/v1/admin/product-feedback", tags=["admin"], include_in_schema=False)

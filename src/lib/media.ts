@@ -21,3 +21,22 @@ export function getCategoryVisual(categoryId: string, imageUrl?: string | null, 
   if (imageHidden) return null
   return imageUrl ? { src: imageUrl } : categoryVisuals[categoryId] ?? null
 }
+
+export type TrainingCoverVisual = {
+  src: string
+  objectPosition: string
+}
+
+export function getTrainingCoverVisual(options: {
+  coverUrl?: string | null
+  coverThumbUrl?: string | null
+  variant?: 'cover' | 'thumb'
+}): TrainingCoverVisual | null {
+  const { coverUrl, coverThumbUrl, variant = 'cover' } = options
+  const src = variant === 'thumb' ? (coverThumbUrl || coverUrl) : (coverUrl || coverThumbUrl)
+  if (!src) return null
+  return {
+    src,
+    objectPosition: '50% 50%',
+  }
+}
