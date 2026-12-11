@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ServiceCoverField } from './ServiceCoverField'
+import { TrainingCoverMedia } from './TrainingCoverMedia'
 import { AdminServiceCovers } from './AdminServiceCovers'
 import * as apiModule from '../lib/api'
 
@@ -9,12 +10,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('ServiceCoverField', () => {
-  it('shows category fallback and upload CTA when no custom cover is set, and rejects invalid files', () => {
-    render(
+describe('ServiceCoverField & TrainingCoverMedia', () => {
+  it('renders no default image when empty, marks cover optional, and rejects invalid files', () => {
+    const { container } = render(
       <ServiceCoverField
-        categorySlug="martial"
-        discipline="Boxeo"
         selection={null}
         removed={false}
         onSelectionChange={vi.fn()}
@@ -22,8 +21,11 @@ describe('ServiceCoverField', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: /subir portada/i })).toBeInTheDocument()
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    expect(screen.getByText(/portada \(opcional\)/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /añadir portada/i })).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
+
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
     expect(input).not.toBeNull()
 
     const badFile = new File([new Uint8Array(64)], 'doc.pdf', { type: 'application/pdf' })
@@ -31,12 +33,16 @@ describe('ServiceCoverField', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/JPG, PNG o WebP/i)
   })
 
+  it('renders nothing in TrainingCoverMedia when a training has no custom cover', () => {
+    const { container } = render(<TrainingCoverMedia coverUrl={null} coverThumbUrl={null} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it('shows change/remove actions for saved cover and moderation note when removed by admin', () => {
     const onRemovedChange = vi.fn()
     const { rerender } = render(
       <ServiceCoverField
         existingCoverUrl="https://cdn.example/cover.webp"
-        categorySlug="fitness"
         selection={null}
         removed={false}
         onSelectionChange={vi.fn()}
@@ -51,7 +57,6 @@ describe('ServiceCoverField', () => {
     rerender(
       <ServiceCoverField
         existingCoverUrl={null}
-        categorySlug="fitness"
         removedByAdminAt="2026-12-11T16:00:00Z"
         removalReason="Imagen borrosa"
         selection={null}

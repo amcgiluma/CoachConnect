@@ -1884,12 +1884,16 @@
 
 .pro-content .service-manager-list article {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr) auto;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
   align-items: start;
   gap: 16px 20px;
   border: 1px solid var(--line);
   background: var(--surface);
   padding: 20px 24px;
+}
+
+.pro-content .service-manager-list article.has-cover {
+  grid-template-columns: 176px minmax(0, 1fr) auto;
 }
 
 .pro-content .service-manager-cover {
@@ -2092,8 +2096,15 @@
     grid-template-columns: 1fr;
   }
   .pro-content .service-manager-list article {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr);
     padding: 16px;
+  }
+  .pro-content .service-manager-list article.has-cover {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pro-content .service-manager-icon {
+    width: 44px;
+    height: 44px;
   }
   .pro-content .service-manager-cover {
     width: 100%;

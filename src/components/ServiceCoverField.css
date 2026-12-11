@@ -22,6 +22,56 @@
   font-variant-numeric: tabular-nums;
 }
 
+.service-cover-dropzone {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 88px;
+  padding: 20px 16px;
+  border: 1.5px dashed var(--control-border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+
+.service-cover-dropzone:hover:not(:disabled),
+.service-cover-dropzone.is-drop-active {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.service-cover-dropzone:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.service-cover-dropzone-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  flex: 0 0 auto;
+}
+
+.service-cover-dropzone-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.service-cover-dropzone strong {
+  font-weight: 600;
+}
+
 .service-cover-stage {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -54,16 +104,11 @@
   outline-offset: 2px;
 }
 
-.service-cover-fallback,
 .service-cover-static-img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.service-cover-stage.is-default .service-cover-static-img {
-  filter: saturate(0.92) brightness(0.88);
 }
 
 .service-cover-crop-img {
@@ -115,45 +160,6 @@
 
 .service-cover-grid .grid-h2 {
   top: 66.6667%;
-}
-
-.service-cover-empty-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  padding: 16px;
-  background: linear-gradient(180deg, rgba(16, 18, 16, 0) 45%, rgba(16, 18, 16, 0.56) 100%);
-}
-
-.service-cover-upload-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out;
-}
-
-.service-cover-upload-cta:hover {
-  border-color: var(--ink);
-}
-
-.service-cover-upload-cta:active {
-  transform: scale(0.98);
-}
-
-.service-cover-upload-cta svg {
-  width: 16px;
-  height: 16px;
 }
 
 .service-cover-bar,
@@ -266,7 +272,6 @@
   background: var(--surface-muted);
 }
 
-.training-cover-media picture,
 .training-cover-media img {
   display: block;
   width: 100%;

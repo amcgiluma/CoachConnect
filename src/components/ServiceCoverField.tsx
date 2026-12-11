@@ -17,7 +17,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
-import { getTrainingCoverVisual } from '../lib/media'
 import {
   clamp,
   computeCoverPreviewLayout,
@@ -36,8 +35,6 @@ export type CoverEditorSelection = {
 
 type ServiceCoverFieldProps = {
   existingCoverUrl?: string | null
-  categorySlug?: string | null
-  discipline?: string | null
   removedByAdminAt?: string | null
   removalReason?: string | null
   selection: CoverEditorSelection | null
@@ -49,8 +46,6 @@ type ServiceCoverFieldProps = {
 
 export function ServiceCoverField({
   existingCoverUrl,
-  categorySlug,
-  discipline,
   removedByAdminAt,
   removalReason,
   selection,
@@ -78,12 +73,6 @@ export function ServiceCoverField({
   useEffect(() => {
     if (!selection) setFraming(false)
   }, [selection])
-
-  const fallbackVisual = getTrainingCoverVisual({
-    variant: 'cover',
-    categorySlug,
-    discipline,
-  })
 
   const hasSavedCover = Boolean(existingCoverUrl && !removed)
   const hasCustomCover = Boolean(selection || hasSavedCover)
@@ -204,7 +193,7 @@ export function ServiceCoverField({
     }
   }
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault()
     setDropActive(false)
     acceptFile(event.dataTransfer.files?.[0])
@@ -217,7 +206,7 @@ export function ServiceCoverField({
   return (
     <div className="service-cover-field">
       <div className="service-cover-head">
-        <label htmlFor={inputId}>Portada</label>
+        <label htmlFor={inputId}>Portada (opcional)</label>
         <span className="service-cover-spec">16:9, hasta 5 MB</span>
       </div>
 
@@ -234,85 +223,79 @@ export function ServiceCoverField({
         }}
       />
 
-      <div
-        ref={stageRef}
-        className={[
-          'service-cover-stage',
-          framing ? 'is-framing' : '',
-          dragging ? 'is-dragging' : '',
-          dropActive ? 'is-drop-active' : '',
-          !hasCustomCover ? 'is-default' : '',
-        ].filter(Boolean).join(' ')}
-        tabIndex={framing ? 0 : undefined}
-        role={framing ? 'application' : undefined}
-        aria-label={framing ? 'Encuadre de portada 16:9. Arrastra o usa las flechas para ajustar.' : undefined}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
-        onKeyDown={handleCropKeyDown}
-        onDragOver={(event) => {
-          event.preventDefault()
-          if (!disabled) setDropActive(true)
-        }}
-        onDragLeave={() => setDropActive(false)}
-        onDrop={handleDrop}
-      >
-        {selection && previewLayout ? (
-          <img
-            src={selection.sourceUrl}
-            alt="Vista previa de la portada"
-            draggable={false}
-            className="service-cover-crop-img"
-            style={{
-              width: `${previewLayout.widthPercent}%`,
-              height: `${previewLayout.heightPercent}%`,
-              transform: `translate3d(${previewLayout.translateXPercent}%, ${previewLayout.translateYPercent}%, 0)`,
-            }}
-          />
-        ) : hasSavedCover && existingCoverUrl ? (
-          <img
-            src={existingCoverUrl}
-            alt="Portada actual del entrenamiento"
-            className="service-cover-static-img"
-            decoding="async"
-          />
-        ) : (
-          <picture className="service-cover-fallback">
-            {fallbackVisual.avif && <source srcSet={fallbackVisual.avif} type="image/avif" />}
+      {hasCustomCover ? (
+        <div
+          ref={stageRef}
+          className={[
+            'service-cover-stage',
+            framing ? 'is-framing' : '',
+            dragging ? 'is-dragging' : '',
+            dropActive ? 'is-drop-active' : '',
+          ].filter(Boolean).join(' ')}
+          tabIndex={framing ? 0 : undefined}
+          role={framing ? 'application' : undefined}
+          aria-label={framing ? 'Encuadre de portada 16:9. Arrastra o usa las flechas para ajustar.' : undefined}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onKeyDown={handleCropKeyDown}
+          onDragOver={(event) => {
+            event.preventDefault()
+            if (!disabled) setDropActive(true)
+          }}
+          onDragLeave={() => setDropActive(false)}
+          onDrop={handleDrop}
+        >
+          {selection && previewLayout ? (
             <img
-              src={fallbackVisual.src}
-              alt=""
+              src={selection.sourceUrl}
+              alt="Vista previa de la portada"
+              draggable={false}
+              className="service-cover-crop-img"
+              style={{
+                width: `${previewLayout.widthPercent}%`,
+                height: `${previewLayout.heightPercent}%`,
+                transform: `translate3d(${previewLayout.translateXPercent}%, ${previewLayout.translateYPercent}%, 0)`,
+              }}
+            />
+          ) : hasSavedCover && existingCoverUrl ? (
+            <img
+              src={existingCoverUrl}
+              alt="Portada actual del entrenamiento"
               className="service-cover-static-img"
-              style={fallbackVisual.objectPosition ? { objectPosition: fallbackVisual.objectPosition } : undefined}
               decoding="async"
             />
-          </picture>
-        )}
+          ) : null}
 
-        {framing && (
-          <div className="service-cover-grid" aria-hidden="true">
-            <span className="grid-v grid-v1" />
-            <span className="grid-v grid-v2" />
-            <span className="grid-h grid-h1" />
-            <span className="grid-h grid-h2" />
-          </div>
-        )}
-
-        {!hasCustomCover && (
-          <div className="service-cover-empty-overlay">
-            <button
-              type="button"
-              className="service-cover-upload-cta"
-              onClick={openPicker}
-              disabled={disabled}
-            >
-              <ImagePlus aria-hidden="true" />
-              Subir portada
-            </button>
-          </div>
-        )}
-      </div>
+          {framing && (
+            <div className="service-cover-grid" aria-hidden="true">
+              <span className="grid-v grid-v1" />
+              <span className="grid-v grid-v2" />
+              <span className="grid-h grid-h1" />
+              <span className="grid-h grid-h2" />
+            </div>
+          )}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`service-cover-dropzone ${dropActive ? 'is-drop-active' : ''}`}
+          disabled={disabled}
+          onClick={openPicker}
+          onDragOver={(event) => {
+            event.preventDefault()
+            if (!disabled) setDropActive(true)
+          }}
+          onDragLeave={() => setDropActive(false)}
+          onDrop={handleDrop}
+        >
+          <span className="service-cover-dropzone-icon" aria-hidden="true">
+            <ImagePlus />
+          </span>
+          <strong>Añadir portada</strong>
+        </button>
+      )}
 
       {framing && selection ? (
         <div className="service-cover-crop-bar">

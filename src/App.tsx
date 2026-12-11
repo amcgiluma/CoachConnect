@@ -1477,15 +1477,15 @@ function TrainingCard({ coach, to, resultsPath, score, breakdown }: { coach: Coa
         onFocus={warmProfile}
         onTouchStart={warmProfile}
       >
-        <div className="training-result-body">
-          <TrainingCoverMedia
-            coverUrl={training?.coverUrl}
-            coverThumbUrl={training?.coverThumbUrl}
-            variant="thumb"
-            categorySlug={coach.category}
-            discipline={training?.discipline || coach.specialty}
-            className="training-card-cover"
-          />
+        <div className={`training-result-body ${training?.coverThumbUrl || training?.coverUrl ? 'has-cover' : ''}`}>
+          {(training?.coverThumbUrl || training?.coverUrl) && (
+            <TrainingCoverMedia
+              coverUrl={training?.coverUrl}
+              coverThumbUrl={training?.coverThumbUrl}
+              variant="thumb"
+              className="training-card-cover"
+            />
+          )}
           <div className="training-result-main">
             <div className="training-result-title-row">
               <span className="training-card-icon" aria-hidden="true">
@@ -1826,9 +1826,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       coverUrl: selectedService.coverUrl,
       coverThumbUrl: selectedService.coverThumbUrl,
       variant: 'cover',
-      categorySlug: initial?.category || coach.category,
-      discipline: selectedService.discipline || selectedService.name,
     })
+    if (!coverVisual) return
     const ogMeta = document.querySelector<HTMLMetaElement>('meta[property="og:image"]')
     const previousOg = ogMeta?.content ?? null
     const absoluteUrl = new URL(coverVisual.src, window.location.origin).href
@@ -1836,7 +1835,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     return () => {
       if (ogMeta && previousOg !== null) ogMeta.content = previousOg
     }
-  }, [coach, initial?.category, selectedService])
+  }, [coach, selectedService])
   if (profileLoading && !coach) return <LoadingPage />
   if (profileError && isRemoteCoach(coachId))
     return (
@@ -2044,8 +2043,6 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
               coverThumbUrl={selectedService?.coverThumbUrl || matchedTraining?.coverThumbUrl}
               variant="cover"
               eager
-              categorySlug={initial?.category || coach.category}
-              discipline={selectedService?.discipline || matchedTraining?.discipline || selectedService?.name}
               alt={selectedService?.name || ''}
               className="training-profile-cover"
             />
@@ -2359,17 +2356,18 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                     : ''
                   const extraDetail = item.description?.trim()
                     || (item.detail && item.detail.trim().toLowerCase() !== autoDetail ? item.detail : '')
+                  const hasCover = Boolean(item.coverThumbUrl || item.coverUrl)
                   return (
-                    <button className={`service-row ${service === index ? 'selected' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
+                    <button className={`service-row ${service === index ? 'selected' : ''} ${hasCover ? 'has-cover' : ''}`} aria-pressed={service === index} onClick={() => chooseService(index)} key={item.id || item.name}>
                       <span className="service-radio" aria-hidden="true">{service === index && <Check />}</span>
-                      <TrainingCoverMedia
-                        coverUrl={item.coverUrl}
-                        coverThumbUrl={item.coverThumbUrl}
-                        variant="thumb"
-                        categorySlug={coach.category}
-                        discipline={item.discipline || item.name}
-                        className="service-row-cover"
-                      />
+                      {hasCover && (
+                        <TrainingCoverMedia
+                          coverUrl={item.coverUrl}
+                          coverThumbUrl={item.coverThumbUrl}
+                          variant="thumb"
+                          className="service-row-cover"
+                        />
+                      )}
                       <span className="service-row-copy">
                         <span className="service-row-title-line">
                           <span className="service-row-icon" aria-hidden="true">
@@ -5838,15 +5836,19 @@ function ServicesForm({
                   : 'Sesión individual'
               return (
                 <Fragment key={item.id}>
-                  <article>
-                    <TrainingCoverMedia
-                      coverUrl={item.cover_url}
-                      coverThumbUrl={item.cover_thumb_url}
-                      variant="thumb"
-                      categorySlug={item.categories?.slug}
-                      discipline={spec?.name || item.categories?.name_es || item.name}
-                      className="service-manager-cover"
-                    />
+                  <article className={item.cover_thumb_url || item.cover_url ? 'has-cover' : ''}>
+                    {item.cover_thumb_url || item.cover_url ? (
+                      <TrainingCoverMedia
+                        coverUrl={item.cover_url}
+                        coverThumbUrl={item.cover_thumb_url}
+                        variant="thumb"
+                        className="service-manager-cover"
+                      />
+                    ) : (
+                      <div className="service-manager-icon" aria-hidden="true">
+                        {item.package_size > 1 ? <span>{item.package_size}×</span> : <CalendarDays />}
+                      </div>
+                    )}
                     <div className="service-manager-copy">
                       <div>
                         <div className="service-manager-tags">

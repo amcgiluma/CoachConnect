@@ -1656,10 +1656,15 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 
 .training-result-body {
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 16px 20px;
   padding: 20px 24px;
+}
+
+.training-result-body.has-cover {
+  grid-template-columns: 236px minmax(0, 1fr) auto;
+  align-items: center;
 }
 
 .training-card-cover {
@@ -2559,12 +2564,17 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
   border: 1px solid var(--line);
   background: var(--surface);
   display: grid;
-  grid-template-columns: auto 136px minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
   gap: 16px;
   padding: 16px 20px;
   text-align: left;
   transition: border-color .15s ease-out, background-color .15s ease-out;
+}
+
+.profile-details .service-row.has-cover {
+  grid-template-columns: auto 136px minmax(0, 1fr) auto;
+  align-items: center;
 }
 
 .service-row-cover {
@@ -3135,7 +3145,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
 }
 
 @media (max-width: 680px) {
-  .training-result-body {
+  .training-result-body,
+  .training-result-body.has-cover {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     padding: 16px;
@@ -3197,7 +3208,8 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     padding: 16px;
   }
 
-  .profile-details .service-row {
+  .profile-details .service-row,
+  .profile-details .service-row.has-cover {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     gap: 12px;

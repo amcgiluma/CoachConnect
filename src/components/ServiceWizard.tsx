@@ -454,8 +454,6 @@ export function ServiceWizard({
 
           <ServiceCoverField
             existingCoverUrl={editing?.cover_url}
-            categorySlug={resolvedSpecialty?.parentSlug || editing?.categories?.slug}
-            discipline={resolvedSpecialty?.name || editing?.categories?.name_es}
             removedByAdminAt={editing?.cover_removed_by_admin_at}
             removalReason={editing?.cover_removal_reason}
             selection={coverSelection}
@@ -981,45 +979,52 @@ export function ServiceWizard({
           </div>
 
           <section className="wizard-summary-card" aria-label="Resumen de la oferta">
-            <div className="wizard-summary-top">
-              <div className="wizard-summary-cover">
-                {coverSelection ? (() => {
-                  const layout = computeCoverPreviewLayout(
-                    coverSelection.naturalWidth,
-                    coverSelection.naturalHeight,
-                    coverSelection.crop,
-                  )
-                  return (
-                    <div className="training-cover-media">
-                      <img
-                        src={coverSelection.sourceUrl}
-                        alt=""
-                        className="service-cover-crop-img"
-                        style={{
-                          width: `${layout.widthPercent}%`,
-                          height: `${layout.heightPercent}%`,
-                          transform: `translate3d(${layout.translateXPercent}%, ${layout.translateYPercent}%, 0)`,
-                        }}
-                      />
-                    </div>
-                  )
-                })() : (
-                  <TrainingCoverMedia
-                    coverUrl={coverRemoved ? null : editing?.cover_url}
-                    coverThumbUrl={coverRemoved ? null : editing?.cover_thumb_url}
-                    variant="cover"
-                    categorySlug={resolvedSpecialty?.parentSlug || editing?.categories?.slug}
-                    discipline={resolvedSpecialty?.name || editing?.categories?.name_es}
-                  />
-                )}
+            {(coverSelection || (editing?.cover_url && !coverRemoved)) ? (
+              <div className="wizard-summary-top">
+                <div className="wizard-summary-cover">
+                  {coverSelection ? (() => {
+                    const layout = computeCoverPreviewLayout(
+                      coverSelection.naturalWidth,
+                      coverSelection.naturalHeight,
+                      coverSelection.crop,
+                    )
+                    return (
+                      <div className="training-cover-media">
+                        <img
+                          src={coverSelection.sourceUrl}
+                          alt=""
+                          className="service-cover-crop-img"
+                          style={{
+                            width: `${layout.widthPercent}%`,
+                            height: `${layout.heightPercent}%`,
+                            transform: `translate3d(${layout.translateXPercent}%, ${layout.translateYPercent}%, 0)`,
+                          }}
+                        />
+                      </div>
+                    )
+                  })() : (
+                    <TrainingCoverMedia
+                      coverUrl={editing?.cover_url}
+                      coverThumbUrl={editing?.cover_thumb_url}
+                      variant="cover"
+                    />
+                  )}
+                </div>
+                <div className="wizard-summary-head">
+                  <h4>{name.trim() || 'Resumen de la oferta'}</h4>
+                  <strong className="wizard-summary-price">
+                    {Number.isFinite(parsedPrice) && parsedPrice > 0 ? formatEur(parsedPrice) : '—'}
+                  </strong>
+                </div>
               </div>
+            ) : (
               <div className="wizard-summary-head">
                 <h4>{name.trim() || 'Resumen de la oferta'}</h4>
                 <strong className="wizard-summary-price">
                   {Number.isFinite(parsedPrice) && parsedPrice > 0 ? formatEur(parsedPrice) : '—'}
                 </strong>
               </div>
-            </div>
+            )}
             <dl className="wizard-summary-grid">
               <div>
                 <dt>Especialidad</dt>
