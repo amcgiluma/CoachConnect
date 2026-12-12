@@ -77,10 +77,78 @@
   height: 36px;
 }
 
-/* Main two-column workspace: preview dominant, controls secondary */
+/* Share Menu Popover */
+.promo-share-menu-wrap {
+  position: relative;
+}
+
+.promo-share-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 268px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 18px 40px -16px rgba(17, 18, 15, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.promo-share-item {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.promo-share-item svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.promo-share-item:hover {
+  background: var(--surface-muted);
+}
+
+.promo-share-item.is-primary {
+  background: var(--action-surface);
+  color: var(--on-action);
+  margin-bottom: 4px;
+}
+
+.promo-share-item.is-primary svg {
+  color: var(--on-action);
+}
+
+.promo-share-note {
+  margin: 4px 0 0;
+  padding: 8px 10px 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* Main two-column workspace: preview dominant & sticky, controls comfortable */
 .promo-studio-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.42fr) minmax(292px, 0.88fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(332px, 0.92fr);
   gap: 22px;
   align-items: start;
 }
@@ -92,11 +160,18 @@
   min-width: 0;
 }
 
-/* Format strip — stacked two-line button so "Publicación" never truncates */
+@media (min-width: 1041px) {
+  .promo-stage-column {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+/* Format strip — proportional columns so "Publicación" never truncates */
 .promo-format-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.88fr);
+  gap: 6px;
 }
 
 .promo-format-btn {
@@ -105,8 +180,10 @@
   align-items: flex-start;
   justify-content: center;
   gap: 3px;
-  padding: 9px 11px;
+  padding: 8px 9px;
   min-height: 54px;
+  min-width: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -131,22 +208,24 @@
 .promo-format-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   min-width: 0;
 }
 
 .promo-format-top svg {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .promo-format-top strong {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .promo-format-btn small {
@@ -276,26 +355,46 @@
 
 .promo-control-tabs {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: 1px solid var(--line);
   background: var(--surface-muted);
 }
 
 .promo-control-tab {
   min-height: 44px;
-  padding: 10px 14px;
+  min-width: 0;
+  padding: 10px 8px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 5px;
   cursor: pointer;
+  overflow: hidden;
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.promo-control-tab svg {
+  flex: none;
+}
+
+.promo-control-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.promo-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acid-deep);
+  flex: none;
 }
 
 .promo-control-tab:hover {
@@ -309,10 +408,10 @@
 }
 
 .promo-control-panel {
-  padding: 18px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .promo-control-group {
@@ -346,10 +445,10 @@
   color: var(--muted);
 }
 
-/* Content Mode Segmented Row */
+/* Content Mode Segmented Row — proportional columns so "Entrenamiento" never truncates on mobile */
 .promo-mode-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.32fr) minmax(0, 0.84fr);
   gap: 6px;
 }
 
@@ -360,7 +459,9 @@
   justify-content: center;
   gap: 5px;
   min-height: 54px;
-  padding: 8px 4px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -370,6 +471,13 @@
   letter-spacing: -0.01em;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.promo-mode-btn span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .promo-mode-btn:hover {
@@ -632,14 +740,23 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
   padding: 10px 6px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.promo-layout-btn span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .promo-layout-btn:hover {
@@ -679,16 +796,26 @@
 .promo-palette-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-height: 40px;
-  padding: 6px 10px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 9px;
   border-radius: 9px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
+}
+
+.promo-palette-btn > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .promo-palette-btn.is-active {
@@ -697,8 +824,8 @@
 }
 
 .promo-palette-swatch {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 6px;
   border: 1px solid;
   display: inline-grid;
@@ -707,8 +834,8 @@
 }
 
 .promo-palette-swatch > span {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
 }
 
@@ -769,7 +896,9 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 10px 8px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 10px 6px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -786,6 +915,10 @@
 .promo-font-btn span {
   font-size: 12px;
   font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .promo-font-btn.is-active {
@@ -806,53 +939,6 @@
 .promo-slider-field input[type='range'] {
   width: 100%;
   accent-color: var(--ink);
-}
-
-/* Clean Accordion for Text Editing */
-.promo-accordion {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--surface);
-}
-
-.promo-accordion-trigger {
-  width: 100%;
-  min-height: 42px;
-  padding: 10px 12px;
-  border: 0;
-  background: var(--surface-muted);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.promo-accordion-trigger:hover {
-  background: var(--surface-hover);
-}
-
-.promo-accordion-chevron {
-  flex: none;
-  color: var(--muted);
-  transition: transform 0.18s ease;
-}
-
-.promo-accordion-trigger.is-open .promo-accordion-chevron {
-  transform: rotate(180deg);
-}
-
-.promo-text-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 14px 12px;
-  border-top: 1px solid var(--line);
 }
 
 .promo-restore-text-btn {
@@ -877,7 +963,8 @@
   color: var(--muted);
 }
 
-.promo-field input {
+.promo-field input,
+.promo-field textarea {
   width: 100%;
   min-height: 40px;
   padding: 8px 11px;
@@ -886,9 +973,16 @@
   background: var(--control-fill);
   color: var(--ink);
   font-size: 13.5px;
+  font-family: inherit;
 }
 
-.promo-studio :is(button, a, input, select, summary):focus-visible {
+.promo-field textarea {
+  min-height: 70px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.promo-studio :is(button, a, input, select, textarea):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -926,6 +1020,19 @@
   .promo-studio-head-actions .button {
     flex: 1 1 auto;
     justify-content: center;
+  }
+
+  .promo-share-menu-wrap {
+    flex: 1 1 auto;
+  }
+
+  .promo-share-menu-wrap > .button {
+    width: 100%;
+  }
+
+  .promo-share-popover {
+    left: 0;
+    right: auto;
   }
 
   .promo-format-strip {

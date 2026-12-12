@@ -6,7 +6,6 @@ import {
   AlignRight,
   Award,
   Check,
-  ChevronDown,
   Copy,
   CreditCard,
   Download,
@@ -16,23 +15,30 @@ import {
   EyeOff,
   FileText,
   Image as ImageIcon,
+  Linkedin,
   LoaderCircle,
   Lock,
+  MessageCircle,
   Palette,
   RectangleVertical,
   RefreshCw,
   RotateCcw,
   Save,
+  Send,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Trash2,
+  Type,
   Upload,
   UserRound,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   buildExportFilename,
+  createPromoPdfBlob,
+  createPromoPngBlob,
   exportPromoPdf,
   exportPromoPng,
   loadImageCorsSafe,
@@ -68,7 +74,7 @@ import {
 import { sanitizePublicSocialLinks, SOCIAL_PLATFORMS, type SocialPlatform } from '../lib/socialLinks'
 import './CoachPromoStudio.css'
 
-type ControlTab = 'content' | 'style'
+type ControlTab = 'content' | 'style' | 'text'
 
 const FORMAT_ICONS: Record<PromoFormat, typeof Smartphone> = {
   story: Smartphone,
@@ -120,10 +126,12 @@ function LayoutMiniIcon({ variant }: { variant: PromoLayoutVariant }) {
   if (variant === 'split') {
     return (
       <svg className="promo-layout-glyph" viewBox="0 0 36 44" aria-hidden="true">
-        <rect x="4" y="4" width="22" height="3.5" rx="1.5" fill="currentColor" opacity="0.7" />
-        <rect x="4" y="11" width="14" height="17" rx="2.5" fill="currentColor" opacity="0.22" />
-        <rect x="20" y="11" width="12" height="17" rx="2.5" fill="currentColor" opacity="0.14" />
-        <rect x="4" y="31" width="28" height="9" rx="2.5" fill="currentColor" opacity="0.2" />
+        <rect x="4" y="4" width="13.5" height="24" rx="2.5" fill="currentColor" opacity="0.22" />
+        <rect x="20" y="6" width="12" height="3.2" rx="1.4" fill="currentColor" opacity="0.72" />
+        <rect x="20" y="11.5" width="10" height="2.4" rx="1.2" fill="currentColor" opacity="0.38" />
+        <rect x="20" y="17" width="11" height="2.2" rx="1.1" fill="currentColor" opacity="0.26" />
+        <rect x="20" y="21.5" width="8.5" height="2.2" rx="1.1" fill="currentColor" opacity="0.26" />
+        <rect x="4" y="31" width="28" height="9" rx="2.5" fill="currentColor" opacity="0.18" />
         <rect x="23" y="33" width="6.5" height="5" rx="1" fill="currentColor" />
       </svg>
     )
@@ -170,7 +178,8 @@ export function CoachPromoStudio({
   )
 
   const [controlTab, setControlTab] = useState<ControlTab>('content')
-  const [textsOpen, setTextsOpen] = useState(false)
+  const [shareMenuOpen, setShareMenuOpen] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null)
@@ -181,6 +190,7 @@ export function CoachPromoStudio({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const shareMenuRef = useRef<HTMLDivElement | null>(null)
 
   const activeServices = useMemo(
     () => services.filter((item) => item && item.id),
@@ -399,7 +409,6 @@ export function CoachPromoStudio({
       selected_recognitions: defaultRecs,
       photo_source: nextPhoto,
     }))
-    setTextsOpen(false)
     toast.success('Diseño restablecido al original')
   }
 
@@ -541,25 +550,49 @@ export function CoachPromoStudio({
     }
   }
 
-  const handleDownload = async (kind: 'png' | 'pdf') => {
+  useEffect(() => {
+    if (!shareMenuOpen) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (shareMenuRef.current && !shareMenuRef.current.contains(event.target as Node)) {
+        setShareMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShareMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [shareMenuOpen])
+
+  const renderFreshCanvas = async (): Promise<HTMLCanvasElement> => {
     const canvas = canvasRef.current
-    if (!canvas || exporting) return
+    if (!canvas) throw new Error('Vista previa no disponible.')
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      await document.fonts.ready
+    }
+    renderPromoPiece(canvas, {
+      coach,
+      config,
+      selectedService,
+      recognitions: activeRecognitions,
+      internalRank: studio?.internal_rank || null,
+      targetUrl,
+      referralCode: studio?.referral_code,
+      photoImage,
+      avatarImage,
+    })
+    return canvas
+  }
+
+  const handleDownload = async (kind: 'png' | 'pdf') => {
+    if (exporting) return
     setExporting(kind)
     try {
-      if (typeof document !== 'undefined' && 'fonts' in document) {
-        await document.fonts.ready
-      }
-      renderPromoPiece(canvas, {
-        coach,
-        config,
-        selectedService,
-        recognitions: activeRecognitions,
-        internalRank: studio?.internal_rank || null,
-        targetUrl,
-        referralCode: studio?.referral_code,
-        photoImage,
-        avatarImage,
-      })
+      const canvas = await renderFreshCanvas()
       const filename = buildExportFilename(coach.displayName, config.format, kind)
       if (kind === 'png') {
         await exportPromoPng(canvas, filename)
@@ -575,7 +608,107 @@ export function CoachPromoStudio({
     }
   }
 
+  const shareMessage = useMemo(() => {
+    const activeCopy = resolvePromoCopy(
+      coach,
+      config,
+      selectedService,
+      activeRecognitions,
+      studio?.internal_rank || null,
+    )
+    if (config.content_mode === 'training' && selectedService) {
+      return `${activeCopy.headline} con ${coach.displayName} en CoachConnect`
+    }
+    return `${activeCopy.headline} — reserva en CoachConnect`
+  }, [coach, config, selectedService, activeRecognitions, studio?.internal_rank])
+
+  const canNativeShareFiles = useMemo(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+      return false
+    }
+    try {
+      const probe = new File([''], 'coachconnect.png', { type: 'image/png' })
+      return navigator.canShare({ files: [probe] })
+    } catch {
+      return false
+    }
+  }, [])
+
+  const canCopyImageToClipboard = useMemo(
+    () =>
+      typeof navigator !== 'undefined' &&
+      typeof navigator.clipboard?.write === 'function' &&
+      typeof ClipboardItem !== 'undefined',
+    [],
+  )
+
+  const handleNativeShare = async () => {
+    if (sharing) return
+    setSharing(true)
+    setShareMenuOpen(false)
+    try {
+      const canvas = await renderFreshCanvas()
+      const isPdfOnly = formatSpec.exports.length === 1 && formatSpec.exports[0] === 'pdf'
+      const extension = isPdfOnly ? 'pdf' : 'png'
+      const mimeType = isPdfOnly ? 'application/pdf' : 'image/png'
+      const blob = isPdfOnly
+        ? await createPromoPdfBlob(canvas, config.format)
+        : await createPromoPngBlob(canvas)
+      const filename = buildExportFilename(coach.displayName, config.format, extension)
+      const file = new File([blob], filename, { type: mimeType })
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: shareMessage,
+          text: `${shareMessage}\n${targetUrl}`,
+          url: targetUrl,
+        })
+      } else {
+        await navigator.share({
+          title: shareMessage,
+          text: shareMessage,
+          url: targetUrl,
+        })
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      toast.error('No se pudo abrir el menú de compartir del dispositivo.')
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  const handleCopyImage = async () => {
+    if (sharing) return
+    setSharing(true)
+    setShareMenuOpen(false)
+    try {
+      const canvas = await renderFreshCanvas()
+      const blob = await createPromoPngBlob(canvas)
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      toast.success('Imagen copiada; ya puedes pegarla donde quieras')
+    } catch {
+      toast.error('Tu navegador no permitió copiar la imagen. Puedes descargarla en PNG.')
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  const openSocialShareLink = (network: 'whatsapp' | 'telegram' | 'linkedin') => {
+    setShareMenuOpen(false)
+    const fullText = `${shareMessage}\n${targetUrl}`
+    const url =
+      network === 'whatsapp'
+        ? `https://wa.me/?text=${encodeURIComponent(fullText)}`
+        : network === 'telegram'
+          ? `https://t.me/share/url?url=${encodeURIComponent(targetUrl)}&text=${encodeURIComponent(shareMessage)}`
+          : `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(targetUrl)}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
   const handleCopyUrl = async () => {
+    setShareMenuOpen(false)
     try {
       await navigator.clipboard.writeText(targetUrl)
       setCopiedUrl(true)
@@ -648,6 +781,64 @@ export function CoachPromoStudio({
   )
   const shortDisplayUrl = targetUrl.replace(/^https?:\/\//, '')
 
+  const renderLockCard = () => (
+    <div className="promo-lock-card">
+      <div className="promo-lock-head">
+        <span className="promo-lock-badge" aria-hidden="true">
+          <Lock size={17} />
+        </span>
+        <div>
+          <h3>Kit avanzado</h3>
+          <p>
+            Alcanza <strong>Promotor profesional</strong> con{' '}
+            {studio.required_invitations} invitaciones exitosas.
+          </p>
+        </div>
+      </div>
+
+      <div className="promo-lock-progress">
+        <div
+          className="promo-lock-bar"
+          role="progressbar"
+          aria-valuenow={Math.min(studio.qualified_invitations, studio.required_invitations)}
+          aria-valuemin={0}
+          aria-valuemax={studio.required_invitations}
+          aria-label="Progreso hacia Promotor profesional"
+        >
+          <span
+            style={{
+              width: `${Math.min(100, (studio.qualified_invitations / studio.required_invitations) * 100)}%`,
+            }}
+          />
+        </div>
+        <small>
+          {studio.qualified_invitations}/{studio.required_invitations} invitaciones
+        </small>
+      </div>
+
+      <ul className="promo-lock-features">
+        <li>Paletas curadas y color de acento personalizado</li>
+        <li>Combinaciones tipográficas (Técnica, Editorial y Atlética)</li>
+        <li>Textos editables, datos visibles y foto propia con encuadre</li>
+        <li>Composiciones alternativas y posición del bloque QR</li>
+      </ul>
+
+      {onOpenTab ? (
+        <button
+          type="button"
+          className="button button-primary button-md"
+          onClick={() => openSection('referrals')}
+        >
+          Ir a Invitaciones
+        </button>
+      ) : (
+        <Link className="button button-primary button-md" to="/profesional?tab=referrals">
+          Ir a Invitaciones
+        </Link>
+      )}
+    </div>
+  )
+
   return (
     <section className="promo-studio" aria-labelledby="promo-studio-title">
       <header className="promo-studio-head">
@@ -681,6 +872,98 @@ export function CoachPromoStudio({
             )}
             <span>{saving ? 'Guardando…' : hasUnsavedChanges ? 'Guardar' : 'Guardado'}</span>
           </button>
+
+          <div className="promo-share-menu-wrap" ref={shareMenuRef}>
+            <button
+              type="button"
+              className="button button-outline button-sm"
+              aria-haspopup="menu"
+              aria-expanded={shareMenuOpen}
+              onClick={() => setShareMenuOpen((open) => !open)}
+              disabled={exporting !== null || sharing}
+            >
+              {sharing ? (
+                <LoaderCircle size={15} className="spin" aria-hidden="true" />
+              ) : (
+                <Share2 size={15} aria-hidden="true" />
+              )}
+              <span>Compartir</span>
+            </button>
+
+            {shareMenuOpen && (
+              <div className="promo-share-popover" role="menu" aria-label="Opciones para compartir">
+                {canNativeShareFiles && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="promo-share-item is-primary"
+                    onClick={() => void handleNativeShare()}
+                  >
+                    <Share2 size={15} aria-hidden="true" />
+                    <span>Instagram, TikTok, WhatsApp…</span>
+                  </button>
+                )}
+
+                {canCopyImageToClipboard && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="promo-share-item"
+                    onClick={() => void handleCopyImage()}
+                  >
+                    <ImageIcon size={15} aria-hidden="true" />
+                    <span>Copiar imagen al portapapeles</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="promo-share-item"
+                  onClick={() => openSocialShareLink('whatsapp')}
+                >
+                  <MessageCircle size={15} aria-hidden="true" />
+                  <span>WhatsApp (enlace y texto)</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="promo-share-item"
+                  onClick={() => openSocialShareLink('telegram')}
+                >
+                  <Send size={15} aria-hidden="true" />
+                  <span>Telegram</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="promo-share-item"
+                  onClick={() => openSocialShareLink('linkedin')}
+                >
+                  <Linkedin size={15} aria-hidden="true" />
+                  <span>LinkedIn</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="promo-share-item"
+                  onClick={() => void handleCopyUrl()}
+                >
+                  <Copy size={15} aria-hidden="true" />
+                  <span>Copiar enlace con referido</span>
+                </button>
+
+                {!canNativeShareFiles && (
+                  <p className="promo-share-note">
+                    En móvil puedes enviar la pieza directa a Instagram o TikTok. En ordenador, cópiala o descárgala para subirla.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
           {formatSpec.exports.includes('png') && (
             <button
@@ -806,9 +1089,28 @@ export function CoachPromoStudio({
               {advancedUnlocked ? (
                 <Palette size={15} aria-hidden="true" />
               ) : (
-                <Lock size={15} aria-hidden="true" />
+                <Lock size={14} aria-hidden="true" />
               )}
-              <span>Personalizar</span>
+              <span>Diseño</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="promo-tab-text"
+              aria-selected={controlTab === 'text'}
+              aria-controls="promo-panel-text"
+              className={`promo-control-tab${controlTab === 'text' ? ' is-active' : ''}`}
+              onClick={() => setControlTab('text')}
+            >
+              {advancedUnlocked ? (
+                <Type size={15} aria-hidden="true" />
+              ) : (
+                <Lock size={14} aria-hidden="true" />
+              )}
+              <span>Textos</span>
+              {advancedUnlocked && hasCustomText && (
+                <span className="promo-tab-dot" aria-hidden="true" />
+              )}
             </button>
           </div>
 
@@ -1054,61 +1356,7 @@ export function CoachPromoStudio({
               className="promo-control-panel"
             >
               {!advancedUnlocked ? (
-                <div className="promo-lock-card">
-                  <div className="promo-lock-head">
-                    <span className="promo-lock-badge" aria-hidden="true">
-                      <Lock size={17} />
-                    </span>
-                    <div>
-                      <h3>Kit avanzado</h3>
-                      <p>
-                        Alcanza <strong>Promotor profesional</strong> con{' '}
-                        {studio.required_invitations} invitaciones exitosas.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="promo-lock-progress">
-                    <div
-                      className="promo-lock-bar"
-                      role="progressbar"
-                      aria-valuenow={Math.min(studio.qualified_invitations, studio.required_invitations)}
-                      aria-valuemin={0}
-                      aria-valuemax={studio.required_invitations}
-                      aria-label="Progreso hacia Promotor profesional"
-                    >
-                      <span
-                        style={{
-                          width: `${Math.min(100, (studio.qualified_invitations / studio.required_invitations) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                    <small>
-                      {studio.qualified_invitations}/{studio.required_invitations} invitaciones
-                    </small>
-                  </div>
-
-                  <ul className="promo-lock-features">
-                    <li>Paletas curadas y color de acento personalizado</li>
-                    <li>Combinaciones tipográficas (Técnica, Editorial y Atlética)</li>
-                    <li>Textos editables, datos visibles y foto propia con encuadre</li>
-                    <li>Composiciones alternativas y posición del bloque QR</li>
-                  </ul>
-
-                  {onOpenTab ? (
-                    <button
-                      type="button"
-                      className="button button-primary button-md"
-                      onClick={() => openSection('referrals')}
-                    >
-                      Ir a Invitaciones
-                    </button>
-                  ) : (
-                    <Link className="button button-primary button-md" to="/profesional?tab=referrals">
-                      Ir a Invitaciones
-                    </Link>
-                  )}
-                </div>
+                renderLockCard()
               ) : (
                 <>
                   {/* Composición */}
@@ -1418,79 +1666,91 @@ export function CoachPromoStudio({
                     )}
                   </div>
 
-                  {/* Textos editables — acordeón limpio con chevron claro */}
-                  <div className="promo-accordion">
+                  {isCustomizedFromOriginal && (
                     <button
                       type="button"
-                      className={`promo-accordion-trigger${textsOpen ? ' is-open' : ''}`}
-                      aria-expanded={textsOpen}
-                      aria-controls="promo-text-editor-body"
-                      onClick={() => setTextsOpen((prev) => !prev)}
+                      className="button button-outline button-sm promo-full-reset-btn"
+                      onClick={handleResetAll}
                     >
-                      <span>Editar textos{hasCustomText ? ' (personalizado)' : ''}</span>
-                      <ChevronDown size={16} className="promo-accordion-chevron" aria-hidden="true" />
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>Restablecer todo al original</span>
                     </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
-                    {textsOpen && (
-                      <div id="promo-text-editor-body" className="promo-text-fields">
-                        <label className="promo-field" htmlFor="promo-headline-input">
-                          <span>Titular</span>
-                          <input
-                            id="promo-headline-input"
-                            type="text"
-                            maxLength={90}
-                            value={config.custom_headline ?? ''}
-                            placeholder={resolvedDefaults.headline}
-                            onChange={(event) =>
-                              patchConfig({ custom_headline: event.target.value || null })
-                            }
-                          />
-                        </label>
+          {controlTab === 'text' && (
+            <div
+              id="promo-panel-text"
+              role="tabpanel"
+              aria-labelledby="promo-tab-text"
+              className="promo-control-panel"
+            >
+              {!advancedUnlocked ? (
+                renderLockCard()
+              ) : (
+                <>
+                  <div className="promo-control-group">
+                    <span className="promo-group-label">Textos de la pieza</span>
 
-                        <label className="promo-field" htmlFor="promo-subtitle-input">
-                          <span>Subtítulo</span>
-                          <input
-                            id="promo-subtitle-input"
-                            type="text"
-                            maxLength={150}
-                            value={config.custom_subtitle ?? ''}
-                            placeholder={resolvedDefaults.subtitle}
-                            onChange={(event) =>
-                              patchConfig({ custom_subtitle: event.target.value || null })
-                            }
-                          />
-                        </label>
+                    <label className="promo-field" htmlFor="promo-headline-input">
+                      <span>Titular</span>
+                      <input
+                        id="promo-headline-input"
+                        type="text"
+                        maxLength={90}
+                        value={config.custom_headline ?? ''}
+                        placeholder={resolvedDefaults.headline}
+                        onChange={(event) =>
+                          patchConfig({ custom_headline: event.target.value || null })
+                        }
+                      />
+                    </label>
 
-                        <label className="promo-field" htmlFor="promo-cta-input">
-                          <span>Llamada a la acción</span>
-                          <input
-                            id="promo-cta-input"
-                            type="text"
-                            maxLength={56}
-                            value={config.custom_cta ?? ''}
-                            placeholder={resolvedDefaults.cta}
-                            onChange={(event) =>
-                              patchConfig({ custom_cta: event.target.value || null })
-                            }
-                          />
-                        </label>
+                    <label className="promo-field" htmlFor="promo-subtitle-input">
+                      <span>Subtítulo</span>
+                      <textarea
+                        id="promo-subtitle-input"
+                        rows={2}
+                        maxLength={150}
+                        value={config.custom_subtitle ?? ''}
+                        placeholder={resolvedDefaults.subtitle}
+                        onChange={(event) =>
+                          patchConfig({ custom_subtitle: event.target.value || null })
+                        }
+                      />
+                    </label>
 
-                        {hasCustomText && (
-                          <button
-                            type="button"
-                            className="promo-text-link promo-restore-text-btn"
-                            onClick={() =>
-                              patchConfig({
-                                custom_headline: null,
-                                custom_subtitle: null,
-                                custom_cta: null,
-                              })
-                            }
-                          >
-                            Restaurar textos originales
-                          </button>
-                        )}
-                      </div>
+                    <label className="promo-field" htmlFor="promo-cta-input">
+                      <span>Llamada a la acción</span>
+                      <input
+                        id="promo-cta-input"
+                        type="text"
+                        maxLength={56}
+                        value={config.custom_cta ?? ''}
+                        placeholder={resolvedDefaults.cta}
+                        onChange={(event) =>
+                          patchConfig({ custom_cta: event.target.value || null })
+                        }
+                      />
+                    </label>
+
+                    {hasCustomText && (
+                      <button
+                        type="button"
+                        className="promo-text-link promo-restore-text-btn"
+                        onClick={() =>
+                          patchConfig({
+                            custom_headline: null,
+                            custom_subtitle: null,
+                            custom_cta: null,
+                          })
+                        }
+                      >
+                        Restaurar textos originales
+                      </button>
                     )}
                   </div>
 

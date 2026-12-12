@@ -137,11 +137,28 @@ describe('CoachPromoStudio', () => {
     })
     expect(screen.getByText(/training=dddd4444-eeee-5555-ffff-666666666666&group=1&ref=COA-ANA&rp=coach/i)).toBeInTheDocument()
 
-    // Personalizar tab shows locked Kit avanzado with progress & link to Invitaciones
-    fireEvent.click(screen.getByRole('tab', { name: /Personalizar/i }))
+    // Diseño & Textos tabs show locked Kit avanzado with progress & link to Invitaciones
+    fireEvent.click(screen.getByRole('tab', { name: /Diseño/i }))
+    expect(screen.getByText(/1\/3 invitaciones/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Textos/i }))
     expect(screen.getByText(/1\/3 invitaciones/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ir a Invitaciones' }))
     expect(onOpenTab).toHaveBeenCalledWith('referrals')
+
+    // Share popover exposes direct social links with referral URL
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    fireEvent.click(screen.getByRole('button', { name: /Compartir/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /WhatsApp/i }))
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining('https://wa.me/?text='),
+      '_blank',
+      'noopener,noreferrer',
+    )
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining('ref%3DCOA-ANA'),
+      '_blank',
+      'noopener,noreferrer',
+    )
   })
 
   it('unlocks advanced customization controls for Promotor profesional and saves configuration', async () => {
@@ -168,17 +185,16 @@ describe('CoachPromoStudio', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(await screen.findByRole('tab', { name: /Personalizar/i }))
+    fireEvent.click(await screen.findByRole('tab', { name: /Diseño/i }))
     fireEvent.click(screen.getByRole('radio', { name: 'QR arriba' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Papel y tinta' }))
     fireEvent.click(screen.getByRole('button', { name: 'Ubicación' }))
 
-    // Text editing accordion opens and closes cleanly
-    const textToggle = screen.getByRole('button', { name: /Editar textos/i })
-    expect(textToggle).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(textToggle)
-    expect(textToggle).toHaveAttribute('aria-expanded', 'true')
+    // Dedicated Textos tab puts text editing right beside the preview without scrolling
+    fireEvent.click(screen.getByRole('tab', { name: /Textos/i }))
     expect(screen.getByLabelText('Titular')).toBeInTheDocument()
+    expect(screen.getByLabelText('Subtítulo')).toBeInTheDocument()
+    expect(screen.getByLabelText('Llamada a la acción')).toBeInTheDocument()
 
     // Reset button appears once customized
     expect(screen.getByRole('button', { name: 'Restablecer diseño original' })).toBeInTheDocument()
