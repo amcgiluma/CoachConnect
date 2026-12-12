@@ -359,7 +359,9 @@ export function resolvePromoFontPair(fontPair: PromoFontPair): PromoFontSpec {
 export function formatModeLabel(mode?: string | null): string {
   if (mode === 'online') return 'Online'
   if (mode === 'in_person' || mode === 'presencial') return 'Presencial'
-  if (mode === 'both' || mode === 'hybrid' || mode === 'ambos') return 'Presencial y online'
+  if (mode === 'both' || mode === 'hybrid' || mode === 'hibrido' || mode === 'híbrido' || mode === 'ambos') {
+    return 'Presencial y online'
+  }
   return ''
 }
 
