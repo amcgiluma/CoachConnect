@@ -90,6 +90,18 @@ import {
   savePendingReferralWelcome,
   type PublicReferralRecognition,
 } from './lib/referrals'
+import {
+  clearTogetherCache,
+  prefetchOwnOperationalPreview,
+  prefetchSelfSocialPreview,
+  prefetchTogetherOverview,
+} from './lib/together'
+import {
+  AccountProfileVisibilityCard,
+  ClientAvatarBadge,
+  ClientOperationalProfileModal,
+} from './components/ClientProfileViews'
+import { ClientTogetherPanel } from './components/ClientTogetherPanel'
 import { hasSupabase, supabase } from './lib/supabase'
 import { categories, coaches, euroPrice, isRemoteCoach, modeLabels, type Category, type Coach, type CoachService, type Mode, type PublicMilestone } from './data'
 import { getQuestionnaireSteps, type QuestionnaireOption } from './questionnaire'
@@ -760,12 +772,14 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
               <Route path="/cuenta" element={<Account onAuth={openSignIn} />} />
               <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
               <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
+              <Route path="/cuenta/together" element={<TogetherPage onAuth={openSignIn} />} />
               <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
               <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
               <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
               <Route path="/profesional" element={<ProPortal onAuth={openSignIn} />} />
             </Route>
+            <Route path="/together/unirse/:code" element={<TogetherJoinRedirect />} />
             <Route path="/admin" element={<AdminRoute onAuth={openSignIn} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
@@ -3230,13 +3244,14 @@ function ReadonlyAccountEmail({ email }: { email?: string | null }) {
   return <div className="profile-readonly-field"><span>Correo de la cuenta</span><strong>{email || 'Correo no disponible'}</strong><small>El correo de acceso no se puede editar desde aquí.</small></div>
 }
 
-export type AccountSection = 'profile' | 'rewards' | 'stats' | 'voting' | 'trainings' | 'messages' | 'notifications' | 'professional'
+export type AccountSection = 'profile' | 'rewards' | 'stats' | 'together' | 'voting' | 'trainings' | 'messages' | 'notifications' | 'professional'
 
 export function AccountNavigation({ active, onPrefetch }: { active: AccountSection; onPrefetch?: (section: AccountSection) => void }) {
   const links = [
     { key: 'profile', label: 'Mi perfil', to: '/cuenta' },
     { key: 'rewards', label: 'Recompensas', to: '/cuenta/recompensas' },
     { key: 'stats', label: 'Estadísticas', to: '/cuenta/estadisticas' },
+    { key: 'together', label: 'Together', to: '/cuenta/together' },
     { key: 'voting', label: 'Votaciones', to: '/cuenta/votaciones' },
     { key: 'trainings', label: 'Mis entrenamientos', to: '/reservas' },
     { key: 'messages', label: 'Mensajes', to: '/mensajes' },
@@ -3309,6 +3324,7 @@ const AccountWorkspaceContext = createContext<AccountWorkspaceContextValue | nul
 function accountSectionForPath(pathname: string): AccountSection {
   if (pathname.startsWith('/cuenta/recompensas')) return 'rewards'
   if (pathname.startsWith('/cuenta/estadisticas')) return 'stats'
+  if (pathname.startsWith('/cuenta/together')) return 'together'
   if (pathname.startsWith('/cuenta/votaciones')) return 'voting'
   if (pathname.startsWith('/reservas')) return 'trainings'
   if (pathname.startsWith('/mensajes')) return 'messages'
@@ -3369,6 +3385,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
     clearClientStatsCache()
     clearCommunityVotingCache()
     clearReferralCache()
+    clearTogetherCache()
     inFlightRef.current = {}
     fetchedAtRef.current = {}
     setProfile(null)
@@ -3544,11 +3561,19 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
-    if (section === 'rewards') {
+    if (section === 'profile') {
+      void prefetchSelfSocialPreview(userId).catch(() => undefined)
+      void prefetchOwnOperationalPreview(userId).catch(() => undefined)
+    }
+    else if (section === 'rewards') {
       void prefetchClientRewards(userId).catch(() => undefined)
       void prefetchMyReferralState(userId).catch(() => undefined)
     }
     else if (section === 'stats') void prefetchClientStats(userId).catch(() => undefined)
+    else if (section === 'together') {
+      void prefetchTogetherOverview(userId).catch(() => undefined)
+      void prefetchSelfSocialPreview(userId).catch(() => undefined)
+    }
     else if (section === 'voting') void prefetchCommunityVoting(userId).catch(() => undefined)
     else if (section === 'trainings') void loadTrainings()
     else if (section === 'messages') void loadMessages()
@@ -3807,6 +3832,7 @@ export function Account({ onAuth }: { onAuth: () => void }) {
       </div>
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
       {profile && <MfaSettings />}
+      {profile && <AccountProfileVisibilityCard userId={user.id} />}
     </>
   )
 
@@ -3848,6 +3874,19 @@ function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus estadísticas" />
   return <ClientStatsPanel key={user.id} userId={user.id} />
+}
+
+function TogetherPage({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para acceder a Together" />
+  return <ClientTogetherPanel key={user.id} userId={user.id} />
+}
+
+function TogetherJoinRedirect() {
+  const { code } = useParams()
+  const safeCode = (code || '').trim()
+  return <Navigate to={safeCode ? `/cuenta/together?add=${encodeURIComponent(safeCode)}` : '/cuenta/together'} replace />
 }
 
 function CommunityVotingPage({ onAuth }: { onAuth: () => void }) {
@@ -5352,6 +5391,7 @@ function BookingRequestsPanel({
   const [filter, setFilter] = useState<'pending' | 'history' | 'all'>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [pendingDecision, setPendingDecision] = useState<{ item: any; decision: 'accept' | 'reject' } | null>(null)
+  const [inspectingRequest, setInspectingRequest] = useState<any | null>(null)
   const [decisionBusy, setDecisionBusy] = useState(false)
 
   useEffect(() => {
@@ -5453,7 +5493,21 @@ function BookingRequestsPanel({
               <header>
                 <div>
                   <span className={`request-status-pill status-${item.status}`}>{statusText}</span>
-                  <h3>{item.client?.display_name || 'Cliente CoachConnect'}</h3>
+                  <button
+                    type="button"
+                    className="cpv-request-client-trigger"
+                    onClick={() => setInspectingRequest(item)}
+                  >
+                    <ClientAvatarBadge
+                      name={item.client?.display_name || 'Cliente CoachConnect'}
+                      avatarUrl={item.client?.avatar_url}
+                      size="sm"
+                    />
+                    <span className="cpv-request-client-copy">
+                      <strong>{item.client?.display_name || 'Cliente CoachConnect'}</strong>
+                      <small>Ver perfil operativo</small>
+                    </span>
+                  </button>
                 </div>
                 <time>
                   {item.status === 'awaiting_coach'
@@ -5514,6 +5568,21 @@ function BookingRequestsPanel({
           />
         )}
       </div>
+
+      {inspectingRequest && (
+        <ClientOperationalProfileModal
+          clientId={inspectingRequest.consumer_id}
+          clientName={inspectingRequest.client?.display_name || 'Cliente CoachConnect'}
+          requestSummary={
+            (inspectingRequest.bookings?.coach_services || inspectingRequest.booking_packages?.coach_services)?.name ||
+            'Solicitud de entrenamiento'
+          }
+          canDecide={inspectingRequest.status === 'awaiting_coach'}
+          onAccept={() => setPendingDecision({ item: inspectingRequest, decision: 'accept' })}
+          onReject={() => setPendingDecision({ item: inspectingRequest, decision: 'reject' })}
+          onClose={() => setInspectingRequest(null)}
+        />
+      )}
 
       {pendingDecision && (
         <ConfirmDialog
