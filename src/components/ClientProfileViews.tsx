@@ -23,8 +23,10 @@ import {
   fetchOperationalProfileForCoach,
   fetchOwnOperationalPreview,
   fetchSelfSocialPreview,
+  projectSocialSelfPreview,
   saveTogetherPrivacy,
   type OperationalProfileData,
+  type OperationalWindowMetrics,
   type SocialProfileData,
   type TogetherPrivacySettings,
 } from '../lib/together'
@@ -126,31 +128,67 @@ export function OperationalProfileContent({
   data: OperationalProfileData
   compact?: boolean
 }) {
-  const stateInfo = HISTORY_STATE_META[data.history_state]
+  const [windowKey, setWindowKey] = useState<'last_90_days' | 'all_time'>('last_90_days')
+
+  useEffect(() => {
+    setWindowKey('last_90_days')
+  }, [data.client_id])
+
+  const hasWindows = Boolean(data.windows)
+  const activeMetrics: OperationalWindowMetrics = data.windows ? data.windows[windowKey] : data
+  const stateInfo = HISTORY_STATE_META[activeMetrics.history_state]
   const StateIcon = stateInfo.icon
   const since = formatMonthYear(data.member_since)
-  const hasHistory = data.history_state !== 'no_history'
+  const hasHistory = activeMetrics.history_state !== 'no_history'
+  const recentDays = data.window_days ?? 90
 
   const statusDetail =
-    data.history_state === 'no_history'
-      ? 'Aún no tiene sesiones completadas en CoachConnect.'
-      : data.history_state === 'has_incidents'
-        ? `Registradas ${data.late_cancellations} ${data.late_cancellations === 1 ? 'cancelación tardía' : 'cancelaciones tardías'} y ${data.no_shows} ${data.no_shows === 1 ? 'ausencia' : 'ausencias'}.`
+    activeMetrics.history_state === 'no_history'
+      ? hasWindows && windowKey === 'last_90_days' && data.windows!.all_time.history_state !== 'no_history'
+        ? `Sin sesiones completadas en los últimos ${recentDays} días. Puedes consultar el histórico.`
+        : 'Aún no tiene sesiones completadas en CoachConnect.'
+      : activeMetrics.history_state === 'has_incidents'
+        ? `${hasWindows ? (windowKey === 'last_90_days' ? `En los últimos ${recentDays} días: ` : 'En el histórico: ') : 'Registradas '}${activeMetrics.late_cancellations} ${activeMetrics.late_cancellations === 1 ? 'cancelación tardía' : 'cancelaciones tardías'} y ${activeMetrics.no_shows} ${activeMetrics.no_shows === 1 ? 'ausencia' : 'ausencias'}.`
         : null
 
   return (
     <div className={`cpv-body${compact ? ' is-compact' : ''}`}>
-      <ClientIdentityHeader
-        name={data.display_name}
-        avatarUrl={data.avatar_url}
-        meta={since ? `En CoachConnect desde ${since}` : undefined}
-        badge={
-          <span className={`cpv-state-pill is-${stateInfo.tone}`}>
-            <StateIcon size={14} aria-hidden="true" />
-            {stateInfo.label}
-          </span>
-        }
-      />
+      <div className="cpv-op-head">
+        <ClientIdentityHeader
+          name={data.display_name}
+          avatarUrl={data.avatar_url}
+          meta={since ? `En CoachConnect desde ${since}` : undefined}
+          badge={
+            <span className={`cpv-state-pill is-${stateInfo.tone}`}>
+              <StateIcon size={14} aria-hidden="true" />
+              {stateInfo.label}
+            </span>
+          }
+        />
+
+        {hasWindows && (
+          <div className="cpv-view-tabs cpv-window-tabs" role="tablist" aria-label="Periodo del historial operativo">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={windowKey === 'last_90_days'}
+              className={windowKey === 'last_90_days' ? 'is-active' : ''}
+              onClick={() => setWindowKey('last_90_days')}
+            >
+              Últimos {recentDays} días
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={windowKey === 'all_time'}
+              className={windowKey === 'all_time' ? 'is-active' : ''}
+              onClick={() => setWindowKey('all_time')}
+            >
+              Histórico
+            </button>
+          </div>
+        )}
+      </div>
 
       {statusDetail && (
         <div className={`cpv-status-note is-${stateInfo.tone}`} role="status">
@@ -162,44 +200,44 @@ export function OperationalProfileContent({
       <dl className="cpv-metric-grid" aria-label="Indicadores operativos del cliente">
         <div className="cpv-metric-item is-primary">
           <dt>Sesiones completadas</dt>
-          <dd>{data.completed_sessions}</dd>
+          <dd>{activeMetrics.completed_sessions}</dd>
         </div>
         <div className="cpv-metric-item">
           <dt>Asistencia</dt>
           <dd>
-            {data.reliability_percent != null
-              ? `${formatNumberEs(data.reliability_percent)} %`
+            {activeMetrics.reliability_percent != null
+              ? `${formatNumberEs(activeMetrics.reliability_percent)} %`
               : hasHistory
                 ? 'Sin cálculo'
                 : 'Sin historial'}
           </dd>
         </div>
-        <div className={`cpv-metric-item${data.late_cancellations > 0 ? ' is-alert' : ''}`}>
+        <div className={`cpv-metric-item${activeMetrics.late_cancellations > 0 ? ' is-alert' : ''}`}>
           <dt>Cancelaciones tardías</dt>
-          <dd>{data.late_cancellations}</dd>
+          <dd>{activeMetrics.late_cancellations}</dd>
         </div>
-        <div className={`cpv-metric-item${data.no_shows > 0 ? ' is-alert' : ''}`}>
+        <div className={`cpv-metric-item${activeMetrics.no_shows > 0 ? ' is-alert' : ''}`}>
           <dt>Ausencias</dt>
-          <dd>{data.no_shows}</dd>
+          <dd>{activeMetrics.no_shows}</dd>
         </div>
       </dl>
 
-      {data.rating_visible && data.star_rating != null && (
+      {activeMetrics.rating_visible && activeMetrics.star_rating != null && (
         <section className="cpv-section" aria-label="Valoración de entrenadores">
           <div className="cpv-section-head">
             <h4>Valoración agregada</h4>
             <span className="cpv-rating-chip">
               <Star size={14} fill="currentColor" aria-hidden="true" />
-              {formatNumberEs(data.star_rating)} / 5
+              {formatNumberEs(activeMetrics.star_rating)} / 5
               <small>
-                ({data.review_count} {data.review_count === 1 ? 'reseña' : 'reseñas'})
+                ({activeMetrics.review_count} {activeMetrics.review_count === 1 ? 'reseña' : 'reseñas'})
               </small>
             </span>
           </div>
-          {data.conduct_dimensions && (
+          {activeMetrics.conduct_dimensions && (
             <dl className="cpv-dims-grid">
               {CONDUCT_DIM_LABELS.map(({ key, label }) => {
-                const score = data.conduct_dimensions?.[key]
+                const score = activeMetrics.conduct_dimensions?.[key]
                 if (score == null) return null
                 return (
                   <div key={key} className="cpv-dim-row">
@@ -445,9 +483,10 @@ export function SocialProfileContent({
               valueFormatter={(v) => (chartMetric === 'hours' ? `${formatNumberEs(v)} h` : String(v))}
               controls={
                 bothChartMetrics ? (
-                  <div className="cpv-seg-toggle" role="group" aria-label="Métrica de la gráfica">
+                  <>
                     <button
                       type="button"
+                      aria-pressed={chartMetric === 'sessions'}
                       className={chartMetric === 'sessions' ? 'is-active' : ''}
                       onClick={() => setChartMetric('sessions')}
                     >
@@ -455,12 +494,13 @@ export function SocialProfileContent({
                     </button>
                     <button
                       type="button"
+                      aria-pressed={chartMetric === 'hours'}
                       className={chartMetric === 'hours' ? 'is-active' : ''}
                       onClick={() => setChartMetric('hours')}
                     >
                       Horas
                     </button>
-                  </div>
+                  </>
                 ) : undefined
               }
               emptyCopy="Sin sesiones registradas en estos 6 meses."
@@ -806,8 +846,8 @@ export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
   const [socialData, setSocialData] = useState<SocialProfileData | null>(null)
   const [opData, setOpData] = useState<OperationalProfileData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [busyKey, setBusyKey] = useState<keyof TogetherPrivacySettings | null>(null)
   const [error, setError] = useState('')
+  const saveSeqRef = useRef(0)
 
   useEffect(() => {
     let active = true
@@ -830,19 +870,31 @@ export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
     }
   }, [userId])
 
-  const handleToggle = async (key: keyof TogetherPrivacySettings) => {
+  const handleToggle = (key: keyof TogetherPrivacySettings) => {
     if (!socialData) return
-    const nextVal = !socialData.shared_metrics[key]
-    setBusyKey(key)
-    try {
-      await saveTogetherPrivacy({ [key]: nextVal })
-      const refreshed = await fetchSelfSocialPreview()
-      setSocialData(refreshed)
-    } catch {
-      setError('No se pudo guardar el ajuste de privacidad.')
-    } finally {
-      setBusyKey(null)
+    const previous = socialData
+    const nextPrivacy: TogetherPrivacySettings = {
+      ...socialData.shared_metrics,
+      [key]: !socialData.shared_metrics[key],
     }
+    const { projected, needsServerRefresh } = projectSocialSelfPreview(socialData, nextPrivacy)
+    setError('')
+    setSocialData(projected)
+
+    const seq = ++saveSeqRef.current
+    void saveTogetherPrivacy(nextPrivacy)
+      .then(async () => {
+        if (seq !== saveSeqRef.current) return
+        if (needsServerRefresh) {
+          const refreshed = await fetchSelfSocialPreview()
+          if (seq === saveSeqRef.current) setSocialData(refreshed)
+        }
+      })
+      .catch(() => {
+        if (seq !== saveSeqRef.current) return
+        setSocialData(previous)
+        setError('No se pudo guardar el ajuste de privacidad.')
+      })
   }
 
   return (
@@ -894,8 +946,8 @@ export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
             </div>
             <TogetherPrivacyControls
               privacy={socialData.shared_metrics}
-              busyKey={busyKey}
-              onToggle={(k) => void handleToggle(k)}
+              busyKey={null}
+              onToggle={handleToggle}
             />
             <p className="cpv-scope-note">
               Se aplica también a comparativas, retos y Wrapped colectivo.

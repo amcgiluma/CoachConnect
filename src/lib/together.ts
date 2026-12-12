@@ -8,11 +8,7 @@ export type TogetherPrivacySettings = {
   share_achievements: boolean
 }
 
-export type OperationalProfileData = {
-  client_id: string
-  display_name: string
-  avatar_url: string | null
-  member_since: string | null
+export type OperationalWindowMetrics = {
   history_state: 'no_history' | 'clean' | 'has_incidents'
   completed_sessions: number
   reliability_percent: number | null
@@ -28,10 +24,70 @@ export type OperationalProfileData = {
     respect: number | null
     commitment: number | null
   }
+}
+
+export type OperationalProfileData = OperationalWindowMetrics & {
+  client_id: string
+  display_name: string
+  avatar_url: string | null
+  member_since: string | null
+  window_days?: number
+  windows?: {
+    last_90_days: OperationalWindowMetrics
+    all_time: OperationalWindowMetrics
+  }
   access_policy: {
     reason: string | null
     post_completion_days: number
   }
+}
+
+export type SocialPreviewSource = {
+  sessions: {
+    total: number
+    last_30_days: number
+  }
+  hours: {
+    total: number
+    avg_session_minutes: number | null
+  }
+  disciplines: Array<{
+    name: string
+    icon_key: string
+    share_percent: number
+    sessions: number
+    hours: number
+  }>
+  consistency: {
+    current_weeks: number
+    best_weeks: number
+    active_months_streak: number
+    weekly_activity: Array<{
+      week_start: string
+      week_label: string
+      active: boolean
+      sessions: number
+    }>
+  }
+  achievements_with_sessions: Array<{
+    kind: string
+    code: string
+    label: string
+    category: string
+  }>
+  achievements_without_sessions: Array<{
+    kind: string
+    code: string
+    label: string
+    category: string
+  }>
+  activity_series: Array<{
+    month_key: string
+    label: string
+    year: number
+    sessions: number
+    hours: number
+  }>
 }
 
 export type SocialProfileData = {
@@ -89,6 +145,144 @@ export type SocialProfileData = {
     active_challenges: string[]
     wrapped_labels: string[]
   }>
+  preview_source?: SocialPreviewSource
+}
+
+export function projectSocialSelfPreview(
+  current: SocialProfileData,
+  privacy: TogetherPrivacySettings,
+): { projected: SocialProfileData; needsServerRefresh: boolean } {
+  const hidden_metrics = (
+    [
+      ['sessions', 'share_sessions'],
+      ['hours', 'share_hours'],
+      ['disciplines', 'share_disciplines'],
+      ['consistency', 'share_consistency'],
+      ['achievements', 'share_achievements'],
+    ] as const
+  )
+    .filter(([, key]) => !privacy[key])
+    .map(([name]) => name)
+
+  const src = current.preview_source
+  if (src) {
+    const activity_series =
+      privacy.share_sessions || privacy.share_hours
+        ? src.activity_series.map((pt) => {
+            const nextPt: { month_key: string; label: string; year: number; sessions?: number; hours?: number } = {
+              month_key: pt.month_key,
+              label: pt.label,
+              year: pt.year,
+            }
+            if (privacy.share_sessions) nextPt.sessions = pt.sessions
+            if (privacy.share_hours) nextPt.hours = pt.hours
+            return nextPt
+          })
+        : []
+
+    return {
+      needsServerRefresh: false,
+      projected: {
+        ...current,
+        shared_metrics: { ...privacy },
+        hidden_metrics,
+        sessions: privacy.share_sessions ? src.sessions : null,
+        hours: privacy.share_hours
+          ? {
+              total: src.hours.total,
+              avg_session_minutes: privacy.share_sessions ? src.hours.avg_session_minutes : null,
+            }
+          : null,
+        disciplines: privacy.share_disciplines
+          ? src.disciplines.map((d) => ({
+              name: d.name,
+              icon_key: d.icon_key,
+              share_percent: d.share_percent,
+              sessions: privacy.share_sessions ? d.sessions : null,
+              hours: privacy.share_hours ? d.hours : null,
+            }))
+          : null,
+        consistency: privacy.share_consistency
+          ? {
+              ...src.consistency,
+              weekly_activity: src.consistency.weekly_activity.map((w) => ({
+                ...w,
+                sessions: privacy.share_sessions ? w.sessions : null,
+              })),
+            }
+          : null,
+        achievements: privacy.share_achievements
+          ? privacy.share_sessions
+            ? src.achievements_with_sessions
+            : src.achievements_without_sessions
+          : null,
+        activity_series,
+      },
+    }
+  }
+
+  // Fallback when preview_source is absent (e.g. lightweight test mocks):
+  // Immediately hide disabled metrics, and flag server refresh only if an enabled metric lacks data.
+  const needsServerRefresh =
+    (privacy.share_sessions && current.sessions === null) ||
+    (privacy.share_hours && current.hours === null) ||
+    (privacy.share_disciplines && current.disciplines === null) ||
+    (privacy.share_consistency && current.consistency === null) ||
+    (privacy.share_achievements && current.achievements === null)
+
+  const activity_series =
+    privacy.share_sessions || privacy.share_hours
+      ? (current.activity_series ?? []).map((pt) => {
+          const nextPt: { month_key: string; label: string; year: number; sessions?: number; hours?: number } = {
+            month_key: pt.month_key,
+            label: pt.label,
+            year: pt.year,
+          }
+          if (privacy.share_sessions && pt.sessions !== undefined) nextPt.sessions = pt.sessions
+          if (privacy.share_hours && pt.hours !== undefined) nextPt.hours = pt.hours
+          return nextPt
+        })
+      : []
+
+  return {
+    needsServerRefresh,
+    projected: {
+      ...current,
+      shared_metrics: { ...privacy },
+      hidden_metrics,
+      sessions: privacy.share_sessions ? current.sessions : null,
+      hours: privacy.share_hours
+        ? current.hours
+          ? {
+              total: current.hours.total,
+              avg_session_minutes: privacy.share_sessions ? current.hours.avg_session_minutes : null,
+            }
+          : null
+        : null,
+      disciplines: privacy.share_disciplines
+        ? current.disciplines
+          ? current.disciplines.map((d) => ({
+              ...d,
+              sessions: privacy.share_sessions ? d.sessions : null,
+              hours: privacy.share_hours ? d.hours : null,
+            }))
+          : null
+        : null,
+      consistency: privacy.share_consistency
+        ? current.consistency
+          ? {
+              ...current.consistency,
+              weekly_activity: current.consistency.weekly_activity.map((w) => ({
+                ...w,
+                sessions: privacy.share_sessions ? w.sessions : null,
+              })),
+            }
+          : null
+        : null,
+      achievements: privacy.share_achievements ? current.achievements : null,
+      activity_series,
+    },
+  }
 }
 
 export type TogetherComparisonRow = {

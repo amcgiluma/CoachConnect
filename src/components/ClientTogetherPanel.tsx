@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
@@ -37,6 +37,7 @@ import {
   inviteTogetherGroupFriendsApi,
   leaveTogetherGroupApi,
   prefetchTogetherOverview,
+  projectSocialSelfPreview,
   respondFriendRequestApi,
   respondGroupInvitationApi,
   revokeFriendshipApi,
@@ -425,9 +426,9 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
 
   // Inline privacy & self-preview drawer right inside Together
   const [privacyOpen, setPrivacyOpen] = useState(false)
-  const [privacyBusyKey, setPrivacyBusyKey] = useState<keyof TogetherPrivacySettings | null>(null)
   const [selfPreview, setSelfPreview] = useState<SocialProfileData | null>(null)
   const [selfPreviewLoading, setSelfPreviewLoading] = useState(false)
+  const privacySaveSeqRef = useRef(0)
 
   // Add friend form
   const [codeInput, setCodeInput] = useState('')
@@ -556,26 +557,54 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
     }
   }, [privacyOpen])
 
-  const handleTogglePrivacy = async (key: keyof TogetherPrivacySettings) => {
+  const handleTogglePrivacy = (key: keyof TogetherPrivacySettings) => {
     if (!overview) return
-    const nextVal = !overview.privacy[key]
-    setPrivacyBusyKey(key)
-    try {
-      const saved = await saveTogetherPrivacy({ [key]: nextVal })
-      setOverview((prev) => (prev ? { ...prev, privacy: saved } : prev))
-      if (privacyOpen) {
-        const refreshed = await fetchSelfSocialPreview()
-        setSelfPreview(refreshed)
-      }
-      if (selectedGroupId && mainTab === 'groups') {
-        void loadGroupDetail(selectedGroupId)
-      }
-      toast.success('Privacidad actualizada')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'No se pudo guardar el cambio.')
-    } finally {
-      setPrivacyBusyKey(null)
+    const prevPrivacy = overview.privacy
+    const prevSelfPreview = selfPreview
+    const nextPrivacy: TogetherPrivacySettings = {
+      ...overview.privacy,
+      [key]: !overview.privacy[key],
     }
+
+    setOverview((prev) => (prev ? { ...prev, privacy: nextPrivacy } : prev))
+    let needsPreviewRefresh = false
+    if (selfPreview) {
+      const { projected, needsServerRefresh } = projectSocialSelfPreview(selfPreview, nextPrivacy)
+      needsPreviewRefresh = needsServerRefresh
+      setSelfPreview(projected)
+    }
+
+    const seq = ++privacySaveSeqRef.current
+    void saveTogetherPrivacy(nextPrivacy)
+      .then(async (saved) => {
+        if (seq !== privacySaveSeqRef.current) return
+        setOverview((prev) => (prev ? { ...prev, privacy: saved } : prev))
+        if (privacyOpen && needsPreviewRefresh) {
+          const refreshed = await fetchSelfSocialPreview()
+          if (seq === privacySaveSeqRef.current) setSelfPreview(refreshed)
+        }
+        // Silently refresh comparison/group aggregates in background without blocking toggles
+        void prefetchTogetherOverview(userId)
+          .then((freshOverview) => {
+            if (seq === privacySaveSeqRef.current) {
+              setOverview((prev) => (prev ? { ...freshOverview, privacy: prev.privacy } : freshOverview))
+            }
+          })
+          .catch(() => undefined)
+        if (selectedGroupId && mainTab === 'groups') {
+          void fetchTogetherGroupDetail(selectedGroupId)
+            .then((detail) => {
+              if (seq === privacySaveSeqRef.current) setGroupDetail(detail)
+            })
+            .catch(() => undefined)
+        }
+      })
+      .catch((err) => {
+        if (seq !== privacySaveSeqRef.current) return
+        setOverview((prev) => (prev ? { ...prev, privacy: prevPrivacy } : prev))
+        if (prevSelfPreview) setSelfPreview(prevSelfPreview)
+        toast.error(err instanceof Error ? err.message : 'No se pudo guardar el cambio.')
+      })
   }
 
   const copyText = async (text: string, message: string) => {
@@ -885,8 +914,8 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
               </div>
               <TogetherPrivacyControls
                 privacy={overview.privacy}
-                busyKey={privacyBusyKey}
-                onToggle={(key) => void handleTogglePrivacy(key)}
+                busyKey={null}
+                onToggle={handleTogglePrivacy}
               />
               <p className="tg-hint">
                 Se aplica en tu perfil social, comparativas, retos y Wrapped colectivo.

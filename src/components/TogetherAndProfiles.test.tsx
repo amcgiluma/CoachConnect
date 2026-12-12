@@ -146,6 +146,63 @@ describe('COA-59 & COA-51 UI components', () => {
     expect(screen.getByText('4,3 / 5')).toBeInTheDocument()
   })
 
+  it('switches operational profile between Últimos 90 días and Histórico', async () => {
+    const windowedOperational = {
+      ...sampleOperationalWithIncidents,
+      client_id: 'client-improved',
+      display_name: 'Sergio Mejora',
+      window_days: 90,
+      windows: {
+        last_90_days: {
+          history_state: 'clean',
+          completed_sessions: 6,
+          reliability_percent: 100,
+          late_cancellations: 0,
+          no_shows: 0,
+          rating_visible: true,
+          star_rating: 4.9,
+          unique_reviewers: 3,
+          review_count: 3,
+          conduct_dimensions: { punctuality: 5, communication: 4.8, respect: 5, commitment: 4.9 },
+        },
+        all_time: {
+          history_state: 'has_incidents',
+          completed_sessions: 8,
+          reliability_percent: 80,
+          late_cancellations: 1,
+          no_shows: 1,
+          rating_visible: true,
+          star_rating: 4.3,
+          unique_reviewers: 3,
+          review_count: 4,
+          conduct_dimensions: { punctuality: 4.0, communication: 4.5, respect: 4.8, commitment: 4.2 },
+        },
+      },
+    }
+    mockApi.mockResolvedValueOnce(windowedOperational)
+
+    render(
+      <MemoryRouter>
+        <ClientOperationalProfileModal
+          clientId="client-improved"
+          clientName="Sergio Mejora"
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+
+    // Defaults to Últimos 90 días -> clean
+    expect(await screen.findByText('Sergio Mejora')).toBeInTheDocument()
+    expect(screen.getByText('Sin incidencias')).toBeInTheDocument()
+    expect(screen.getByText('100 %')).toBeInTheDocument()
+
+    // Switch to Histórico -> has_incidents
+    fireEvent.click(screen.getByRole('tab', { name: 'Histórico' }))
+    expect(screen.getByText('Con incidencias')).toBeInTheDocument()
+    expect(screen.getByText('80 %')).toBeInTheDocument()
+    expect(screen.getByText(/En el histórico: 1 cancelación tardía y 1 ausencia/)).toBeInTheDocument()
+  })
+
   it('lets the client switch between Friends and Coaches previews in /cuenta and updates privacy live', async () => {
     let shareHours = true
     mockApi.mockImplementation(async (path: string, init?: RequestInit) => {

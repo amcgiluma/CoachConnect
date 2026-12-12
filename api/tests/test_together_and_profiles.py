@@ -318,6 +318,84 @@ def test_operational_profile_distinguishes_no_history_from_incidents_and_exclude
     preview = asyncio.run(get_own_operational_profile_preview(incident_client_id, database=db))
     assert preview["history_state"] == "has_incidents"
     assert preview["completed_sessions"] == 8
+    assert "windows" in preview
+    assert "last_90_days" in preview["windows"]
+    assert "all_time" in preview["windows"]
+
+
+def test_operational_profile_distinguishes_last_90_days_from_all_time() -> None:
+    db = FakeTogetherDB()
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    coach_id = str(uuid4())
+    client_id = str(uuid4())
+    db.tables["coach_profiles"].append({"user_id": coach_id})
+    db.tables["profiles"].append({
+        "id": client_id,
+        "display_name": "Sergio Mejora",
+        "avatar_url": None,
+        "created_at": "2026-04-01T10:00:00Z",
+    })
+    db.tables["booking_requests"].append({
+        "id": str(uuid4()),
+        "coach_id": coach_id,
+        "consumer_id": client_id,
+        "status": "awaiting_coach",
+        "expires_at": (now + timedelta(hours=6)).isoformat(),
+    })
+
+    # Old incident (> 90 days ago): 1 no-show + 1 late cancellation
+    old_lc_id = str(uuid4())
+    old_lc_start = now - timedelta(days=140)
+    db.tables["bookings"].extend([
+        _attended_booking(client_id, now - timedelta(days=10), coach_id=coach_id),
+        _attended_booking(client_id, now - timedelta(days=25), coach_id=coach_id),
+        _attended_booking(client_id, now - timedelta(days=45), coach_id=coach_id),
+        _attended_booking(client_id, now - timedelta(days=130), coach_id=coach_id),
+        {
+            "id": str(uuid4()),
+            "consumer_id": client_id,
+            "coach_id": coach_id,
+            "starts_at": (now - timedelta(days=135)).isoformat(),
+            "ends_at": (now - timedelta(days=135) + timedelta(hours=1)).isoformat(),
+            "completed_at": (now - timedelta(days=135) + timedelta(hours=1)).isoformat(),
+            "status": "completed",
+            "outcome_status": "client_no_show",
+            "outcome_finalized_at": (now - timedelta(days=135) + timedelta(hours=3)).isoformat(),
+        },
+        {
+            "id": old_lc_id,
+            "consumer_id": client_id,
+            "coach_id": coach_id,
+            "starts_at": old_lc_start.isoformat(),
+            "ends_at": (old_lc_start + timedelta(hours=1)).isoformat(),
+            "status": "cancelled",
+        },
+    ])
+    db.tables.setdefault("cancellations", []).append({
+        "id": str(uuid4()),
+        "booking_id": old_lc_id,
+        "cancelled_by": client_id,
+        "cancellation_kind": "standard",
+        "created_at": (old_lc_start - timedelta(hours=3)).isoformat(),
+    })
+
+    payload = asyncio.run(get_coach_client_operational_profile(coach_id, client_id, database=db, now=now))
+    recent = payload["windows"]["last_90_days"]
+    all_time = payload["windows"]["all_time"]
+
+    # Last 90 days: clean (3 attended, 0 incidents, 100%)
+    assert recent["history_state"] == "clean"
+    assert recent["completed_sessions"] == 3
+    assert recent["late_cancellations"] == 0
+    assert recent["no_shows"] == 0
+    assert recent["reliability_percent"] == 100.0
+
+    # All time: has_incidents (4 attended, 1 late cancel, 1 no-show -> 66.7%)
+    assert all_time["history_state"] == "has_incidents"
+    assert all_time["completed_sessions"] == 4
+    assert all_time["late_cancellations"] == 1
+    assert all_time["no_shows"] == 1
+    assert all_time["reliability_percent"] == 66.7
 
 
 # ==========================================
@@ -447,9 +525,16 @@ def test_privacy_switches_prevent_metric_reconstruction_in_profile_comparisons_c
     assert social["disciplines"][0]["sessions"] is None  # Cannot reconstruct hidden session count!
     assert social["consistency"] is not None
     assert all(w["sessions"] is None for w in social["consistency"]["weekly_activity"])
-    # No operational or financial keys leaked
+    # No operational or financial keys leaked, and friend profile MUST NOT expose preview_source
+    assert "preview_source" not in social
     for forbidden in ("balance_cents", "late_cancellations", "no_shows", "reliability_percent", "bookings"):
         assert forbidden not in social
+
+    # Self social preview DOES include preview_source for instant client-side privacy toggling
+    self_social = asyncio.run(get_social_profile(u_private, u_private, database=db, now=now))
+    assert self_social["sessions"] is None
+    assert "preview_source" in self_social
+    assert self_social["preview_source"]["sessions"]["total"] == 5
 
     # 2. Group comparisons, challenges, and Collective Wrapped exclude Marcos's hidden sessions from ALL totals
     group = asyncio.run(

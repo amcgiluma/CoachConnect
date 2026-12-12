@@ -3821,8 +3821,8 @@ export function Account({ onAuth }: { onAuth: () => void }) {
         </div>
       </div>
       {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
-      {profile && <AccountProfileVisibilityCard userId={user.id} />}
       {profile && <MfaSettings />}
+      {profile && <AccountProfileVisibilityCard userId={user.id} />}
     </>
   )
 

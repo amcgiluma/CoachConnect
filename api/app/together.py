@@ -419,7 +419,7 @@ def build_social_profile_payload(
             attended_sessions=total_sessions if privacy["share_sessions"] else 0,
         )
 
-    return {
+    result: dict[str, Any] = {
         "user_id": profile["id"],
         "display_name": profile.get("display_name") or "Cliente CoachConnect",
         "avatar_url": profile.get("avatar_url"),
@@ -437,6 +437,79 @@ def build_social_profile_payload(
         "activity_series": activity_series,
         "shared_groups": shared_groups or [],
     }
+
+    if is_self_preview:
+        cutoff_30d = current_time - timedelta(days=30)
+        avg_minutes = round(total_minutes / total_sessions) if total_sessions else 0
+        full_series = [
+            {
+                "month_key": mk,
+                "label": label,
+                "year": yr,
+                "sessions": month_sessions.get(mk, 0),
+                "hours": round(month_minutes.get(mk, 0) / 60.0, 1),
+            }
+            for yr, _m, mk, label in month_buckets
+        ]
+        full_disc_counts: dict[str, dict[str, Any]] = {}
+        for b in valid:
+            entry = full_disc_counts.setdefault(
+                b["category_name"],
+                {"name": b["category_name"], "icon_key": b["category_icon"], "sessions": 0, "minutes": 0},
+            )
+            entry["sessions"] += 1
+            entry["minutes"] += b["duration_minutes"]
+        full_disciplines = [
+            {
+                "name": entry["name"],
+                "icon_key": entry["icon_key"],
+                "share_percent": round((entry["sessions"] / total_sessions) * 100) if total_sessions else 0,
+                "sessions": entry["sessions"],
+                "hours": round(entry["minutes"] / 60.0, 1),
+            }
+            for entry in sorted(full_disc_counts.values(), key=lambda x: (-x["sessions"], x["name"]))
+        ]
+        full_streaks = _compute_weekly_streaks([b["day"] for b in valid], today)
+        result["preview_source"] = {
+            "sessions": {
+                "total": total_sessions,
+                "last_30_days": sum(1 for b in valid if b["dt"] >= cutoff_30d),
+            },
+            "hours": {
+                "total": total_hours,
+                "avg_session_minutes": avg_minutes,
+            },
+            "disciplines": full_disciplines,
+            "consistency": {
+                "current_weeks": full_streaks["current_weeks"],
+                "best_weeks": full_streaks["best_weeks"],
+                "active_months_streak": full_streaks["active_months_streak"],
+                "weekly_activity": [
+                    {
+                        "week_start": w["week_start"],
+                        "week_label": w["week_label"],
+                        "active": w["active"],
+                        "sessions": w["sessions"],
+                    }
+                    for w in full_streaks["weekly_activity"]
+                ],
+            },
+            "achievements_with_sessions": _build_achievements_list(
+                loyalty_tier=loyalty_tier,
+                review_milestone=review_milestone,
+                qualified_invites=qualified_invites,
+                attended_sessions=total_sessions,
+            ),
+            "achievements_without_sessions": _build_achievements_list(
+                loyalty_tier=loyalty_tier,
+                review_milestone=review_milestone,
+                qualified_invites=qualified_invites,
+                attended_sessions=0,
+            ),
+            "activity_series": full_series,
+        }
+
+    return result
 
 
 def compute_comparison_payload(
@@ -933,12 +1006,15 @@ async def update_privacy_settings(
     database: Any = None,
 ) -> dict[str, bool]:
     db = database or default_db
-    current = await get_privacy_settings(user_id, database=db)
-    updated = dict(current)
-    for key in PRIVACY_KEYS:
-        val = getattr(payload, key, None)
-        if val is not None:
-            updated[key] = bool(val)
+    provided = {key: getattr(payload, key, None) for key in PRIVACY_KEYS}
+    if all(val is not None for val in provided.values()):
+        updated = {key: bool(val) for key, val in provided.items()}
+    else:
+        current = await get_privacy_settings(user_id, database=db)
+        updated = dict(current)
+        for key, val in provided.items():
+            if val is not None:
+                updated[key] = bool(val)
     now_iso = datetime.now(timezone.utc).isoformat()
     saved = await db.upsert(
         "together_privacy_settings",
