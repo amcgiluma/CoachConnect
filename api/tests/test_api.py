@@ -1195,31 +1195,99 @@ def test_user_can_review_after_confirming_own_attendance(monkeypatch) -> None:
     assert result["target_role"] == "coach"
 
 
-def test_product_feedback_requires_a_registered_user_only_for_suggestions(monkeypatch) -> None:
+@pytest.mark.parametrize("kind", ["problem", "suggestion"])
+def test_product_feedback_uses_registered_account_and_enforces_cooldown(monkeypatch, kind) -> None:
     submissions = []
 
     class FeedbackDatabase:
-        async def request(self, method, table, **options):
-            assert (method, table) == ("POST", "product_feedback")
-            submissions.append(options["json"])
+        async def rpc(self, function, data):
+            assert function == "submit_account_feedback"
+            submissions.append(data)
+            return {"received": True} if len(submissions) == 1 else {"retry_after": 79}
 
     async def authenticate(authorization):
         if authorization == "Bearer registered":
-            return AuthUser(id="registered-user")
+            return AuthUser(id="registered-user", email="owner@example.com")
         if authorization == "Bearer anonymous":
             return AuthUser(id="anonymous-user", is_anonymous=True)
         raise HTTPException(401, "Inicia sesión para continuar")
 
     monkeypatch.setattr(main_module, "db", FeedbackDatabase())
     monkeypatch.setattr(main_module, "current_user", authenticate)
-    payload = {"submission_id": "509642b0-6ea4-4c64-ac0d-db2ab93e351e", "message": "Mensaje de prueba"}
+    payload = {"submission_id": "509642b0-6ea4-4c64-ac0d-db2ab93e351e", "message": "Mensaje de prueba",
+               "kind": kind, "contact_email": "other@example.com"}
     endpoint = "/api/v1/product-feedback"
-    assert client.post(endpoint, json={**payload, "kind": "problem"}).status_code == 200
-    suggestion = {**payload, "kind": "suggestion"}
-    assert client.post(endpoint, json=suggestion).status_code == 401
-    assert client.post(endpoint, json=suggestion, headers={"Authorization": "Bearer anonymous"}).status_code == 401
-    assert client.post(endpoint, json=suggestion, headers={"Authorization": "Bearer registered"}).status_code == 200
-    assert [row["kind"] for row in submissions] == ["problem", "suggestion"]
+    assert client.post(endpoint, json=payload).status_code == 401
+    assert client.post(endpoint, json=payload, headers={"Authorization": "Bearer anonymous"}).status_code == 401
+    headers = {"Authorization": "Bearer registered"}
+    assert client.post(endpoint, json=payload, headers=headers).status_code == 200
+    assert len(submissions) == 1
+    assert submissions[0]["p_author"] == "registered-user"
+    assert submissions[0]["p_email"] == "owner@example.com"
+    payload["submission_id"] = "509642b0-6ea4-4c64-ac0d-db2ab93e351f"
+    limited = client.post(endpoint, json=payload, headers=headers)
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "79"
+
+
+def test_feedback_reply_and_report_archive_preserve_private_notes(monkeypatch):
+    from app.schemas import AdminReportUpdateRequest, FeedbackReplyRequest, FeedbackSettings
+
+    class AdminDatabase:
+        async def update(self, table, data, **conditions):
+            if table == "product_feedback":
+                assert conditions == {"id": "eq.4", "author_id": "not.is.null", "reply": "is.null"}
+                assert data["replied_by"] == "admin"
+            if table == "reports":
+                assert set(data) == {"archived_at"}
+            return [data]
+
+        async def insert(self, table, data):
+            assert table == "audit_logs"
+
+    async def check_admin(user_id):
+        if user_id != "admin":
+            raise HTTPException(403, "Sin permiso")
+
+    monkeypatch.setattr(main_module, "db", AdminDatabase())
+    monkeypatch.setattr(main_module, "assert_admin", check_admin)
+    admin = AuthUser(id="admin")
+    reply = FeedbackReplyRequest(reply="  Ya está solucionado. ")
+    with pytest.raises(HTTPException) as denied:
+        asyncio.run(main_module.reply_to_feedback(4, reply, AuthUser(id="other")))
+    assert denied.value.status_code == 403
+    assert asyncio.run(main_module.reply_to_feedback(4, reply, admin))["reply"] == "Ya está solucionado."
+    assert asyncio.run(main_module.set_feedback_settings(FeedbackSettings(cooldown_minutes=45), admin)).cooldown_minutes == 45
+    for status in ("archived", "restore"):
+        result = asyncio.run(main_module.admin_resolve_report("case", AdminReportUpdateRequest(status=status), admin))
+        assert bool(result["archived_at"]) == (status == "archived")
+
+
+def test_message_retry_does_not_repeat_notifications(monkeypatch):
+    class RetryDatabase(ChatDatabase):
+        row = None
+
+        async def request(self, method, table, **options):
+            assert "ignore-duplicates" in options["prefer"]
+            if self.row:
+                return []
+            self.row = await self.insert(table, options["json"])
+            return [self.row]
+
+        async def select(self, table, select="*", **filters):
+            if table == "messages" and "id" in filters:
+                return [self.row]
+            return await super().select(table, select, **filters)
+
+    database = RetryDatabase()
+    monkeypatch.setattr(main_module, "db", database)
+    message = MessageCreateRequest(body="Hola", client_id="509642b0-6ea4-4c64-ac0d-db2ab93e351e")
+    user = AuthUser(id="consumer-1")
+    first = asyncio.run(main_module.send_message("conversation-1", message, BackgroundTasks(), user))
+    background = BackgroundTasks()
+    assert asyncio.run(main_module.send_message("conversation-1", message, background, user)) == first
+    assert not background.tasks
+    assert len(database.inserted) == 1
 
 
 def test_my_feedback_and_incidents_return_user_scoped_records(monkeypatch) -> None:
@@ -1239,7 +1307,8 @@ def test_my_feedback_and_incidents_return_user_scoped_records(monkeypatch) -> No
                     "review_replies": [{"id": "rep-1", "body": "Gracias por venir", "created_at": "2026-12-10T12:00:00Z"}],
                 }]
             if table == "product_feedback":
-                assert params["contact_email"] == "ilike.ana@example.com"
+                assert params["author_id"] == "eq.user-1"
+                assert "contact_email" not in params and "reply" in params["select"]
                 return [{
                     "id": 42,
                     "kind": "suggestion",

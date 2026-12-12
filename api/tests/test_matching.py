@@ -172,3 +172,19 @@ def test_admin_matching_settings_take_effect_in_the_next_search(monkeypatch) -> 
     changed = client.post(admin_search_path, json=query).json()
     assert changed["breakdowns"][recent.id]["response"] == pytest.approx(settings["response_weight"] * 0.45)
     assert search() == [established.id, recent.id]
+
+
+def test_street_orders_offers_by_distance_without_inventing_missing_coordinates():
+    query = MatchRequest(category="fitness", mode="presencial", city="Málaga",
+                         near={"latitude": 36.72, "longitude": -4.42})
+    offers = [
+        coach("city", city="Málaga"),
+        coach("far", city="Malaga", area={"latitude": 36.75, "longitude": -4.42}),
+        coach("near", city="Málaga", area={"latitude": 36.72, "longitude": -4.42}),
+        coach("other", city="Madrid"),
+    ]
+    rows = rank_coaches(offers, query).items
+    assert [row.id for row in rows] == ["near", "far", "city"]
+    assert rows[0].distance_km == 0
+    assert rows[1].distance_km == pytest.approx(3.3, abs=0.1)
+    assert rows[2].distance_km is None

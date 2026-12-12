@@ -9,10 +9,11 @@ import { Button } from './ui/button'
 export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
   const { t } = useTranslation()
   const { user, loading } = useAuth()
-  const canSuggest = Boolean(user && !user.is_anonymous)
+  const canSend = Boolean(user && !user.is_anonymous)
   const dialog = useRef<HTMLDialogElement>(null)
   const confirmation = useRef<HTMLParagraphElement>(null)
   const submissionId = useRef<string | null>(null)
+  const [waitMessage, setWaitMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<'help.sendError' | 'help.suggestionSignIn' | null>(null)
@@ -31,36 +32,36 @@ export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignI
     if (sending) return
     const form = new FormData(event.currentTarget)
     const kind = (event.currentTarget.elements.namedItem('kind') as HTMLSelectElement).value
-    if (kind === 'suggestion' && !canSuggest) {
+    if (!canSend) {
       setError('help.suggestionSignIn')
       return
     }
     const message = String(form.get('message')).trim()
-    const email = String(form.get('contact_email')).trim()
     const textarea = event.currentTarget.elements.namedItem('message') as HTMLTextAreaElement
     if (!message) {
       textarea.setCustomValidity(t('help.messageRequired'))
       textarea.reportValidity()
       return
     }
+    setWaitMessage('')
     setSending(true)
     setError(null)
     try {
       submissionId.current ??= crypto.randomUUID()
       await api('/api/v1/product-feedback', {
         method: 'POST',
-        authenticated: Boolean(user && !user.is_anonymous),
         body: JSON.stringify({
           submission_id: submissionId.current,
           kind,
           message,
-          contact_email: email || (user && !user.is_anonymous ? user.email || null : null),
         }),
       })
       clearMyFeedbackCache()
+      window.dispatchEvent(new Event('coachconnect:product-feedback-sent'))
       setSent(true)
     } catch (cause) {
-      setError(kind === 'suggestion' && cause instanceof ApiError && cause.status === 401
+      if (cause instanceof ApiError && cause.status === 429) { setWaitMessage(cause.message); return }
+      setError(cause instanceof ApiError && cause.status === 401
         ? 'help.suggestionSignIn' : 'help.sendError')
     } finally {
       setSending(false)
@@ -93,6 +94,11 @@ export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignI
       <div role="status">{sent && <p ref={confirmation} tabIndex={-1}>{t('help.received')}</p>}</div>
       {sent ? (
         <Button type="button" onClick={close}>{t('help.close')}</Button>
+      ) : !canSend ? (
+        <div className="feedback-access">
+          <p>{t('help.suggestionSignIn')}</p>
+          <Button type="button" disabled={loading} onClick={onSignIn}>{t('nav.login')}</Button>
+        </div>
       ) : (
         <form
           onSubmit={submit}
@@ -102,12 +108,11 @@ export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignI
           <fieldset disabled={sending}>
             <label>
               {t('help.kind')}
-              <select name="kind" defaultValue="problem" aria-describedby={!loading && !canSuggest ? "help-suggestion-access" : undefined}>
+              <select name="kind" defaultValue="problem">
                 <option value="problem">{t('help.problem')}</option>
-                <option value="suggestion" disabled={!canSuggest}>{t('help.suggestion')}</option>
+                <option value="suggestion">{t('help.suggestion')}</option>
               </select>
             </label>
-            {!loading && !canSuggest && <p id="help-suggestion-access">{t('help.suggestionSignIn')}</p>}
             <label>
               {t('help.message')}
               <textarea
@@ -118,11 +123,9 @@ export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignI
                 onChange={(event) => event.currentTarget.setCustomValidity('')}
               />
             </label>
-            <label>
-              {t('help.email')}
-              <input name="contact_email" type="email" autoComplete="email" maxLength={254} />
-            </label>
+            <p>{t('help.account', { email: user?.email ?? '' })}</p>
           </fieldset>
+          {waitMessage && <p className="form-error" role="alert">{waitMessage}</p>}
           {error && <p className="form-error" role="alert">{t(error)}</p>}
           <Button type="submit" disabled={sending}>
             {t(sending ? 'help.sending' : error === 'help.sendError' ? 'help.retry' : 'help.send')}

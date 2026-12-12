@@ -85,6 +85,7 @@ from .schemas import (
     PackageCheckoutRequest,
     PackageCheckoutResponse,
     PackageBookingRequest,
+    FeedbackReplyRequest, FeedbackSettings, MessageReceiptRequest,
     ProductFeedbackCreateRequest,
     ProductFeedbackStatus,
     ProductFeedbackUpdateRequest,
@@ -309,8 +310,10 @@ async def assert_participant(conversation_id: str, user_id: str) -> dict[str, An
 
 
 async def assert_not_blocked(first_user_id: str, second_user_id: str) -> None:
-    direct = await db.select("blocked_users", blocker_id=f"eq.{first_user_id}", blocked_id=f"eq.{second_user_id}")
-    reverse = await db.select("blocked_users", blocker_id=f"eq.{second_user_id}", blocked_id=f"eq.{first_user_id}")
+    direct, reverse = await asyncio.gather(
+        db.select("blocked_users", blocker_id=f"eq.{first_user_id}", blocked_id=f"eq.{second_user_id}"),
+        db.select("blocked_users", blocker_id=f"eq.{second_user_id}", blocked_id=f"eq.{first_user_id}"),
+    )
     if direct or reverse:
         raise HTTPException(403, "No puedes contactar con este usuario")
 
@@ -338,27 +341,20 @@ async def submit_product_feedback(
     payload: ProductFeedbackCreateRequest,
     authorization: str | None = Header(default=None),
 ) -> dict[str, bool]:
-    body = payload.model_dump(mode="json")
-    if payload.kind == "suggestion":
-        user = await current_user(authorization)
-        if user.is_anonymous:
-            raise HTTPException(401, "Inicia sesión con una cuenta para enviar sugerencias")
-        if not body.get("contact_email") and user.email:
-            body["contact_email"] = user.email
-    elif authorization and not body.get("contact_email"):
-        try:
-            user = await current_user(authorization)
-            if not user.is_anonymous and user.email:
-                body["contact_email"] = user.email
-        except HTTPException:
-            pass
-    await db.request(
-        "POST",
-        "product_feedback",
-        params={"on_conflict": "submission_id"},
-        json=body,
-        prefer="resolution=ignore-duplicates,return=minimal",
-    )
+    user = await current_user(authorization)
+    if user.is_anonymous:
+        raise HTTPException(401, "Inicia sesión con una cuenta para enviar feedback")
+    result = await db.rpc("submit_account_feedback", {
+        "p_author": user.id, "p_email": user.email, "p_submission": str(payload.submission_id),
+        "p_kind": payload.kind, "p_message": payload.message,
+    })
+    if "retry_after" in result:
+        seconds = max(1, int(result["retry_after"]))
+        minutes = (seconds + 59) // 60
+        wait = "1 minuto" if minutes == 1 else f"{minutes} minutos"
+        raise HTTPException(429, f"Podrás enviar otro mensaje en {wait}.", headers={"Retry-After": str(seconds)})
+    if not result.get("received"):
+        raise HTTPException(409, "El identificador de envío ya se ha utilizado.")
     return {"received": True}
 
 
@@ -371,15 +367,11 @@ async def my_feedback(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
         order="created_at.desc",
         limit="60",
     )
-    product_feedback_rows: list[dict[str, Any]] = []
-    if user.email:
-        product_feedback_rows = await db.select(
-            "product_feedback",
-            select="id,kind,message,status,linked_poll_id,created_at",
-            contact_email=f"ilike.{user.email}",
-            order="created_at.desc",
-            limit="60",
-        )
+    product_feedback_rows = await db.select(
+        "product_feedback",
+        select="id,kind,message,status,linked_poll_id,created_at,reply,replied_at",
+        author_id=f"eq.{user.id}", order="created_at.desc", limit="60",
+    )
     subject_ids = sorted({row["subject_id"] for row in reviews_rows if row.get("subject_id")})
     booking_ids = sorted({row["booking_id"] for row in reviews_rows if row.get("booking_id")})
     subjects, bookings_rows = await asyncio.gather(
@@ -587,7 +579,7 @@ async def remote_coaches() -> list[CoachSummary]:
     rows, category_rows, upcoming_group_rows = await asyncio.gather(
         db.select(
             "coach_profiles",
-            select=(f"{PUBLIC_COACH_SELECT},matching_metrics_for_coach("
+            select=(f"{PUBLIC_COACH_SELECT},latitude,longitude,matching_metrics_for_coach("
                     "first_verified_at,completed_sessions,reliability_percent,median_response_minutes)"),
             verification_status="eq.verified",
         ),
@@ -667,6 +659,8 @@ async def remote_coaches() -> list[CoachSummary]:
             )
             result.append(CoachSummary(
                 id=row["user_id"],
+                area={"latitude": round(float(row["latitude"]), 2), "longitude": round(float(row["longitude"]), 2)}
+                if row.get("latitude") is not None and row.get("longitude") is not None else None,
                 name=(row.get("profiles") or {}).get("display_name", "Entrenador CoachConnect"),
                 avatar_url=(row.get("profiles") or {}).get("avatar_url"),
                 specialty=row["headline"] or training.name,
@@ -1236,8 +1230,8 @@ async def update_me(payload: ProfileUpdateRequest, user: AuthUser = Depends(curr
     if rows[0].get("role") == "coach":
         await db.update(
             "coach_profiles",
-            {"city": profile_payload["city"], "updated_at": updated_at},
-            user_id=f"eq.{user.id}",
+            {"city": profile_payload["city"], "updated_at": updated_at, "latitude": None, "longitude": None},
+            user_id=f"eq.{user.id}", city=f"isdistinct.{profile_payload['city'] or 'null'}",
         )
     permission = await admin_permission(user.id)
     return {
@@ -1258,6 +1252,8 @@ async def coach_onboarding(payload: CoachOnboardingRequest, user: AuthUser = Dep
         {
             "user_id": user.id,
             "headline": payload.headline,
+            "latitude": round(payload.area.latitude, 2) if payload.area else None,
+            "longitude": round(payload.area.longitude, 2) if payload.area else None,
             "bio": payload.bio,
             "city": payload.city,
             "mode": payload.mode.value,
@@ -2568,18 +2564,14 @@ async def messages(conversation_id: str, user: AuthUser = Depends(current_user))
 
 
 @app.post("/api/v1/conversations/{conversation_id}/read", tags=["chat"])
-async def mark_conversation_read(conversation_id: str, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
-    await assert_participant(conversation_id, user.id)
-    latest = await db.select("messages", select="id,created_at", conversation_id=f"eq.{conversation_id}", order="created_at.desc", limit="1")
-    read_at = datetime.now(timezone.utc).isoformat()
-    return await db.upsert(
-        "conversation_read_states",
-        {
-            "conversation_id": conversation_id, "user_id": user.id, "last_read_at": read_at,
-            "last_read_message_id": latest[0]["id"] if latest else None, "updated_at": read_at,
-        },
-        "conversation_id,user_id",
-    )
+async def mark_conversation_read(
+    conversation_id: UUID, payload: MessageReceiptRequest, user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    await assert_participant(str(conversation_id), user.id)
+    return await db.rpc("acknowledge_messages", {
+        "p_conversation": str(conversation_id), "p_user": user.id,
+        "p_ids": [str(item) for item in payload.message_ids], "p_read": payload.read,
+    })
 
 
 async def notify_message_recipient(
@@ -2624,6 +2616,46 @@ async def schedule_chat_digest(
         logger.warning("No se pudo programar el resumen de la conversación %s: %s", conversation_id, exc)
 
 
+async def record_coach_response(conversation_id: str, user: AuthUser, conversation: dict, row: dict) -> None:
+    try:
+        previous_coach_messages, first_customer_messages = await asyncio.gather(
+            db.select(
+                "messages", select="id", conversation_id=f"eq.{conversation_id}", sender_id=f"eq.{user.id}",
+                created_at=f"lt.{row['created_at']}", limit="1",
+            ),
+            db.select(
+                "messages", select="created_at", conversation_id=f"eq.{conversation_id}", sender_id=f"eq.{conversation['consumer_id']}",
+                order="created_at.asc", limit="1",
+            ),
+        )
+        if not previous_coach_messages and first_customer_messages:
+            first_at = datetime.fromisoformat(first_customer_messages[0]["created_at"].replace("Z", "+00:00"))
+            response_at = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
+            minutes = max(0, round((response_at - first_at).total_seconds() / 60))
+            await db.upsert(
+                "coach_response_samples",
+                {
+                    "conversation_id": conversation_id, "coach_id": user.id,
+                    "first_customer_message_at": first_at.isoformat(), "first_coach_response_at": response_at.isoformat(),
+                    "response_minutes": minutes,
+                },
+                "conversation_id",
+            )
+            samples = await db.select(
+                "coach_response_samples", select="response_minutes", coach_id=f"eq.{user.id}",
+                first_coach_response_at=f"gte.{(datetime.now(timezone.utc) - timedelta(days=90)).isoformat()}",
+            )
+            values = sorted(int(item["response_minutes"]) for item in samples)
+            median = values[len(values) // 2] if len(values) % 2 else round((values[len(values) // 2 - 1] + values[len(values) // 2]) / 2)
+            await db.upsert(
+                "reputation_summaries",
+                {"profile_id": user.id, "role": "coach", "median_response_minutes": median, "updated_at": datetime.now(timezone.utc).isoformat()},
+                "profile_id",
+            )
+    except Exception as exc:
+        logger.warning("No se pudo actualizar la rapidez de respuesta del entrenador %s: %s", user.id, exc)
+
+
 @app.post("/api/v1/conversations/{conversation_id}/messages", tags=["chat"])
 async def send_message(
     conversation_id: str,
@@ -2643,54 +2675,26 @@ async def send_message(
         db.select("messages", select="id", conversation_id=f"eq.{conversation_id}", limit="1"),
         db.select("profiles", select="display_name", id=f"eq.{user.id}"),
     )
-    row = await db.insert(
-        "messages",
-        {
-            "conversation_id": conversation_id,
-            "sender_id": user.id,
-            "body": payload.body,
-            "attachment_path": payload.attachment_path,
-        },
-    )
+    message = {"conversation_id": conversation_id, "sender_id": user.id,
+               "body": payload.body, "attachment_path": payload.attachment_path}
+    if payload.client_id:
+        message_id = str(payload.client_id)
+        rows = await db.request(
+            "POST", "messages", json={**message, "id": message_id}, params={"on_conflict": "id"},
+            prefer="resolution=ignore-duplicates,return=representation",
+        )
+        if not rows:
+            prior = await db.select("messages", id=f"eq.{message_id}", conversation_id=f"eq.{conversation_id}", sender_id=f"eq.{user.id}")
+            if not prior or any(prior[0].get(key) != value for key, value in message.items()):
+                raise HTTPException(409, "No se pudo confirmar el envío.")
+            return prior[0]
+        row = rows[0]
+    else:
+        row = await db.insert("messages", message)
     if user.id == conversation["coach_id"]:
-        try:
-            previous_coach_messages, first_customer_messages = await asyncio.gather(
-                db.select(
-                    "messages", select="id", conversation_id=f"eq.{conversation_id}", sender_id=f"eq.{user.id}",
-                    created_at=f"lt.{row['created_at']}", limit="1",
-                ),
-                db.select(
-                    "messages", select="created_at", conversation_id=f"eq.{conversation_id}", sender_id=f"eq.{conversation['consumer_id']}",
-                    order="created_at.asc", limit="1",
-                ),
-            )
-            if not previous_coach_messages and first_customer_messages:
-                first_at = datetime.fromisoformat(first_customer_messages[0]["created_at"].replace("Z", "+00:00"))
-                response_at = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
-                minutes = max(0, round((response_at - first_at).total_seconds() / 60))
-                await db.upsert(
-                    "coach_response_samples",
-                    {
-                        "conversation_id": conversation_id, "coach_id": user.id,
-                        "first_customer_message_at": first_at.isoformat(), "first_coach_response_at": response_at.isoformat(),
-                        "response_minutes": minutes,
-                    },
-                    "conversation_id",
-                )
-                samples = await db.select(
-                    "coach_response_samples", select="response_minutes", coach_id=f"eq.{user.id}",
-                    first_coach_response_at=f"gte.{(datetime.now(timezone.utc) - timedelta(days=90)).isoformat()}",
-                )
-                values = sorted(int(item["response_minutes"]) for item in samples)
-                median = values[len(values) // 2] if len(values) % 2 else round((values[len(values) // 2 - 1] + values[len(values) // 2]) / 2)
-                await db.upsert(
-                    "reputation_summaries",
-                    {"profile_id": user.id, "role": "coach", "median_response_minutes": median, "updated_at": datetime.now(timezone.utc).isoformat()},
-                    "profile_id",
-                )
-        except Exception as exc:
-            logger.warning("No se pudo actualizar la rapidez de respuesta del entrenador %s: %s", user.id, exc)
-    await db.update("conversations", {"last_message_at": row["created_at"]}, id=f"eq.{conversation_id}")
+        background.add_task(record_coach_response, conversation_id, user, conversation, row)
+    await db.update("conversations", {"last_message_at": row["created_at"]}, id=f"eq.{conversation_id}",
+                    last_message_at=f"lt.{row['created_at']}")
     sender_name = sender_rows[0]["display_name"] if sender_rows else (user.email or "Alguien")
     title = "Nueva conversación" if not existing_messages else "Nuevo mensaje"
     preview = payload.body.strip()[:120] or "Te ha enviado un archivo."
@@ -3793,9 +3797,33 @@ async def admin_product_feedback(
         filters["status"] = f"eq.{status}"
     if before is not None:
         filters["id"] = f"lt.{before}"
-    rows = await db.select("product_feedback", select="id,kind,message,contact_email,status,linked_poll_id,created_at", **filters)
+    rows = await db.select("product_feedback", select=(
+        "id,kind,message,contact_email,status,linked_poll_id,created_at,author_id,reply,replied_at,"
+        "author:profiles!product_feedback_author_id_fkey(display_name)"
+    ), **filters)
     items = rows[:page_size]
-    return {"items": items, "next_before": items[-1]["id"] if len(rows) > page_size else None}
+    settings_rows = await db.select("feedback_settings", select="cooldown_minutes", id="eq.1")
+    return {"items": items, "next_before": items[-1]["id"] if len(rows) > page_size else None,
+            "cooldown_minutes": settings_rows[0]["cooldown_minutes"]}
+
+
+@app.put("/api/v1/admin/feedback-settings", tags=["admin"], include_in_schema=False)
+async def set_feedback_settings(payload: FeedbackSettings, user: AuthUser = Depends(current_user)) -> FeedbackSettings:
+    await assert_admin(user.id)
+    rows = await db.update("feedback_settings", payload.model_dump(), id="eq.1")
+    if not rows:
+        raise HTTPException(404, "Configuración no encontrada")
+    return FeedbackSettings(**rows[0])
+
+
+@app.post("/api/v1/admin/product-feedback/{feedback_id}/reply", tags=["admin"], include_in_schema=False)
+async def reply_to_feedback(feedback_id: int, payload: FeedbackReplyRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    await assert_admin(user.id)
+    data = {"reply": payload.reply, "replied_at": datetime.now(timezone.utc).isoformat(), "replied_by": user.id}
+    rows = await db.update("product_feedback", data, id=f"eq.{feedback_id}", author_id="not.is.null", reply="is.null")
+    if not rows:
+        raise HTTPException(409, "El mensaje ya tiene respuesta o no está vinculado a una cuenta.")
+    return {"reply": rows[0]["reply"], "replied_at": rows[0]["replied_at"]}
 
 
 @app.patch("/api/v1/admin/product-feedback/{feedback_id}", tags=["admin"], include_in_schema=False)
@@ -4096,12 +4124,15 @@ async def admin_resolve_report(
 ) -> dict[str, Any]:
     await assert_admin(user.id)
     now_iso = datetime.now(timezone.utc).isoformat()
-    update_payload: dict[str, Any] = {
-        "status": payload.status,
-        "resolution_note": payload.resolution_note.strip(),
-        "resolved_by": user.id if payload.status in {"resolved", "dismissed"} else None,
-        "resolved_at": now_iso if payload.status in {"resolved", "dismissed"} else None,
-    }
+    update_payload: dict[str, Any] = {}
+    if "resolution_note" in payload.model_fields_set:
+        update_payload["resolution_note"] = payload.resolution_note.strip()
+    if payload.status in {"archived", "restore"}:
+        update_payload["archived_at"] = now_iso if payload.status == "archived" else None
+    else:
+        decided = payload.status in {"resolved", "dismissed"}
+        update_payload.update(status=payload.status, archived_at=None,
+                              resolved_by=user.id if decided else None, resolved_at=now_iso if decided else None)
     rows = await db.update("reports", update_payload, id=f"eq.{report_id}")
     if not rows:
         raise HTTPException(404, "Denuncia no encontrada")

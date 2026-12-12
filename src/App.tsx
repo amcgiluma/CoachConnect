@@ -1,3 +1,5 @@
+import { useLocationLookup, readArea, type LocationSuggestion } from './lib/locationLookup'
+import { mergeHistory, mergeMessage, messageStatus, useMessageReceipts, type ChatMessage } from './lib/chat'
 import { createContext, Fragment, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -134,6 +136,8 @@ type MatchApiCoach = {
   languages: string[]
   specialties: string[]
   match_reasons: string[]
+  area?: Coach['area']
+  distance_km?: number | null
   avatar_url?: string | null
   training?: {
     id: string
@@ -194,15 +198,6 @@ export type Profile = {
 }
 type AvailableSlot = { starts_at: string; ends_at: string; occurrences?: string[] }
 const emptySlots: AvailableSlot[] = []
-type ChatMessage = {
-  id: string
-  conversation_id: string
-  sender_id: string
-  body: string
-  attachment_path?: string | null
-  created_at: string
-  delivery_status?: 'sending'
-}
 type ConversationRecord = {
   id: string
   consumer_id: string
@@ -273,6 +268,8 @@ type CoachServiceRecord = {
   } | null
 }
 type CoachProfileRecord = {
+  latitude?: number | null
+  longitude?: number | null
   user_id: string
   headline: string
   bio: string
@@ -406,7 +403,6 @@ const CoachMap = lazy(() =>
   })),
 )
 
-const mergeMessage = (items: ChatMessage[], row: ChatMessage) => (items.some((item) => item.id === row.id) ? items : [...items, row])
 
 const coachFromMatch = (row: MatchApiCoach): Coach => ({
   id: row.id,
@@ -460,6 +456,8 @@ const coachFromMatch = (row: MatchApiCoach): Coach => ({
     coverThumbUrl: row.training.cover_thumb_url ?? undefined,
   } : undefined,
   matchReasons: row.match_reasons,
+  area: row.area,
+  distanceKm: row.distance_km,
 })
 
 const coachFromProfile = (row: CoachProfileRecord, fallback?: Coach): Coach => {
@@ -1073,13 +1071,23 @@ function Home() {
     saveDraft({ step: 1, category: item, answers: { category: item.id } })
   }
   const finish = (completedAnswers: Record<string, string>) => {
-    rememberShowcaseContext(completedAnswers, user?.id)
-    const search = new URLSearchParams(completedAnswers)
-    search.set('sid', newSearchSessionId())
+    const { near, ...publicAnswers } = completedAnswers
+    rememberShowcaseContext(publicAnswers, user?.id)
+    const search = new URLSearchParams(publicAnswers)
+    const sid = newSearchSessionId()
+    if (near && publicAnswers.mode !== 'Online') {
+      try { sessionStorage.setItem('search-area:' + sid, near) } catch { /* City search remains available. */ }
+    }
+    search.set('sid', sid)
     navigate(`/buscar?${search}`)
   }
-  const answer = (key: string, value: string) => {
-    const completedAnswers = { ...answers, [key]: value }
+  const answer = (key: string, value: string, area?: LocationSuggestion) => {
+    const completedAnswers: Record<string, string> = { ...answers, [key]: value }
+    if (key === 'city' || (key === 'mode' && value === 'Online')) {
+      delete completedAnswers.near
+      if (key === 'mode') delete completedAnswers.city
+      if (area?.point) completedAnswers.near = JSON.stringify(area)
+    }
     const completedSteps = category ? getQuestionnaireSteps(category, completedAnswers) : []
     if (step >= completedSteps.length) finish(completedAnswers)
     else if (category) saveDraft({ step: step + 1, category, answers: completedAnswers })
@@ -1132,7 +1140,7 @@ function Home() {
           <button type="button" className="back-link" onClick={() => saveDraft({ step: step - 1, category, answers })}>
             <ArrowLeft aria-hidden="true" /> Atrás
           </button>
-          {current?.kind === 'location' ? <LocationQuestion title={current.title} initialValue={answers.city} onSelect={(value) => answer(current.key, value)} /> : current ? <Question title={current.title} options={current.options} onSelect={(value) => answer(current.key, value)} /> : null}
+          {current?.kind === 'location' ? <LocationQuestion title={current.title} initialValue={answers.city} initialArea={answers.near} onSelect={(value, area) => answer(current.key, value, area)} /> : current ? <Question title={current.title} options={current.options} onSelect={(value) => answer(current.key, value)} /> : null}
         </div>
       </div>
     </section>
@@ -1186,100 +1194,13 @@ function Question({ title, options, onSelect }: { title: string; options: Questi
   )
 }
 
-type PhotonFeature = {
-  properties: {
-    osm_type?: string
-    osm_id?: number
-    name?: string
-    city?: string
-    county?: string
-    state?: string
-    postcode?: string
-    countrycode?: string
-    type?: string
-    osm_key?: string
-  }
-}
-type LocationSuggestion = {
-  id: string
-  label: string
-  name: string
-  detail: string
-  value: string
-}
-
-function toLocationSuggestions(features: PhotonFeature[]): LocationSuggestion[] {
-  const seen = new Set<string>()
-  return features.flatMap((feature, index) => {
-    const properties = feature.properties
-    const name = properties.name?.trim()
-    if (!name || properties.countrycode?.toUpperCase() !== 'ES' || !['place', 'boundary'].includes(properties.osm_key || '')) return []
-    const detailParts = [properties.postcode, properties.city, properties.county, properties.state]
-      .map((part) => part?.trim())
-      .filter((part): part is string => Boolean(part) && part?.toLocaleLowerCase('es') !== name.toLocaleLowerCase('es'))
-      .filter((part, partIndex, parts) => parts.findIndex((candidate) => candidate.toLocaleLowerCase('es') === part.toLocaleLowerCase('es')) === partIndex)
-    const detail = detailParts.join(', ')
-    const label = detail ? `${name}, ${detail}` : name
-    if (seen.has(label.toLocaleLowerCase('es'))) return []
-    seen.add(label.toLocaleLowerCase('es'))
-    return [
-      {
-        id: `${properties.osm_type || 'place'}-${properties.osm_id || index}`,
-        label,
-        name,
-        detail: detail || 'España',
-        value: properties.city?.trim() || name,
-      },
-    ]
-  })
-}
-
-function useLocationLookup(locationValue: string, acceptedLabel?: string) {
-  const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([])
-  const [lookupState, setLookupState] = useState<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle')
-  const [retryToken, setRetryToken] = useState(0)
-
-  useEffect(() => {
-    const query = locationValue.trim()
-    if (acceptedLabel === query || query.length < 3) {
-      setSuggestions([])
-      setLookupState(acceptedLabel === query && query ? 'ready' : 'idle')
-      return
-    }
-    const controller = new AbortController()
-    const timeout = window.setTimeout(async () => {
-      setLookupState('loading')
-      try {
-        const url = new URL('https://photon.komoot.io/api/')
-        url.searchParams.set('q', query)
-        url.searchParams.set('limit', '6')
-        url.searchParams.set('countrycode', 'ES')
-        if (!/^\d/.test(query)) {
-          for (const layer of ['city', 'locality', 'district', 'county', 'state']) url.searchParams.append('layer', layer)
-        }
-        const response = await fetch(url, { signal: controller.signal })
-        if (!response.ok) throw new Error('Location lookup failed')
-        const data = (await response.json()) as { features?: PhotonFeature[] }
-        const nextSuggestions = toLocationSuggestions(data.features || []).slice(0, 5)
-        setSuggestions(nextSuggestions)
-        setLookupState(nextSuggestions.length ? 'ready' : 'empty')
-      } catch (error) {
-        if ((error as Error).name !== 'AbortError') {
-          setSuggestions([])
-          setLookupState('error')
-        }
-      }
-    }, 400)
-    return () => { window.clearTimeout(timeout); controller.abort() }
-  }, [acceptedLabel, locationValue, retryToken])
-
-  return { suggestions, lookupState, retry: () => setRetryToken((value) => value + 1), clearSuggestions: () => setSuggestions([]), setLookupState }
-}
-
-function LocationQuestion({ title, initialValue, onSelect }: { title: string; initialValue?: string; onSelect: (value: string) => void }) {
-  const [locationValue, setLocationValue] = useState(initialValue || '')
-  const [selectedLocation, setSelectedLocation] = useState<LocationSuggestion | null>(null)
-  const { suggestions, lookupState, retry, clearSuggestions, setLookupState } = useLocationLookup(locationValue, selectedLocation?.label)
+function LocationQuestion({ title, initialValue, initialArea, onSelect }: {
+  title: string; initialValue?: string; initialArea?: string; onSelect: (value: string, area?: LocationSuggestion) => void
+}) {
+  const [selectedLocation, setSelectedLocation] = useState<LocationSuggestion | null>(() => readArea(initialArea) ?? (initialValue
+    ? { id: initialValue, label: initialValue, name: initialValue, value: initialValue, detail: '' } : null))
+  const [locationValue, setLocationValue] = useState(selectedLocation?.label || initialValue || '')
+  const { choose: resolvePlace, suggestions, lookupState, retry, clearSuggestions, setLookupState } = useLocationLookup(locationValue, selectedLocation?.label)
 
   const chooseLocation = (suggestion: LocationSuggestion) => {
     setLocationValue(suggestion.label)
@@ -1290,41 +1211,49 @@ function LocationQuestion({ title, initialValue, onSelect }: { title: string; in
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (selectedLocation) onSelect(selectedLocation.value)
+    if (selectedLocation) onSelect(selectedLocation.value, selectedLocation)
   }
   return <div className="question-content location-question"><h2 id="question-title">{title}</h2>
     <form className="location-form" onSubmit={submit}>
-      <label className="sr-only" htmlFor="location-input">Ciudad, municipio, barrio o código postal</label>
-      <div className={`location-input-shell ${selectedLocation ? 'is-selected' : ''}`}><MapPin aria-hidden="true" /><input id="location-input" role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls="location-suggestions" value={locationValue} onChange={(event) => { setLocationValue(event.target.value); setSelectedLocation(null); setLookupState('idle') }} placeholder="Por ejemplo, Sevilla, Getxo o 29010" autoComplete="off" aria-describedby="location-status" autoFocus /><button type="submit" disabled={!selectedLocation} aria-label="Continuar con esta ubicación">{selectedLocation ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}</button></div>
+      <label className="sr-only" htmlFor="location-input">Calle, ciudad, municipio, barrio o código postal</label>
+      <div className={`location-input-shell ${selectedLocation ? 'is-selected' : ''}`}><MapPin aria-hidden="true" /><input id="location-input" role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls="location-suggestions" value={locationValue} onChange={(event) => { setLocationValue(event.target.value); setSelectedLocation(null); setLookupState('idle') }} placeholder="Calle Larios, Málaga o 29010" autoComplete="off" aria-describedby="location-status" autoFocus /><button type="submit" disabled={!selectedLocation} aria-label="Continuar con esta ubicación">{selectedLocation ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}</button></div>
       <div className="location-status" id="location-status" aria-live="polite">
         {lookupState === 'loading' && <span><LoaderCircle className="spin" aria-hidden="true" /> Buscando coincidencias…</span>}
         {lookupState === 'empty' && <span>No encontramos ese lugar. Prueba con el municipio o el código postal.</span>}
         {lookupState === 'error' && <span>No pudimos consultar las ubicaciones. <button type="button" onClick={retry}>Reintentar</button></span>}
+        {['error','empty'].includes(lookupState) && locationValue.trim().length >= 2 && <button type="button" onClick={() => onSelect(locationValue.trim())}>Usar «{locationValue.trim()}» como municipio</button>}
         {selectedLocation && <span className="location-confirmed"><Check aria-hidden="true" /> Ubicación seleccionada</span>}
       </div>
       <div className="location-suggestions" id="location-suggestions" role="listbox" aria-label="Coincidencias de ubicación">
-        {suggestions.map((suggestion) => <button type="button" role="option" aria-selected="false" key={suggestion.id} onClick={() => chooseLocation(suggestion)}><MapPin aria-hidden="true" /><span><strong>{suggestion.name}</strong><small>{suggestion.detail}</small></span><ArrowRight aria-hidden="true" /></button>)}
+        {suggestions.map((suggestion) => <button type="button" role="option" aria-selected="false" key={suggestion.id} onClick={() => void resolvePlace(suggestion, chooseLocation)}><MapPin aria-hidden="true" /><span><strong>{suggestion.name}</strong><small>{suggestion.detail}</small></span><ArrowRight aria-hidden="true" /></button>)}
       </div>
-      <small>Resultados de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>.</small>
+      <small>Resultados de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> y <a href="https://www.cartociudad.es/" target="_blank" rel="noreferrer">CartoCiudad (IGN)</a>.</small>
     </form>
     <button type="button" className="location-online" onClick={() => onSelect('Cualquier lugar si es online')}><span className="option-icon" aria-hidden="true"><Globe2 /></span><strong>Cualquier lugar si es online</strong><ArrowRight aria-hidden="true" /></button>
   </div>
 }
 
-function CityAutocompleteField({ initialValue = '', onValueChange }: { initialValue?: string; onValueChange?: (value: string) => void }) {
+function CityAutocompleteField({ initialValue = '', professional, onValueChange }: { initialValue?: string; professional?: { latitude?: number | null; longitude?: number | null }; onValueChange?: (value: string) => void }) {
+  const [point, setPoint] = useState<SearchPayload['near']>(() => professional?.latitude != null && professional.longitude != null
+    ? { latitude: professional.latitude, longitude: professional.longitude } : undefined)
   const [displayValue, setDisplayValue] = useState(initialValue)
   const [cityValue, setCityValue] = useState(initialValue)
   const [acceptedLabel, setAcceptedLabel] = useState(initialValue)
-  const { suggestions, lookupState, retry, clearSuggestions, setLookupState } = useLocationLookup(displayValue, acceptedLabel)
+  const { choose: resolvePlace, suggestions, lookupState, retry, clearSuggestions, setLookupState } = useLocationLookup(displayValue, acceptedLabel, !!professional)
   const choose = (suggestion: LocationSuggestion) => {
     setDisplayValue(suggestion.label)
     setAcceptedLabel(suggestion.label)
+    setPoint(suggestion.point)
     setCityValue(suggestion.value)
     onValueChange?.(suggestion.value)
     clearSuggestions()
     setLookupState('ready')
   }
-  return <div className="pro-location-field wide"><label htmlFor="profile-city">Ciudad o municipio</label><input type="hidden" name="city" value={cityValue} /><div className={`location-input-shell ${cityValue ? 'is-selected' : ''}`}><MapPin aria-hidden="true" /><input id="profile-city" role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls="profile-city-suggestions" value={displayValue} onChange={(event) => { setDisplayValue(event.target.value); setCityValue(''); setAcceptedLabel(''); onValueChange?.(''); setLookupState('idle') }} autoComplete="off" /><span className="location-field-state">{cityValue ? <Check aria-label="Ciudad seleccionada" /> : lookupState === 'loading' ? <LoaderCircle className="spin" aria-label="Buscando ciudad" /> : null}</span></div><div className="location-status" aria-live="polite">{lookupState === 'empty' && <span>No encontramos ese lugar.</span>}{lookupState === 'error' && <span>No pudimos consultar las ubicaciones. <button type="button" onClick={retry}>Reintentar</button></span>}</div><div className="location-suggestions" id="profile-city-suggestions" role="listbox" aria-label="Coincidencias de ciudad">{suggestions.map((suggestion) => <button type="button" role="option" aria-selected="false" key={suggestion.id} onClick={() => choose(suggestion)}><span><strong>{suggestion.name}</strong><small>{suggestion.detail}</small></span></button>)}</div></div>
+  return <div className="pro-location-field wide"><label htmlFor="profile-city">{professional ? 'Ciudad, barrio o calle donde entrenas' : 'Ciudad o municipio'}</label>
+    {professional && <>
+      <small>Se publican el municipio y la zona aproximada. La calle no se guarda.</small>
+      {point && <input type="hidden" name="area" value={JSON.stringify(point)} />}
+    </>}<input type="hidden" name="city" value={cityValue} /><div className={`location-input-shell ${cityValue ? 'is-selected' : ''}`}><MapPin aria-hidden="true" /><input id="profile-city" role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0} aria-controls="profile-city-suggestions" value={displayValue} onChange={(event) => { setDisplayValue(event.target.value); setPoint(undefined); setCityValue(''); setAcceptedLabel(''); onValueChange?.(''); setLookupState('idle') }} autoComplete="off" /><span className="location-field-state">{cityValue ? <Check aria-label="Ciudad seleccionada" /> : lookupState === 'loading' ? <LoaderCircle className="spin" aria-label="Buscando ciudad" /> : null}</span></div><div className="location-status" aria-live="polite">{lookupState === 'empty' && <span>No encontramos ese lugar.</span>}{lookupState === 'error' && <span>No pudimos consultar las ubicaciones. <button type="button" onClick={retry}>Reintentar</button></span>}</div><div className="location-suggestions" id="profile-city-suggestions" role="listbox" aria-label="Coincidencias de ciudad">{suggestions.map((suggestion) => <button type="button" role="option" aria-selected="false" key={suggestion.id} onClick={() => void resolvePlace(suggestion, choose)}><span><strong>{suggestion.name}</strong><small>{suggestion.detail}</small></span></button>)}</div></div>
 }
 
 function Results() {
@@ -1345,6 +1274,9 @@ function Results() {
       setSearch(withSession, { replace: true })
     }
   }, [search, searchSessionId, setSearch, sid])
+  const area = useMemo(() => {
+    try { return readArea(sessionStorage.getItem('search-area:' + searchSessionId)) } catch { return null }
+  }, [searchSessionId])
   const requestedMode = search.get('mode')
   const mode = requestedMode === 'Online' || (!requestedMode && search.get('city')?.startsWith('Cualquier'))
     ? 'online'
@@ -1363,6 +1295,7 @@ function Results() {
       return {
         category,
         subcategory: search.get('subcategory'),
+        near: targetMode !== 'online' && area?.value === search.get('city') ? area?.point : undefined,
         city: search.get('city')?.startsWith('Cualquier') ? undefined : search.get('city'),
         mode: targetMode === 'all' ? undefined : targetMode,
         format: targetFormat === 'all' ? undefined : targetFormat,
@@ -1371,7 +1304,7 @@ function Results() {
         search_session_id: searchSessionId,
       }
     },
-    [category, formatFilter, search, searchSessionId],
+    [area, category, formatFilter, search, searchSessionId],
   )
   const payload = buildSearchPayload(mode, formatFilter)
   const currentSearchKey = searchCacheKey(payload)
@@ -1524,7 +1457,7 @@ function Results() {
           <div className="results-context-bar" aria-label="Criterios de búsqueda">
             {activeCity && (
               <span className="results-context-item training-search-location">
-                <MapPin aria-hidden="true" /> {activeCity}
+                <MapPin aria-hidden="true" /> {payload.near && area ? area.name + ', ' + activeCity : activeCity}
               </span>
             )}
             {activeBudget && (
@@ -1603,7 +1536,7 @@ function Results() {
               else next.set('sort', event.target.value)
               return next
             }, { replace: true })}>
-              <option value="match">Mejor coincidencia</option>
+              <option value="match">{payload.near && items.some(item => item.distanceKm != null) ? 'Más cercanos' : 'Mejor coincidencia'}</option>
               <option value="availability">Respuesta</option>
               <option value="rating">Reputación</option>
               <option value="price">Precio por sesión</option>
@@ -1621,6 +1554,11 @@ function Results() {
           />
         </div>
       </div>
+      {!loading && payload.near && !relaxedFilter && shown.length > 0 && !shown.some(item => item.distanceKm != null) && (
+        <div className="match-notice"><MapPin aria-hidden="true" />
+          <span>Estos entrenadores solo han indicado el municipio. Aún no podemos calcular la distancia a tu zona.</span>
+        </div>
+      )}
       {!loading && relaxedFilter && (
         <div className="match-notice">
           <SlidersHorizontal aria-hidden="true" />
@@ -1640,7 +1578,7 @@ function Results() {
             </div>
           )}
           {!loading && !loadError && shown.map((coach) => (
-            <TrainingCard key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} score={visibleScores?.values[coach.id]} breakdown={visibleScores?.breakdowns?.[coach.id]} />
+            <TrainingCard near={Boolean(payload.near)} key={coach.id} coach={coach} to={trainingPath(coach)} resultsPath={resultsPath} score={visibleScores?.values[coach.id]} breakdown={visibleScores?.breakdowns?.[coach.id]} />
           ))}
           {!loading && !loadError && !shown.length && (
             <div className="empty-state">
@@ -1653,7 +1591,7 @@ function Results() {
         </div>
         {mapOpen && !loading && !loadError && shown.length > 0 && (
           <Suspense fallback={<LoadingBlock label="Cargando mapa" />}>
-            <CoachMap coaches={shown} onCoach={(coach) => navigate(trainingPath(coach), { state: { coach, resultsPath } })} />
+            <CoachMap near={payload.near} coaches={shown} onCoach={(coach) => navigate(trainingPath(coach), { state: { coach, resultsPath } })} />
           </Suspense>
         )}
       </div>
@@ -1697,7 +1635,7 @@ function OfferLabel({ format }: { format: ReturnType<typeof trainingFormat> }) {
   return <span className={`offer-format tone-${tone}`}><Icon aria-hidden="true" /> {label}</span>
 }
 
-function TrainingCard({ coach, to, resultsPath, score, breakdown }: { coach: Coach; to: string; resultsPath: string; score?: number; breakdown?: MatchBreakdown }) {
+function TrainingCard({ near, coach, to, resultsPath, score, breakdown }: { near?: boolean; coach: Coach; to: string; resultsPath: string; score?: number; breakdown?: MatchBreakdown }) {
   const training = coach.training
   const Icon = getTrainingIcon(training?.discipline || coach.specialty, coach.category, training?.iconKey)
   const modeValue = training?.mode || coach.mode
@@ -1705,7 +1643,8 @@ function TrainingCard({ coach, to, resultsPath, score, breakdown }: { coach: Coa
   const sessions = training?.packageSize || 1
   const format = training && trainingFormat(training)
   const showRating = coach.reviews >= 3
-  const locationText = modeValue !== 'online' && coach.city && coach.city !== 'Online' ? coach.city : ''
+  const distance = coach.distanceKm == null ? 'Solo municipio' : coach.distanceKm < 1 ? 'A menos de 1 km aprox.' : `A unos ${coach.distanceKm.toLocaleString('es-ES')} km`
+  const locationText = modeValue !== 'online' && coach.city && coach.city !== 'Online' ? coach.city + (near ? ' · ' + distance : '') : ''
   const warmProfile = () => {
     if (!isRemoteCoach(coach.id)) return
     prefetchCoachProfile(coach.id, training?.id, { skipSlots: training?.offerType === 'flex_pack' })
@@ -3241,25 +3180,85 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
   </div>
 }
 
+const sessionTime = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+const sessionStates: Record<string, string> = {
+  pending_payment: 'Pago pendiente', awaiting_coach: 'Pendiente de aprobación', confirmed: 'Confirmada',
+  completed: 'Completada', cancelled: 'Cancelada', disputed: 'En revisión', refunded: 'Reembolsada',
+}
+
 export function SessionCalendar({ bookings, perspective, onSelect }: { bookings: BookingRecord[]; perspective: 'coach' | 'consumer'; onSelect: (booking: BookingRecord) => void }) {
-  const calendarBookings = bookings.filter((item) => !Number.isNaN(new Date(item.starts_at).getTime()))
-  const [view, setView] = useState<'week' | 'month'>('week')
+  const [view, setView] = useState<CalendarView>('week')
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()))
-  const visibleDays = calendarDaysFor(view, anchor)
-  const move = (direction: number) => setAnchor((current) => view === 'month' ? addMonths(current, direction) : addDays(current, direction * 7))
-  const statusLabels: Record<string, string> = { pending_payment: 'Pago pendiente', confirmed: 'Confirmada', completed: 'Completada', cancelled: 'Cancelada', disputed: 'En revisión', refunded: 'Reembolsada' }
-  const title = view === 'month'
-    ? anchor.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
-    : `${visibleDays[0].toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}–${visibleDays[6].toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
-  return <section className={`week-calendar account-calendar calendar-${view}`} aria-label="Calendario de sesiones">
-    <header><h3>{title}</h3><div className="calendar-toolbar"><div className="calendar-view-tabs" role="group" aria-label="Visualización del calendario"><button type="button" className={view === 'week' ? 'active' : ''} aria-pressed={view === 'week'} onClick={() => setView('week')}>Semana</button><button type="button" className={view === 'month' ? 'active' : ''} aria-pressed={view === 'month'} onClick={() => setView('month')}>Mes</button></div><div className="calendar-controls"><button type="button" aria-label="Periodo anterior" onClick={() => move(-1)}><ChevronLeft /></button><button type="button" onClick={() => setAnchor(startOfDay(new Date()))}>Hoy</button><button type="button" aria-label="Periodo siguiente" onClick={() => move(1)}><ChevronRight /></button></div></div></header>
-    {view === 'month' && <div className="calendar-weekday-row" aria-hidden="true">{['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map((day) => <span key={day}>{day}</span>)}</div>}
-    <div className="week-grid">{visibleDays.map((date) => {
-      const outsideMonth = view === 'month' && date.getMonth() !== anchor.getMonth()
-      const dayBookings = outsideMonth ? [] : calendarBookings.filter((item) => new Date(item.starts_at).toDateString() === date.toDateString())
-      const counterpart = (item: BookingRecord) => perspective === 'coach' ? item.profiles?.display_name || 'Cliente' : item.coach_profiles?.profiles?.display_name || 'Entrenador'
-      return <article className={`${date.toDateString() === new Date().toDateString() ? 'today' : ''} ${outsideMonth ? 'outside-month' : ''}`} key={date.toISOString()}><div className="week-day-head"><span>{date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}</span><strong>{date.getDate()}</strong></div><div className="week-events">{dayBookings.map((item) => <button type="button" className={`calendar-event status-${item.status.replaceAll('_', '-')}`} key={item.id} onClick={() => onSelect(item)} aria-label={`Ver detalles de ${item.coach_services?.name || 'la sesión'} con ${counterpart(item)}`} title={`${new Date(item.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} · ${item.coach_services?.name || 'Sesión'} · ${statusLabels[item.status] || item.status}`}><time>{new Date(item.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time><strong>{item.coach_services?.name || 'Sesión'}</strong><span>{counterpart(item)}</span><small>{statusLabels[item.status] || item.status.replaceAll('_', ' ')}</small></button>)}{!outsideMonth && !dayBookings.length && <span className="calendar-empty">Sin sesiones</span>}</div></article>
-    })}</div>
+  const days = calendarDaysFor(view, anchor)
+  const today = new Date().toDateString()
+  const byDay = new Map<string, BookingRecord[]>()
+  for (const item of [...bookings].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))) {
+    const key = new Date(item.starts_at).toDateString()
+    if (!byDay.has(key)) byDay.set(key, [])
+    byDay.get(key)!.push(item)
+  }
+  const move = (direction: number) => setAnchor(current => view === 'month'
+    ? addMonths(current, direction) : addDays(current, direction * (view === 'week' ? 7 : 1)))
+  const openDay = (date: Date) => { setAnchor(date); setView('day') }
+  const title = view === 'week'
+    ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(days[0], days[6])
+    : anchor.toLocaleDateString('es-ES', { day: view === 'day' ? 'numeric' : undefined, month: 'long', year: 'numeric' })
+  const period = days.map(date => ({ date, items: byDay.get(date.toDateString()) ?? [] }))
+  const hasSessions = period.some(day => day.items.length)
+  // Align equal start times across the week, reserving extra rows for simultaneous bookings.
+  const rowKeys = period.map(({ items }) => {
+    const counts = new Map<string, number>()
+    return items.map(item => {
+      const time = sessionTime(item.starts_at)
+      const count = counts.get(time) ?? 0
+      counts.set(time, count + 1)
+      return time + '-' + count
+    })
+  })
+  const slots = [...new Set(rowKeys.flat())].sort()
+  return <section className="session-agenda" aria-label="Calendario de sesiones">
+    <header>
+      <h3 aria-live="polite">{title}</h3>
+      <div className="calendar-controls">
+        <button type="button" aria-label="Periodo anterior" onClick={() => move(-1)}><ChevronLeft /></button>
+        <button type="button" onClick={() => setAnchor(startOfDay(new Date()))}>Hoy</button>
+        <button type="button" aria-label="Periodo siguiente" onClick={() => move(1)}><ChevronRight /></button>
+      </div>
+      <div className="calendar-view-tabs" role="group" aria-label="Visualización del calendario">
+        {([['day', 'Día'], ['week', 'Semana'], ['month', 'Mes']] as const).map(([key, label]) =>
+          <button type="button" key={key} className={view === key ? 'active' : ''} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
+      </div>
+    </header>
+    <div className={`agenda-grid agenda-${view}${hasSessions ? " populated" : ""}`} style={{ '--rows': slots.length + 1 } as CSSProperties}>
+      {period.map(({ date, items }, day) => {
+        const label = date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+        return <article key={date.getTime()} className={view === 'month' && date.getMonth() !== anchor.getMonth() ? 'adjacent' : ''}>
+          <button className="agenda-date" type="button" onClick={() => openDay(date)}
+            aria-current={date.toDateString() === today ? 'date' : undefined}
+            aria-label={`${label}, ${items.length === 1 ? '1 sesión' : items.length + ' sesiones'}`}>
+            <span>{date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}</span>
+            <strong>{date.getDate()}</strong>
+            <i aria-hidden="true">{items.length || ''}</i>
+          </button>
+          <div className="agenda-events" data-day={label}>
+            {items.map((item, index) => {
+              const name = item.coach_services?.name || 'Sesión'
+              const person = perspective === 'coach' ? item.profiles?.display_name || 'Cliente' : item.coach_profiles?.profiles?.display_name || 'Entrenador'
+              const status = sessionStates[item.status] ?? item.status
+              const time = sessionTime(item.starts_at)
+              return <button type="button" key={item.id} data-status={item.status} onClick={() => onSelect(item)}
+                style={view === 'week' ? { '--slot': slots.indexOf(rowKeys[day][index]) + 1 } as CSSProperties : undefined}
+                aria-label={`Ver detalles de ${name} con ${person}, ${label}, ${time}, ${status}`}>
+                <time dateTime={item.starts_at}>{time}<span> – {sessionTime(item.ends_at)}</span></time>
+                <strong>{name}</strong><span>{person}</span><small>{status}</small>
+              </button>
+            })}
+            {!items.length && <span className="sr-only">Sin sesiones</span>}
+          </div>
+        </article>
+      })}
+    </div>
+    {!hasSessions && <p className="agenda-empty">No tienes sesiones en este periodo.</p>}
   </section>
 }
 
@@ -3595,7 +3594,7 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
       try {
         const rows = await api<ChatMessage[]>(`/api/v1/conversations/${conversationId}/messages`)
         if (activeUserRef.current !== userId) return
-        setMessagesByConversation((current) => ({ ...current, [conversationId]: rows }))
+        setMessagesByConversation((current) => ({ ...current, [conversationId]: mergeHistory(current[conversationId] ?? [], rows) }))
         setMessagesError('')
       } catch (error) {
         if (activeUserRef.current !== userId) return
@@ -4130,6 +4129,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
   const [activeCancellation, setActiveCancellation] = useState<BookingRecord | null>(null)
   const [activeBookingDetails, setActiveBookingDetails] = useState<BookingRecord | null>(null)
   const openedBookingRef = useRef<string | null>(null)
+  const [listView, setListView] = useState<'upcoming' | 'past' | null>(null)
   const [clock, setClock] = useState(() => Date.now())
   const local = useMemo(() => JSON.parse(localStorage.getItem('coachconnect-demo-bookings') || '[]') as LocalBooking[], [])
 
@@ -4235,23 +4235,12 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
     }
   }
 
-  const sortedRemote = [...remote].sort((left, right) => {
-    const leftUpcoming = left.status !== 'cancelled' && new Date(left.ends_at).getTime() >= clock
-    const rightUpcoming = right.status !== 'cancelled' && new Date(right.ends_at).getTime() >= clock
-    if (leftUpcoming !== rightUpcoming) return leftUpcoming ? -1 : 1
-    const difference = new Date(left.starts_at).getTime() - new Date(right.starts_at).getTime()
-    return leftUpcoming ? difference : -difference
-  })
-
-  const bookingStatusLabels: Record<string, string> = {
-    pending_payment: 'Pago pendiente',
-    awaiting_coach: 'Pendiente de aprobación',
-    confirmed: 'Confirmada',
-    completed: 'Completada',
-    cancelled: 'Cancelada',
-    disputed: 'En revisión',
-    refunded: 'Reembolsada',
-  }
+  const upcoming = (item: BookingRecord) => ['pending_payment', 'awaiting_coach', 'confirmed'].includes(item.status) && Date.parse(item.ends_at) > clock
+  const nextCount = remote.filter(upcoming).length
+  const showUpcoming = listView ? listView === 'upcoming' : nextCount > 0
+  const sortedRemote = remote.filter(item => upcoming(item) === showUpcoming)
+    .sort((a, b) => (Date.parse(a.starts_at) - Date.parse(b.starts_at)) * (showUpcoming ? 1 : -1))
+  const bookingStatusLabels = sessionStates
   const outcomeStatusLabels: Record<string, string> = {
     attended: 'Asistida',
     attended_with_issues: 'Con incidencias',
@@ -4309,7 +4298,10 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
           <section className="booking-list">
             <div className="section-title">
               <h2>Sesiones</h2>
-              <span>{remote.length + local.length} en total</span>
+              {remote.length > 0 && <div className="calendar-view-tabs" role="group" aria-label="Filtrar sesiones">
+                <button className={showUpcoming ? 'active' : ''} aria-pressed={showUpcoming} onClick={() => setListView('upcoming')}>Próximas ({nextCount})</button>
+                <button className={!showUpcoming ? 'active' : ''} aria-pressed={!showUpcoming} onClick={() => setListView('past')}>Historial ({remote.length - nextCount})</button>
+              </div>}
             </div>
             {!remote.length && !local.length && (
               <Empty
@@ -4322,6 +4314,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                 }
               />
             )}
+            {remote.length > 0 && !sortedRemote.length && <p role="status">{showUpcoming ? 'No tienes próximas sesiones.' : 'Tu historial está vacío.'}</p>}
             {local.map((item) => (
               <article className="booking-row" key={item.id}>
                 <div className="date-block">
@@ -4373,9 +4366,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                         : item.status === 'completed'
                           ? 'Pendiente de confirmar'
                           : bookingStatusLabels[item.status] || item.status.replaceAll('_', ' ')
-              const section = item.status !== 'cancelled' && endsAt >= clock ? 'Próximas sesiones' : 'Historial'
               const previous = sortedRemote[index - 1]
-              const previousSection = previous && previous.status !== 'cancelled' && new Date(previous.ends_at).getTime() >= clock ? 'Próximas sesiones' : 'Historial'
               const day = new Date(item.starts_at).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
               const previousDay = previous ? new Date(previous.starts_at).toLocaleDateString('es-ES') : ''
               const currentDay = new Date(item.starts_at).toLocaleDateString('es-ES')
@@ -4384,8 +4375,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                 : ''
               return (
                 <div className="booking-day-group" key={item.id}>
-                  {section !== previousSection && <h3 className="booking-section-heading">{section}</h3>}
-                  {(section !== previousSection || currentDay !== previousDay) && <p className="booking-day-heading">{day}</p>}
+                  {(currentDay !== previousDay) && <p className="booking-day-heading">{day}</p>}
                   <article className="booking-row">
                     <div className="date-block">
                       <strong>
@@ -4420,6 +4410,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
                     </div>
                     <strong>{item.amount_cents / 100} €</strong>
                     <div className="booking-actions">
+                      <button className="login-button" onClick={() => setActiveBookingDetails(item)}>Ver detalles</button>
                       {item.video_url && (
                         <a className="login-button" href={item.video_url} target="_blank" rel="noreferrer">
                           <Video aria-hidden="true" /> Entrar a la videollamada
@@ -4546,10 +4537,14 @@ function Messages({ onAuth }: { onAuth: () => void }) {
     },
     [inShell, active, setMessagesForConversation],
   )
-  const [body, setBody] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const body = active ? drafts[active] ?? '' : ''
+  const setBody = (text: string) => { if (active) setDrafts(current => ({ ...current, [active]: text })) }
+  const [profileOpen, setProfileOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [showBlocked, setShowBlocked] = useState(false)
   const [reportContext, setReportContext] = useState<{ messageId?: string } | null>(null)
+  const chatPanel = useMessageReceipts(active, userId, messages, Boolean(reportContext || profileOpen))
   useEffect(() => {
     if (!userId) return
     if (loadMessages) {
@@ -4587,9 +4582,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
     }
     let current = true
     if (loadConversationMessages) {
-      void loadConversationMessages(active).then(() => {
-        if (current) void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
-      })
+      void loadConversationMessages(active, { force: true })
     } else {
       setLocalMessagesLoading(true)
       setLocalMessages([])
@@ -4598,7 +4591,6 @@ function Messages({ onAuth }: { onAuth: () => void }) {
           if (!current) return
           setLocalMessages(rows)
           setLoadError('')
-          void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
         })
         .catch((error) => { if (current) setLoadError(error instanceof Error ? error.message : 'No se pudieron cargar los mensajes') })
         .finally(() => { if (current) setLocalMessagesLoading(false) })
@@ -4608,20 +4600,27 @@ function Messages({ onAuth }: { onAuth: () => void }) {
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: '*',
           schema: 'public',
           table: 'messages',
           filter: `conversation_id=eq.${active}`,
         },
         (payload) => {
+          if (!current || payload.eventType === 'DELETE') return
           const incoming = payload.new as ChatMessage
           if (setMessagesForConversation) setMessagesForConversation(active, (items) => mergeMessage(items, incoming))
           else setLocalMessages((items) => mergeMessage(items, incoming))
-          if (incoming.sender_id !== userId) void api(`/api/v1/conversations/${active}/read`, { method: 'POST' }).catch(() => undefined)
         },
       )
       .subscribe()
+    const refresh = () => {
+      if (current && !document.hidden && loadConversationMessages) void loadConversationMessages(active, { force: true })
+    }
+    const interval = window.setInterval(refresh, 30000)
+    document.addEventListener('visibilitychange', refresh)
     return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refresh)
       current = false
       void supabase.removeChannel(channel)
     }
@@ -4632,41 +4631,33 @@ function Messages({ onAuth }: { onAuth: () => void }) {
     setActive(id)
     setSearch({ conversation: id }, { replace: true })
   }
-  const send = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!active || !body.trim() || busy) return
-    const text = body.trim()
-    const optimisticId = `sending:${crypto.randomUUID()}`
-    const optimistic: ChatMessage = {
-      id: optimisticId,
-      conversation_id: active,
-      sender_id: user.id,
-      body: text,
-      created_at: new Date().toISOString(),
-      delivery_status: 'sending',
-    }
-    updateActiveMessages((items) => [...items, optimistic])
-    setBody('')
-    setBusy(true)
+  const deliver = async (message: ChatMessage) => {
+    updateActiveMessages(items => mergeMessage(items, { ...message, delivery_status: 'sending' }))
     try {
-      const row = await api<ChatMessage>(`/api/v1/conversations/${active}/messages`, { method: 'POST', body: JSON.stringify({ body: text }) })
-      updateActiveMessages((items) =>
-        mergeMessage(
-          items.filter((item) => item.id !== optimisticId),
-          row,
-        ),
-      )
+      const row = await api<ChatMessage>(`/api/v1/conversations/${message.conversation_id}/messages`, {
+        method: 'POST', body: JSON.stringify({ body: message.body, client_id: message.id }),
+      })
+      updateActiveMessages(items => mergeMessage(items, row))
     } catch (error) {
-      updateActiveMessages((items) => items.filter((item) => item.id !== optimisticId))
-      setBody(text)
+      updateActiveMessages(items => mergeMessage(items, { ...message, delivery_status: 'failed' }))
       toast.error(error instanceof Error ? error.message : 'No se pudo enviar')
-    } finally {
-      setBusy(false)
     }
+  }
+  const send = (event: FormEvent) => {
+    event.preventDefault()
+    if (!active || !body.trim() || busy || messagingUnavailable) return
+    void deliver({ id: crypto.randomUUID(), conversation_id: active, sender_id: user.id,
+      body: body.trim(), created_at: new Date().toISOString(), delivery_status: 'sending' })
+    setBody('')
   }
   const activeConversation = conversations.find((item) => item.id === active)
   const activeOther = activeConversation ? (activeConversation.consumer_id === user.id ? activeConversation.coach : activeConversation.consumer) : null
   const messagingUnavailable = Boolean(activeConversation?.blocked_by_me || activeConversation?.blocked_me)
+  const isCoachProfile = activeConversation?.consumer_id === user.id
+  const identity = activeOther && <>
+    <ProfileAvatar profile={activeOther} className="avatar" />
+    <span><strong>{activeOther.display_name}</strong><small>{isCoachProfile ? 'Entrenador' : 'Cliente'} · Ver perfil</small></span>
+  </>
   const attach = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file || !active || messagingUnavailable) return
@@ -4803,7 +4794,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
                 onMouseEnter={() => loadConversationMessages && void loadConversationMessages(item.id)}
                 onFocus={() => loadConversationMessages && void loadConversationMessages(item.id)}
               >
-                <span className="avatar">{(other?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
+                {other ? <ProfileAvatar profile={other} className="avatar" /> : <span className="avatar">CC</span>}
                 <span>
                   <strong>{other?.display_name || 'CoachConnect'}</strong>
                   {(item.blocked_by_me || item.blocked_me) && <small>{item.blocked_by_me ? 'Bloqueado por ti' : 'Mensajería no disponible'}</small>}
@@ -4818,7 +4809,10 @@ function Messages({ onAuth }: { onAuth: () => void }) {
           {active ? (
             <>
               <div className="conversation-actions">
-                <div><span className="avatar">{(activeOther?.display_name || 'CC').slice(0, 2).toUpperCase()}</span><span><strong>{activeOther?.display_name || 'CoachConnect'}</strong><small>{activeOther?.role === 'coach' ? 'Entrenador' : 'Cliente'}</small></span></div>
+                {activeOther && !messagingUnavailable ? isCoachProfile
+                  ? <Link className="chat-identity" to={`/entrenadores/${activeOther.id}`}>{identity}</Link>
+                  : <button type="button" className="chat-identity" onClick={() => setProfileOpen(true)}>{identity}</button>
+                  : <strong>{activeOther?.display_name || 'CoachConnect'}</strong>}
                 <div>
                   <button className="chat-action report" onClick={() => setReportContext({})}><Flag /> Denunciar</button>
                   {activeConversation?.blocked_by_me ? (
@@ -4831,12 +4825,15 @@ function Messages({ onAuth }: { onAuth: () => void }) {
               {messagingUnavailable && (
                 <div className="chat-restriction-banner"><MessageSquareOff /><div><strong>Mensajería detenida</strong><span>{activeConversation?.blocked_by_me ? 'Has bloqueado a esta persona. Desbloquéala para volver a conversar.' : 'No es posible intercambiar mensajes con esta persona.'}</span></div></div>
               )}
-              <div className="chat-messages">
+              <div className="chat-messages" ref={chatPanel} role="log" aria-label="Mensajes de la conversación">
                 {messagesLoading ? <LoadingBlock label="Cargando mensajes" /> : messages.map((item) => (
-                  <div className={`message ${item.sender_id === user.id ? 'outgoing' : 'incoming'} ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
+                  <div data-incoming={item.sender_id !== user.id && !item.read_at ? item.id : undefined} className={`message ${item.sender_id === user.id ? 'outgoing' : 'incoming'} ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
                     {item.body}
                     {item.attachment_path && <button className="attachment-link" onClick={() => openAttachment(item.attachment_path || '')}><Paperclip /> Abrir archivo</button>}
-                    <small>{item.delivery_status === 'sending' ? 'Enviando…' : new Date(item.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</small>
+                    <small><time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
+                      {item.sender_id === user.id && ` · ${messageStatus(item)}`}
+                    </small>
+                    {item.delivery_status === 'failed' && <button className="retry-message" disabled={messagingUnavailable} onClick={() => void deliver(item)}>Reintentar</button>}
                     {item.sender_id !== user.id && <button className="message-report-button" onClick={() => setReportContext({ messageId: item.id })} aria-label="Denunciar este mensaje"><Flag /></button>}
                   </div>
                 ))}
@@ -4844,13 +4841,16 @@ function Messages({ onAuth }: { onAuth: () => void }) {
               </div>
               <form className={`chat-composer ${messagingUnavailable ? 'disabled' : ''}`} onSubmit={send}>
                 <label className="attachment-button" aria-label="Adjuntar archivo"><Paperclip /><input type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={attach} disabled={messagingUnavailable || busy} /></label>
-                <input aria-label="Mensaje" value={body} onChange={(event) => setBody(event.target.value)} placeholder={messagingUnavailable ? 'Desbloquea al usuario para escribir' : 'Escribe un mensaje…'} disabled={busy || messagingUnavailable} />
+                <input aria-label="Mensaje" maxLength={4000} value={body} onChange={(event) => setBody(event.target.value)} placeholder={messagingUnavailable ? 'Desbloquea al usuario para escribir' : 'Escribe un mensaje…'} disabled={busy || messagingUnavailable} />
                 <button type="submit" aria-label="Enviar" disabled={busy || messagingUnavailable || !body.trim()}>{busy ? <LoaderCircle className="spin" /> : <Send />}</button>
               </form>
             </>
           ) : conversationsLoading ? <LoadingBlock label="Preparando tu bandeja" /> : <Empty title="Elige una conversación." copy="Tus mensajes aparecerán aquí." />}
         </div>
       </div>
+      {profileOpen && activeOther && !messagingUnavailable && !isCoachProfile &&
+        <ClientOperationalProfileModal clientId={activeOther.id} clientName={activeOther.display_name}
+          chatProfile={activeOther} onClose={() => setProfileOpen(false)} />}
       {reportContext && (
         <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setReportContext(null)}>
           <form className="report-dialog" role="dialog" aria-modal="true" aria-labelledby="report-title" onSubmit={submitReport}>
@@ -6182,6 +6182,7 @@ function CoachOnboarding({
     setBusy(true)
     const payload = {
       ...values,
+      area: values.area ? JSON.parse(String(values.area)) : null,
       mode,
       years_experience: Number(values.years_experience),
       languages,
@@ -6316,7 +6317,7 @@ function CoachOnboarding({
         </fieldset>
 
         <div className="coach-profile-grid">
-          <CityAutocompleteField initialValue={current?.city || accountProfile?.city || ''} />
+          <CityAutocompleteField professional={current ?? {}} initialValue={current?.city || accountProfile?.city || ''} />
           <label>
             Otros idiomas (opcional)
             <input
@@ -7519,17 +7520,28 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       toast.error(error instanceof Error ? error.message : 'No se pudo cambiar el acceso')
     }
   }
-  const updateReport = async (id: string, status: 'reviewing' | 'resolved' | 'dismissed') => {
+  const [reportFilter, setReportFilter] = useState('active')
+  const [savingReport, setSavingReport] = useState<string | null>(null)
+  const openReports = reports.filter(item => !item.archived_at && ['open', 'reviewing'].includes(item.status))
+  const visibleReports = reportFilter === 'active' ? openReports : reports.filter(item =>
+    reportFilter === 'archived' ? item.archived_at : !item.archived_at && item.status === reportFilter)
+  const reportActions = {
+    reviewing: 'Denuncia en revisión', dismissed: 'Denuncia descartada', resolved: 'Denuncia resuelta',
+    archived: 'Denuncia archivada', restore: 'Denuncia restaurada',
+  }
+  const updateReport = async (id: string, status: keyof typeof reportActions) => {
+    if (savingReport) return
+    setSavingReport(id)
     try {
       const row = await api<any>(`/api/v1/admin/reports/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status, resolution_note: reportNotes[id] || '' }),
+        body: JSON.stringify({ status, resolution_note: reportNotes[id] }),
       })
       setReports((items) => items.map((item) => (item.id === id ? { ...item, ...row } : item)))
-      toast.success(status === 'resolved' ? 'Denuncia resuelta' : status === 'dismissed' ? 'Denuncia descartada' : 'Denuncia en revisión')
+      toast.success(reportActions[status])
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar la denuncia')
-    }
+    } finally { setSavingReport(null) }
   }
   const createSanction = async (event: FormEvent<HTMLFormElement>, report: any) => {
     event.preventDefault()
@@ -7737,14 +7749,24 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
           ) : (
             <>
               <div className="moderation-summary">
-                <div><span><Flag aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'open').length}</strong><small>Denuncias nuevas</small></div>
-                <div><span><ShieldAlert aria-hidden="true" /></span><strong>{reports.filter((item) => item.status === 'reviewing').length}</strong><small>En revisión</small></div>
+                <div><span><Flag aria-hidden="true" /></span><strong>{openReports.filter((item) => item.status === 'open').length}</strong><small>Denuncias nuevas</small></div>
+                <div><span><ShieldAlert aria-hidden="true" /></span><strong>{openReports.filter((item) => item.status === 'reviewing').length}</strong><small>En revisión</small></div>
                 <div><span><Ban aria-hidden="true" /></span><strong>{activeSanctions.length}</strong><small>Medidas activas</small></div>
               </div>
               <div className="moderation-layout">
                 <div className="report-queue">
-                  <header><h2>Denuncias de usuarios</h2><span>{reports.length} casos</span></header>
-                  {reports.map((item) => (
+                  <header><h2>Denuncias de usuarios</h2><span aria-live="polite">{visibleReports.length} {visibleReports.length === 1 ? 'caso' : 'casos'}</span></header>
+                  <label className="report-filter">Mostrar
+                    <select value={reportFilter} onChange={event => setReportFilter(event.target.value)}>
+                      <option value="active">Activas ({openReports.length})</option>
+                      <option value="open">Nuevas</option>
+                      <option value="reviewing">En revisión</option>
+                      <option value="resolved">Resueltas</option>
+                      <option value="dismissed">Descartadas</option>
+                      <option value="archived">Archivadas</option>
+                    </select>
+                  </label>
+                  {visibleReports.map((item) => (
                     <article className={`moderation-report status-${item.status}`} key={item.id}>
                       <header>
                         <div className="report-identities">
@@ -7762,7 +7784,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                         <small className="report-date">Recibida el {new Date(item.created_at).toLocaleString('es-ES')}</small>
                       </div>
                       {(item.sanctions || []).length > 0 && <div className="report-measures">{item.sanctions.map((sanction: ModerationSanction) => <span className={sanction.revoked_at ? 'revoked' : ''} key={sanction.id}><ShieldCheck aria-hidden="true" /> {sanctionLabels[sanction.kind]}, hasta {new Date(sanction.expires_at).toLocaleDateString('es-ES')}</span>)}</div>}
-                      {item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
+                      {!item.archived_at && item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
                         <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
                           <strong>Aplicar restricción temporal</strong>
                           <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
@@ -7771,13 +7793,22 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                           <Button type="submit">Aplicar medida</Button>
                         </form>
                       )}
-                      <div className="report-resolution">
-                        <label>Nota interna<textarea value={reportNotes[item.id] ?? item.resolution_note ?? ''} onChange={(event) => setReportNotes((notes) => ({ ...notes, [item.id]: event.target.value }))} rows={2} maxLength={1200} placeholder="Conclusión de la revisión, evidencias o criterio aplicado…" /></label>
-                        <div><button onClick={() => updateReport(item.id, 'reviewing')}>Marcar en revisión</button><button onClick={() => updateReport(item.id, 'dismissed')}>Descartar</button><button className="primary-action" onClick={() => updateReport(item.id, 'resolved')}>Resolver caso</button></div>
+                      <div className="report-resolution" aria-busy={savingReport === item.id}>
+                        <label>Nota interna<textarea disabled={savingReport === item.id} value={reportNotes[item.id] ?? item.resolution_note ?? ''} onChange={(event) => setReportNotes((notes) => ({ ...notes, [item.id]: event.target.value }))} rows={2} maxLength={1200} placeholder="Conclusión de la revisión, evidencias o criterio aplicado…" /></label>
+                        <div>
+                          {item.archived_at ? <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'restore')}>Restaurar</button> : <>
+                            {item.status !== 'reviewing' && <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'reviewing')}>{item.status === 'open' ? 'Marcar en revisión' : 'Reabrir'}</button>}
+                            {['open', 'reviewing'].includes(item.status) && <>
+                              <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'dismissed')}>Descartar</button>
+                              <button disabled={!!savingReport} className="primary-action" onClick={() => updateReport(item.id, 'resolved')}>Resolver caso</button>
+                            </>}
+                            <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'archived')}>Archivar</button>
+                          </>}
+                        </div>
                       </div>
                     </article>
                   ))}
-                  {!reports.length && <Empty title="No hay denuncias." copy="Los avisos enviados desde los chats aparecerán aquí." />}
+                  {!visibleReports.length && <Empty title="No hay denuncias en esta vista." copy="Puedes consultar los demás casos cambiando el filtro." />}
                 </div>
                 <aside className="active-sanctions-panel">
                   <header><h2>Medidas vigentes</h2><span>{activeSanctions.length}</span></header>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -160,8 +161,16 @@ def rank_coaches(
                 failed_filters.add("formato")
 
         if city_applies:
-            if coach.city.casefold() == (request.city or "").casefold():
-                reasons.append("En tu zona")
+            if normalize_matching_text(coach.city) == normalize_matching_text(request.city or ""):
+                if request.near and coach.area and coach.mode != ServiceMode.online:
+                    lat1, lat2 = math.radians(request.near.latitude), math.radians(coach.area.latitude)
+                    delta = math.radians(coach.area.longitude - request.near.longitude)
+                    hav = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(delta / 2) ** 2
+                    distance = round(12742 * math.asin(math.sqrt(min(1.0, hav))), 1)
+                    coach = coach.model_copy(update={"distance_km": distance})
+                    reasons.append("Cerca de la zona elegida" if distance < 1 else f"A unos {distance:g} km")
+                else:
+                    reasons.append("En el mismo municipio" if request.near else "En tu zona")
             else:
                 failed_filters.add("zona")
 
@@ -199,6 +208,8 @@ def rank_coaches(
     for offer in eligible:
         best_by_coach.setdefault(offer.coach.id, offer)
     ordered = rotate_ties(list(best_by_coach.values()), request.search_session_id, config.rotation_margin)
+    if request.near and city_applies:
+        ordered.sort(key=lambda offer: offer.coach.distance_km if offer.coach.distance_km is not None else math.inf)
     return MatchResponse(
         items=[offer.coach for offer in ordered],
         relaxed_filter=relaxed_filter,

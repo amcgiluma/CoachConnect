@@ -261,6 +261,7 @@ export function OperationalProfileContent({
 export function ClientOperationalProfileModal({
   clientId,
   clientName,
+  chatProfile,
   requestSummary,
   canDecide = false,
   onAccept,
@@ -269,6 +270,7 @@ export function ClientOperationalProfileModal({
 }: {
   clientId: string
   clientName?: string
+  chatProfile?: { display_name: string; avatar_url?: string | null }
   requestSummary?: string
   canDecide?: boolean
   onAccept?: () => void
@@ -324,7 +326,7 @@ export function ClientOperationalProfileModal({
       >
         <header className="cpv-dialog-head">
           <div>
-            <h2 id="cpv-op-modal-title">Perfil operativo</h2>
+            <h2 id="cpv-op-modal-title">{chatProfile ? 'Perfil de cliente' : 'Perfil operativo'}</h2>
             {requestSummary && <p className="cpv-dialog-context">{requestSummary}</p>}
           </div>
           <button
@@ -342,6 +344,12 @@ export function ClientOperationalProfileModal({
             <div className="cpv-loading" role="status">
               <LoaderCircle size={18} className="spin" aria-hidden="true" />
               <span>Cargando perfil operativo…</span>
+            </div>
+          ) : error && chatProfile ? (
+            <div className="chat-client-summary">
+              {chatProfile.avatar_url && <img src={chatProfile.avatar_url} alt="" />}
+              <h3>{chatProfile.display_name}</h3>
+              <p>{error}</p>
             </div>
           ) : error ? (
             <div className="cpv-error" role="alert">

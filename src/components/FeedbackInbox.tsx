@@ -12,15 +12,20 @@ type FeedbackItem = {
   kind: 'problem' | 'suggestion'
   message: string
   contact_email: string | null
+  author_id?: string | null
+  author?: { display_name: string } | null
+  reply?: string | null
+  replied_at?: string | null
   status: Status
   linked_poll_id?: string | null
   created_at: string
 }
 
-type FeedbackPage = { items: FeedbackItem[]; next_before: number | null }
+type FeedbackPage = { cooldown_minutes: number; items: FeedbackItem[]; next_before: number | null }
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' })
 
 export function FeedbackInbox() {
+  const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [filter, setFilter] = useState<Status | ''>('')
   const [before, setBefore] = useState<number | null>(null)
   const [page, setPage] = useState<FeedbackPage | null>(null)
@@ -67,6 +72,33 @@ export function FeedbackInbox() {
     }
   }
 
+  const replyTo = async (id: number) => {
+    const reply = drafts[id]?.trim()
+    if (!reply || savingId !== null) return
+    setSavingId(id)
+    try {
+      const saved = await api<Pick<FeedbackItem, 'reply' | 'replied_at'>>(`/api/v1/admin/product-feedback/${id}/reply`, {
+        method: 'POST', body: JSON.stringify({ reply }),
+      })
+      setPage(current => current && { ...current, items: current.items.map(item => item.id === id ? { ...item, ...saved } : item) })
+      toast.success('Respuesta publicada en la cuenta del usuario')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo enviar la respuesta.')
+    } finally { setSavingId(null) }
+  }
+
+  const saveCooldown = async (minutes: number) => {
+    setSavingId(0)
+    try {
+      const saved = await api<{ cooldown_minutes: number }>('/api/v1/admin/feedback-settings', {
+        method: 'PUT', body: JSON.stringify({ cooldown_minutes: minutes }),
+      })
+      setPage(current => current && { ...current, ...saved })
+      toast.success('Tiempo de espera guardado')
+    } catch { toast.error('No se pudo guardar el tiempo de espera.') }
+    finally { setSavingId(null) }
+  }
+
   return (
     <section className="feedback-inbox" aria-labelledby="feedback-inbox-title">
       <header>
@@ -86,6 +118,16 @@ export function FeedbackInbox() {
           </select>
         </label>
       </header>
+      {page && <details className="feedback-limit">
+        <summary>Tiempo entre envíos por cuenta · {page.cooldown_minutes} min</summary>
+        <form onSubmit={event => {
+          event.preventDefault()
+          void saveCooldown(Number(new FormData(event.currentTarget).get('minutes')))
+        }}>
+          <label>Minutos de espera<input name="minutes" type="number" min={1} max={10080} required defaultValue={page.cooldown_minutes} disabled={savingId !== null} /></label>
+          <Button type="submit" disabled={savingId !== null}>Guardar</Button>
+        </form>
+      </details>}
       {error && (
         <div>
           <p role="alert">No se pudieron cargar los mensajes.</p>
@@ -101,6 +143,7 @@ export function FeedbackInbox() {
               <div>
                 <h3>{item.kind === 'problem' ? 'Problema' : 'Sugerencia'}</h3>
                 <time dateTime={item.created_at}>{dateFormat.format(new Date(item.created_at))}</time>
+                <p><strong>{item.author?.display_name || (item.author_id ? 'Cuenta registrada' : 'Envío antiguo sin cuenta vinculada')}</strong></p>
                 <p>{item.message}</p>
                 {item.kind === 'suggestion' && (
                   <p>
@@ -112,6 +155,21 @@ export function FeedbackInbox() {
                 {item.contact_email && (
                   <a href={`mailto:${encodeURIComponent(item.contact_email).replace('%40', '@')}`}>{item.contact_email}</a>
                 )}
+                {item.reply ? <div className="feedback-response">
+                  <strong>Respuesta enviada</strong>
+                  {item.replied_at && <time dateTime={item.replied_at}>{dateFormat.format(new Date(item.replied_at))}</time>}
+                  <p>{item.reply}</p>
+                </div> : item.author_id && <details className="feedback-compose">
+                  <summary>Responder</summary>
+                  <form onSubmit={event => { event.preventDefault(); void replyTo(item.id) }}>
+                    <label>Respuesta para {item.author?.display_name || 'el usuario'}
+                      <textarea required maxLength={2000} rows={3} value={drafts[item.id] ?? ''} disabled={savingId === item.id}
+                        onChange={event => setDrafts({ ...drafts, [item.id]: event.target.value })} />
+                    </label>
+                    <small>La respuesta aparecerá en el apartado Feedback de su cuenta.</small>
+                    <Button type="submit" disabled={savingId !== null || !drafts[item.id]?.trim()}>Enviar respuesta</Button>
+                  </form>
+                </details>}
               </div>
               <label>
                 Estado

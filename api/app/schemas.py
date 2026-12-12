@@ -29,7 +29,13 @@ class Category(BaseModel):
     image_hidden: bool = False
 
 
+class AreaPoint(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
 class MatchRequest(BaseModel):
+    near: AreaPoint | None = None
     category: str
     subcategory: str | None = None
     mode: ServiceMode | None = None
@@ -104,6 +110,8 @@ class PublicMilestone(BaseModel):
 
 
 class CoachSummary(BaseModel):
+    area: AreaPoint | None = None
+    distance_km: float | None = None
     id: str
     name: str
     avatar_url: str | None = None
@@ -166,13 +174,18 @@ class ProductFeedbackCreateRequest(BaseModel):
     submission_id: UUID4
     kind: Literal["problem", "suggestion"]
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
-    contact_email: Annotated[
-        str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
-    ] | None = None
 
 
 class ProductFeedbackUpdateRequest(BaseModel):
     status: ProductFeedbackStatus
+
+
+class FeedbackReplyRequest(BaseModel):
+    reply: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class FeedbackSettings(BaseModel):
+    cooldown_minutes: int = Field(ge=1, le=10080)
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -221,6 +234,7 @@ class CoachSocialLinks(BaseModel):
 
 
 class CoachOnboardingRequest(BaseModel):
+    area: AreaPoint | None = None
     display_name: str = Field(min_length=2, max_length=80)
     headline: str = Field(min_length=5, max_length=120)
     bio: str = Field(min_length=20, max_length=1200)
@@ -438,7 +452,13 @@ class ConversationCreateRequest(BaseModel):
     coach_id: str
 
 
+class MessageReceiptRequest(BaseModel):
+    message_ids: list[UUID] = Field(min_length=1, max_length=200)
+    read: bool = False
+
+
 class MessageCreateRequest(BaseModel):
+    client_id: UUID4 | None = None
     body: str = Field(default="", max_length=4000)
     attachment_path: str | None = Field(default=None, max_length=500)
 
@@ -614,7 +634,7 @@ class AdminSanctionRevokeRequest(BaseModel):
 
 
 class AdminReportUpdateRequest(BaseModel):
-    status: Literal["reviewing", "resolved", "dismissed"]
+    status: Literal["reviewing", "resolved", "dismissed", "archived", "restore"]
     resolution_note: str = Field(default="", max_length=1200)
 
 

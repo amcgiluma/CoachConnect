@@ -67,6 +67,7 @@ export type SearchPayload = {
   category: string
   subcategory?: string | null
   city?: string | null
+  near?: { latitude: number; longitude: number }
   mode?: string
   format?: 'individual' | 'group'
   max_price?: number
@@ -84,6 +85,7 @@ export function searchCacheKey(payload: SearchPayload) {
     category: payload.category,
     subcategory: payload.subcategory || null,
     city: payload.city || null,
+    near: payload.near ?? null,
     mode: payload.mode || null,
     format: payload.format || null,
     max_price: payload.max_price ?? null,

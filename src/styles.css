@@ -4003,3 +4003,59 @@ button.calendar-event:hover, button.calendar-event:focus-visible { outline: 1px 
     grid-template-columns: 1fr;
   }
 }
+
+.help-dialog, .feedback-inbox-item, .feedback-limit { border-radius:16px; }
+.help-dialog :is(textarea, select), .feedback-inbox :is(textarea, select, input) { border-radius:8px; }
+.help-dialog fieldset p, .feedback-access p, .feedback-compose small { line-height:1.55; color:var(--muted); overflow-wrap:anywhere; }
+.feedback-inbox-item, .feedback-limit { border:1px solid var(--line); padding:16px; }
+.feedback-limit { margin-bottom:16px; }
+.feedback-compose, .feedback-response { margin-top:16px; }
+.feedback-inbox summary { cursor:pointer; font-size:14px; font-weight:600; padding-block:6px; }
+.feedback-inbox form { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin-top:12px; }
+.feedback-compose form { display:grid; justify-items:start; }
+.feedback-compose label { width:100%; min-width:0; }
+.feedback-inbox :is(textarea,input) { width:100%; color:var(--ink); background:var(--control-fill); border:1px solid var(--control-border); padding:10px; font:400 16px var(--body); }
+.feedback-response { display:grid; gap:6px; padding:14px; border-left:3px solid var(--success-line); background:var(--success-surface); border-radius:6px; font-size:14px; }
+.feedback-response p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.feedback-response time { color:var(--muted); font-size:12px; }
+.report-filter { display:flex; align-items:center; gap:12px; font-size:14px; padding:12px; }
+.report-filter select { background:var(--control-fill); color:var(--ink); padding:10px; border:1px solid var(--control-border); border-radius:8px; }
+.report-resolution > div { flex-wrap:wrap; }
+.report-resolution > div button { min-height:40px; font-size:12px; }
+.report-body p, .report-identities strong { overflow-wrap:anywhere; }
+
+.inbox { border-radius:16px; overflow:hidden; grid-template-columns:minmax(210px,28%) minmax(0,1fr); }
+.inbox > aside { max-height:590px; overflow:auto; min-width:0; }
+.inbox > aside > button { border-radius:10px; min-height:60px; }
+.inbox > aside > button:hover { background:var(--surface-hover); }
+.inbox > aside > button.active { background:var(--success-surface); }
+.inbox > aside strong, .conversation-actions strong { font-size:14px; }
+.inbox .avatar img, .chat-client-summary img { width:100%; height:100%; object-fit:cover; border-radius:50%; }
+.chat-client-summary img { width:80px; height:80px; }
+.conversation { display:flex; flex-direction:column; height:clamp(450px,70dvh,590px); }
+.conversation .chat-messages { flex:1; min-height:0; background:var(--bg); }
+.conversation-actions { flex-wrap:wrap; }
+.chat-identity { display:flex; gap:10px; align-items:center; min-width:0; text-align:left; background:none; border:0; color:var(--ink); padding:0; }
+.chat-identity span:last-child { display:grid; gap:4px; overflow-wrap:anywhere; }
+.chat-identity small, .chat-action { font-size:12px; }
+.chat-identity small { color:var(--muted); }
+.chat-identity:hover small { text-decoration:underline; }
+.inbox .message { border-radius:14px; font-size:14px; overflow-wrap:anywhere; white-space:pre-wrap; padding:10px 14px; }
+.inbox .message.incoming { border-bottom-left-radius:3px; background:var(--surface); }
+.inbox .message.outgoing { border-bottom-right-radius:3px; background:var(--success-surface); color:var(--ink); }
+.inbox .message small { justify-self:end; color:var(--muted); font-size:11px; }
+.retry-message { border:0; background:none; text-decoration:underline; color:var(--danger-ink); padding:6px; }
+.inbox .chat-composer input { min-width:0; font-size:16px; }
+.inbox .chat-composer button { border-radius:50%; flex:none; }
+@media (max-width:900px) {
+  .inbox { grid-template-columns:minmax(0,1fr); min-height:0; }
+  .inbox > aside { max-height:148px; display:block; border-right:0; border-bottom:1px solid var(--line); }
+  .inbox > aside > button { width:100%; min-width:0; padding:8px; }
+  .conversation-actions { padding:10px; gap:8px; }
+  .conversation .chat-messages { padding:12px; }
+  .conversation-actions > div { flex-wrap:wrap; }
+}
+.inbox .message-report-button { left:auto; right:-28px; }
+@media (hover:none) {
+  .inbox .message-report-button { opacity:1; }
+}

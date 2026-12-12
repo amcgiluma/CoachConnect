@@ -39,6 +39,8 @@ type MyReviewRecord = {
 }
 
 type MyProductFeedbackRecord = {
+  reply?: string | null
+  replied_at?: string | null
   id: number
   kind: 'problem' | 'suggestion'
   message: string
@@ -276,6 +278,9 @@ export function AccountFeedbackPanel({
 
   useEffect(() => {
     void load(false)
+    const refresh = () => { void load(true) }
+    window.addEventListener('coachconnect:product-feedback-sent', refresh)
+    return () => window.removeEventListener('coachconnect:product-feedback-sent', refresh)
   }, [load])
 
   return (
@@ -379,6 +384,11 @@ export function AccountFeedbackPanel({
                   </span>
                 </div>
                 <p className="account-record-body">{item.message}</p>
+                {item.reply && <div className="feedback-response">
+                  <strong>Respuesta de CoachConnect</strong>
+                  {item.replied_at && <time dateTime={item.replied_at}>{formatDate(item.replied_at, true)}</time>}
+                  <p>{item.reply}</p>
+                </div>}
                 <footer className="account-record-foot">
                   <time dateTime={item.created_at}>{formatDate(item.created_at, true)}</time>
                   {item.linked_poll_id && (

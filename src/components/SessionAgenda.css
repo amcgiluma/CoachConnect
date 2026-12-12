@@ -1,0 +1,64 @@
+.session-agenda { container-type:inline-size; min-width:0; margin-bottom:28px; background:var(--surface); border:1px solid var(--line); border-radius:16px; }
+.session-agenda header, .booking-list .section-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.session-agenda header { padding:16px; }
+.session-agenda h3 { margin:0 auto 0 0; font:700 20px var(--display); letter-spacing:-.04em; }
+.session-agenda h3::first-letter { text-transform:uppercase; }
+.session-agenda header button, .booking-list .calendar-view-tabs button { font-size:12px; min-height:40px; }
+.session-agenda header button:first-child, .booking-list .calendar-view-tabs button:first-child { border-radius:10px 0 0 10px; }
+.session-agenda header button:last-child, .booking-list .calendar-view-tabs button:last-child { border-radius:0 10px 10px 0; }
+.agenda-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-top:1px solid var(--line); }
+.agenda-grid article { min-width:0; }
+.agenda-grid article + article { border-inline-start:1px solid var(--line); }
+.agenda-date { display:flex; flex-direction:column; align-items:center; gap:4px; background:none; border:0; padding:10px 0; width:100%; font-size:12px; text-transform:capitalize; color:var(--muted); }
+.agenda-date strong { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; font:700 18px var(--display); color:var(--ink); }
+.agenda-date[aria-current] strong { background:var(--acid); color:var(--on-acid); }
+.agenda-date i { display:none; }
+.agenda-date:hover, .session-agenda header button:not(.active):hover { background:var(--surface-hover); }
+.agenda-events { display:grid; gap:6px; padding:4px 6px 12px; }
+.agenda-events button { display:grid; gap:4px; text-align:left; color:var(--ink); border:0; border-left:3px solid var(--success-line); background:var(--success-surface); border-radius:8px; padding:10px 8px; font-size:12px; overflow-wrap:anywhere; }
+.agenda-events button:is([data-status=cancelled],[data-status=refunded],[data-status=completed]) { background:var(--surface-muted); border-color:var(--control-border); color:var(--muted); }
+.agenda-events button:is([data-status=disputed],[data-status=pending_payment],[data-status=awaiting_coach]) { background:var(--warning-surface); border-color:var(--warning-line); }
+.agenda-events button:hover { outline:1px solid var(--control-border); }
+.agenda-events time { font-weight:700; font-variant-numeric:tabular-nums; }
+.agenda-events small { font-size:11px; }
+.agenda-empty { text-align:center; font-size:14px; color:var(--muted); margin:0; padding:16px; }
+.agenda-month article { border-top:1px solid var(--line); }
+.agenda-month .adjacent { background:var(--surface-muted); }
+.agenda-month .adjacent strong { color:var(--muted); }
+.agenda-month .agenda-events button > :is(span,small), .agenda-month time span { display:none; }
+.agenda-day { grid-template-columns:1fr; }
+.agenda-day .agenda-events button { padding:14px; font-size:14px; }
+.booking-list, .booking-day-group, .booking-row > * { min-width:0; overflow-wrap:anywhere; }
+.booking-list .section-title { justify-content:space-between; }
+.booking-list .booking-day-heading { font:600 14px var(--display); text-transform:none; }
+.booking-list .booking-day-heading::first-letter { text-transform:uppercase; }
+.booking-list .booking-row { border-radius:12px; border:1px solid var(--line); gap:12px; }
+.booking-list .date-block span { font-size:14px; }
+@container (max-width: 760px) {
+  .session-agenda header { gap:8px; padding:12px; }
+  .session-agenda h3 { font-size:17px; }
+  .session-agenda .calendar-view-tabs { width:100%; }
+  .session-agenda header button { flex:1; padding-inline:6px; }
+  .agenda-grid:not(.agenda-day) article { display:contents; }
+  .agenda-grid:not(.agenda-day) .agenda-date { grid-row:1; padding-block:8px; }
+  .agenda-date strong { width:28px; height:28px; font-size:16px; }
+  .agenda-grid:not(.agenda-day) .agenda-date i { display:block; font:600 11px var(--mono); color:var(--success-ink); min-height:16px; }
+  .agenda-grid:not(.agenda-day) .agenda-date i:not(:empty) { border-radius:12px; background:var(--success-surface); min-width:20px; }
+  .agenda-grid.agenda-month article .agenda-date { grid-row:auto; border-top:1px solid var(--line); }
+  .agenda-month .adjacent .agenda-date { background:var(--surface-muted); }
+  .agenda-month .agenda-events, .agenda-week .agenda-events:not(:has(button)) { display:none; }
+  .agenda-week .agenda-events { grid-column:1/-1; padding:0 10px 8px; }
+  .agenda-week .agenda-events button, .agenda-day .agenda-events button { grid-template-columns:auto minmax(0,1fr); column-gap:12px; padding:12px; font-size:14px; }
+  .agenda-week .agenda-events time, .agenda-day .agenda-events time { grid-row:1/4; }
+  .agenda-events time span { display:block; font-weight:400; }
+  .agenda-week .agenda-events::before { content:attr(data-day); color:var(--muted); font-size:12px; padding:6px 0; }
+}
+@media (max-width:1100px) {
+  .booking-list .booking-row { grid-template-columns:minmax(56px,auto) minmax(0,1fr) auto; padding:12px; }
+  .booking-list .booking-actions { grid-column:1/-1; justify-content:flex-start; }
+}
+@container (min-width:761px) {
+  .agenda-week.populated article { display:grid; grid-row:1 / span var(--rows); grid-template-rows:subgrid; }
+  .agenda-week.populated .agenda-events { grid-row:2 / -1; grid-template-rows:subgrid; row-gap:0; }
+  .agenda-week.populated .agenda-events button { grid-row:var(--slot); align-self:start; margin-bottom:8px; }
+}

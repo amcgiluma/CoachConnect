@@ -23,6 +23,8 @@ export type CoachService = {
   availableStartTime?: string; availableEndTime?: string; requestBookingNoticeMinutes?: number; acceptanceWindowHours?: number
 }
 export type Coach = {
+  area?: { latitude: number; longitude: number } | null
+  distanceKm?: number | null
   id: string; name: string; initials: string; specialty: string; category: string; mode: Mode; city: string
   rating: number; reviews: number; price: number; response: string; nextSlot: string; verified: boolean
   featured?: boolean; featuredIcon?: string; risingStar?: boolean; risingStarIcon?: string; publicMilestones?: PublicMilestone[]; referralRecognitions?: PublicReferralRecognition[]

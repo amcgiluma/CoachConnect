@@ -140,10 +140,11 @@ function MapViewport({ positions }: { positions: [number, number][] }) {
   return null
 }
 
-export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coach: Coach) => void }) {
+export function CoachMap({ coaches, near, onCoach }: { near?: Coach['area']; coaches: Coach[]; onCoach: (coach: Coach) => void }) {
   const [geocoded, setGeocoded] = useState<Record<string, [number, number] | null>>({})
 
   const unknownCities = useMemo(() => {
+    if (near) return []
     const missing = new Set<string>()
     for (const coach of coaches) {
       if (!coach.city) continue
@@ -154,7 +155,7 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
       missing.add(coach.city.trim())
     }
     return [...missing]
-  }, [coaches, geocoded])
+  }, [coaches, geocoded, near])
 
   useEffect(() => {
     if (!unknownCities.length) return
@@ -192,6 +193,8 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
     const cityCounts = new Map<string, number>()
     return coaches
       .map((coach) => {
+        if (coach.area && coach.mode !== 'online') return { coach, position: [coach.area.latitude, coach.area.longitude] as [number, number] }
+        if (near) return null
         const key = coach.city ? normalizeCityKey(coach.city) : ''
         const base = lookupCityCoordinates(coach.city) ?? (key ? geocodeCache.get(key) ?? geocoded[key] ?? null : null)
         if (!base) return null
@@ -203,9 +206,13 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
         return { coach, position }
       })
       .filter((item): item is { coach: Coach; position: [number, number] } => item !== null)
-  }, [coaches, geocoded])
+  }, [coaches, geocoded, near])
 
-  const positions = useMemo(() => markers.map((item) => item.position), [markers])
+  const positions = useMemo(() => {
+    const points = markers.map(item => item.position)
+    if (near) points.unshift([near.latitude, near.longitude])
+    return points
+  }, [markers, near])
   const initialCenter = positions[0] || SPAIN_CENTER
   const initialZoom = positions.length === 1 ? 11 : 6
 
@@ -214,6 +221,9 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
       <MapContainer center={initialCenter} zoom={initialZoom} scrollWheelZoom className="leaflet-map">
         <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
         <MapViewport positions={positions} />
+        {near && <CircleMarker center={[near.latitude, near.longitude]} radius={9} pathOptions={{ color: 'var(--info-ink)', fillOpacity: 0.8 }}>
+          <Popup>Zona de búsqueda</Popup>
+        </CircleMarker>}
         {markers.map(({ coach, position }) => (
           <CircleMarker key={coach.id} center={position} radius={13} pathOptions={{ color: 'var(--on-acid)', fillColor: 'var(--acid)', fillOpacity: 1, weight: 3 }}>
             <Popup>
@@ -230,7 +240,7 @@ export function CoachMap({ coaches, onCoach }: { coaches: Coach[]; onCoach: (coa
         ))}
       </MapContainer>
       <p className="privacy-map-note">
-        {markers.length
+        {near && !markers.length ? 'Solo se muestra la zona de búsqueda. Los entrenadores no han indicado una zona concreta.' : markers.length
           ? 'Ubicación aproximada. La dirección exacta solo se comparte tras reservar.'
           : 'No hay entrenamientos con ubicación física en estos resultados.'}
       </p>

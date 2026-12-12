@@ -7,16 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
-test('envía feedback desde la cabecera sin sesión y conserva el mensaje si falla', async ({ page }) => {
-  const submissions: unknown[] = []
-  await page.route('**/api/v1/product-feedback', async (route) => {
-    expect(route.request().headers().authorization).toBeUndefined()
-    submissions.push(route.request().postDataJSON())
-    await route.fulfill(submissions.length === 1
-      ? { status: 503, json: { detail: 'No disponible' } }
-      : { json: { received: true } })
-  })
-
+test('pide iniciar sesión antes de enviar feedback', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible()
   const help = page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Ayuda' })
   await expect(help).toBeInViewport({ ratio: 1 })
@@ -28,20 +19,9 @@ test('envía feedback desde la cabecera sin sesión y conserva el mensaje si fal
   await expect(help).toBeFocused()
   await help.press('Enter')
 
-  const message = 'No puedo entrar en mi cuenta.'
-  await expect(dialog.getByRole('option', { name: 'Quiero sugerir una mejora' })).toHaveAttribute('disabled', '')
-  await expect(dialog.getByText('Inicia sesión para enviar una sugerencia.')).toBeVisible()
-  await dialog.getByLabel('Mensaje', { exact: true }).fill(message)
-  await dialog.getByRole('button', { name: 'Enviar mensaje' }).click()
-  await expect(dialog.getByRole('alert')).toContainText('No se pudo enviar')
-  await expect(dialog.getByLabel('Mensaje', { exact: true })).toHaveValue(message)
-  await dialog.getByRole('button', { name: 'Reintentar envío' }).click()
-  await expect(dialog.getByRole('status')).toContainText('Hemos recibido tu mensaje')
-  expect(submissions).toEqual([
-    { submission_id: expect.any(String), kind: 'problem', message, contact_email: null },
-    submissions[0],
-  ])
-  await dialog.getByRole('button', { name: 'Cerrar' }).click()
+  await expect(dialog.getByText('Inicia sesión para comunicar un problema o sugerir una mejora.')).toBeVisible()
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Entrar' }).click()
   await expect(dialog).toBeHidden()
 })
 
@@ -50,6 +30,7 @@ test('conserva el cuestionario y los resultados al recargar', async ({ page }) =
   await page.getByRole('radio', { name: /fitness (?:&|y) fuerza/i }).click()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await page.getByRole('button', { name: /musculación/i }).click()
+  await page.getByRole('button', { name: 'Individual', exact: true }).click()
   await page.reload()
   await expect(page.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeVisible()
   await page.getByRole('button', { name: /online/i }).click()
@@ -253,6 +234,7 @@ test('omite objetivos y acepta cualquier ubicación', async ({ page }) => {
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await expect(page.getByLabel(/especialidad elegida: artes marciales/i).locator('img')).toHaveAttribute('src', '/images/categories/martial.webp')
   await page.getByRole('button', { name: /muay thai/i }).click()
+  await page.getByRole('button', { name: 'Individual', exact: true }).click()
   await expect(page.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeVisible()
   await page.getByRole('button', { name: /^presencial$/i }).click()
   await page.getByLabel(/ciudad, municipio, barrio o código postal/i).fill('Granada')
@@ -265,6 +247,7 @@ test('omite la ubicación cuando la modalidad es online', async ({ page }) => {
   await page.getByRole('radio', { name: /danza y movimiento/i }).click()
   await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
   await page.getByRole('button', { name: /danza urbana/i }).click()
+  await page.getByRole('button', { name: 'Individual', exact: true }).click()
   await page.getByRole('button', { name: /^online$/i }).click()
   await expect(page.getByRole('heading', { name: /qué presupuesto tienes/i })).toBeVisible()
   await expect(page.getByRole('heading', { name: /dónde quieres entrenar/i })).toHaveCount(0)
@@ -322,7 +305,7 @@ test('mantiene la posición móvil al avanzar entre preguntas', async ({ page },
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   await lastOption.click()
 
-  await expect(page.getByRole('heading', { name: /cómo quieres entrenar/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /prefieres entrenar solo/i })).toBeVisible()
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
 })
 
@@ -493,4 +476,26 @@ test('avanza por inactividad y se detiene al volver al selector', async ({ page 
   await page.clock.fastForward(12000)
   await expect(page.getByRole('radio', { name: 'Artes marciales', checked: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /avance automático/i })).toHaveCount(0)
+})
+
+test('busca por calle en Málaga sin incluir la dirección en la URL', async ({ page }) => {
+  await page.route('https://photon.komoot.io/api/**', route => route.fulfill({ status: 403 }))
+  await page.route('https://www.cartociudad.es/geocoder/api/geocoder/candidates?*', route => route.fulfill({ json: [
+    { id: '290670002872', type: 'callejero', address: 'CALLE MARQUES DE LARIOS, Málaga', muni: 'Málaga' },
+  ] }))
+  await page.route('https://www.cartociudad.es/geocoder/api/geocoder/find?*', route => route.fulfill({ json: { lat: 36.719409, lng: -4.421556 } }))
+  await page.route('**/api/v1/matching/search', route => route.fulfill({ json: { items: [] } }))
+  await page.getByRole('radio', { name: /artes marciales/i }).click()
+  await page.getByRole('button', { name: 'Buscar entrenadores' }).click()
+  await page.getByRole('button', { name: /muay thai/i }).click()
+  await page.getByRole('button', { name: 'Individual', exact: true }).click()
+  await page.getByRole('button', { name: 'Presencial', exact: true }).click()
+  await page.getByLabel(/calle, ciudad/i).fill('Calle Larios Málaga')
+  await page.getByRole('option', { name: /LARIOS.*Málaga/ }).click()
+  await page.getByRole('button', { name: /continuar con esta ubicación/i }).click()
+  await page.getByRole('button', { name: /flexible/i }).click()
+  const matching = page.waitForRequest(request => request.url().endsWith('/matching/search') && request.method() === 'POST')
+  await page.getByRole('button', { name: /español/i }).last().click()
+  expect((await matching).postDataJSON()).toMatchObject({ city: 'Málaga', near: { latitude: 36.719, longitude: -4.422 } })
+  expect(page.url()).not.toMatch(/larios|36.719/i)
 })
