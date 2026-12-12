@@ -3188,29 +3188,71 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
 const sessionTime = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
 const sessionStates: Record<string, string> = {
   pending_payment: 'Pago pendiente', awaiting_coach: 'Pendiente de aprobación', confirmed: 'Confirmada',
-  completed: 'Completada', cancelled: 'Cancelada', disputed: 'En revisión', refunded: 'Reembolsada',
+  completed: 'Completada', cancelled: 'Cancelada', disputed: 'En revisión', refunded: 'Reembolsada', no_show: 'No asistió',
 }
 
-export function SessionCalendar({ bookings, perspective, onSelect }: { bookings: BookingRecord[]; perspective: 'coach' | 'consumer'; onSelect: (booking: BookingRecord) => void }) {
-  const [view, setView] = useState<CalendarView>('week')
-  const [anchor, setAnchor] = useState(() => startOfDay(new Date()))
+export type CalendarExceptionRecord = {
+  id: string
+  starts_at: string
+  ends_at: string
+  available: boolean
+  label?: string | null
+}
+
+type AgendaEntry =
+  | { kind: 'booking'; starts_at: string; ends_at: string; booking: BookingRecord }
+  | { kind: 'exception'; starts_at: string; ends_at: string; exception: CalendarExceptionRecord }
+
+export function SessionCalendar({
+  bookings,
+  perspective,
+  onSelect,
+  exceptions = [],
+  view: controlledView,
+  onViewChange,
+  anchor: controlledAnchor,
+  onAnchorChange,
+  loading = false,
+  error,
+}: {
+  bookings: BookingRecord[]
+  perspective: 'coach' | 'consumer'
+  onSelect: (booking: BookingRecord) => void
+  exceptions?: CalendarExceptionRecord[]
+  view?: CalendarView
+  onViewChange?: (view: CalendarView) => void
+  anchor?: Date
+  onAnchorChange?: (anchor: Date) => void
+  loading?: boolean
+  error?: string
+}) {
+  const [internalView, setInternalView] = useState<CalendarView>('week')
+  const [internalAnchor, setInternalAnchor] = useState(() => startOfDay(new Date()))
+  const view = controlledView ?? internalView
+  const anchor = controlledAnchor ?? internalAnchor
+  const setView = onViewChange ?? setInternalView
+  const setAnchor = onAnchorChange ?? setInternalAnchor
   const days = calendarDaysFor(view, anchor)
   const today = new Date().toDateString()
-  const byDay = new Map<string, BookingRecord[]>()
-  for (const item of [...bookings].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))) {
-    const key = new Date(item.starts_at).toDateString()
+  const byDay = new Map<string, AgendaEntry[]>()
+  const entries: AgendaEntry[] = [
+    ...bookings.map((booking): AgendaEntry => ({ kind: 'booking', starts_at: booking.starts_at, ends_at: booking.ends_at, booking })),
+    ...exceptions.map((exception): AgendaEntry => ({ kind: 'exception', starts_at: exception.starts_at, ends_at: exception.ends_at, exception })),
+  ].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
+  for (const entry of entries) {
+    const key = new Date(entry.starts_at).toDateString()
     if (!byDay.has(key)) byDay.set(key, [])
-    byDay.get(key)!.push(item)
+    byDay.get(key)!.push(entry)
   }
-  const move = (direction: number) => setAnchor(current => view === 'month'
-    ? addMonths(current, direction) : addDays(current, direction * (view === 'week' ? 7 : 1)))
+  const move = (direction: number) => setAnchor(view === 'month'
+    ? addMonths(anchor, direction) : addDays(anchor, direction * (view === 'week' ? 7 : 1)))
   const openDay = (date: Date) => { setAnchor(date); setView('day') }
   const title = view === 'week'
     ? new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }).formatRange(days[0], days[6])
     : anchor.toLocaleDateString('es-ES', { day: view === 'day' ? 'numeric' : undefined, month: 'long', year: 'numeric' })
   const period = days.map(date => ({ date, items: byDay.get(date.toDateString()) ?? [] }))
   const hasSessions = period.some(day => day.items.length)
-  // Align equal start times across the week, reserving extra rows for simultaneous bookings.
+  // Align equal start times across the week, reserving extra rows for simultaneous entries.
   const rowKeys = period.map(({ items }) => {
     const counts = new Map<string, number>()
     return items.map(item => {
@@ -3234,36 +3276,58 @@ export function SessionCalendar({ bookings, perspective, onSelect }: { bookings:
           <button type="button" key={key} className={view === key ? 'active' : ''} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
       </div>
     </header>
-    <div className={`agenda-grid agenda-${view}${hasSessions ? " populated" : ""}`} style={{ '--rows': slots.length + 1 } as CSSProperties}>
-      {period.map(({ date, items }, day) => {
-        const label = date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
-        return <article key={date.getTime()} className={view === 'month' && date.getMonth() !== anchor.getMonth() ? 'adjacent' : ''}>
-          <button className="agenda-date" type="button" onClick={() => openDay(date)}
-            aria-current={date.toDateString() === today ? 'date' : undefined}
-            aria-label={`${label}, ${items.length === 1 ? '1 sesión' : items.length + ' sesiones'}`}>
-            <span>{date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}</span>
-            <strong>{date.getDate()}</strong>
-            <i aria-hidden="true">{items.length || ''}</i>
-          </button>
-          <div className="agenda-events" data-day={label}>
-            {items.map((item, index) => {
-              const name = item.coach_services?.name || 'Sesión'
-              const person = perspective === 'coach' ? item.profiles?.display_name || 'Cliente' : item.coach_profiles?.profiles?.display_name || 'Entrenador'
-              const status = sessionStates[item.status] ?? item.status
-              const time = sessionTime(item.starts_at)
-              return <button type="button" key={item.id} data-status={item.status} onClick={() => onSelect(item)}
-                style={view === 'week' ? { '--slot': slots.indexOf(rowKeys[day][index]) + 1 } as CSSProperties : undefined}
-                aria-label={`Ver detalles de ${name} con ${person}, ${label}, ${time}, ${status}`}>
-                <time dateTime={item.starts_at}>{time}<span> – {sessionTime(item.ends_at)}</span></time>
-                <strong>{name}</strong><span>{person}</span><small>{status}</small>
-              </button>
-            })}
-            {!items.length && <span className="sr-only">Sin sesiones</span>}
-          </div>
-        </article>
-      })}
-    </div>
-    {!hasSessions && <p className="agenda-empty">No tienes sesiones en este periodo.</p>}
+    {error && <p className="form-error agenda-error" role="alert">{error}</p>}
+    {loading ? <LoadingBlock label="Cargando el calendario" /> : <>
+      <div className={`agenda-grid agenda-${view}${hasSessions ? " populated" : ""}`} style={{ '--rows': slots.length + 1 } as CSSProperties}>
+        {period.map(({ date, items }, day) => {
+          const label = date.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+          const bookingsCount = items.filter(entry => entry.kind === 'booking').length
+          const exceptionsCount = items.length - bookingsCount
+          const daySummary = exceptionsCount === 0
+            ? (bookingsCount === 1 ? '1 sesión' : `${bookingsCount} sesiones`)
+            : bookingsCount === 0
+              ? (exceptionsCount === 1 ? '1 excepción' : `${exceptionsCount} excepciones`)
+              : `${bookingsCount === 1 ? '1 sesión' : `${bookingsCount} sesiones`}, ${exceptionsCount === 1 ? '1 excepción' : `${exceptionsCount} excepciones`}`
+          return <article key={date.getTime()} className={view === 'month' && date.getMonth() !== anchor.getMonth() ? 'adjacent' : ''}>
+            <button className="agenda-date" type="button" onClick={() => openDay(date)}
+              aria-current={date.toDateString() === today ? 'date' : undefined}
+              aria-label={`${label}, ${daySummary}`}>
+              <span>{date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}</span>
+              <strong>{date.getDate()}</strong>
+              <i aria-hidden="true">{items.length || ''}</i>
+            </button>
+            <div className="agenda-events" data-day={label}>
+              {items.map((entry, index) => {
+                const slotStyle = view === 'week' ? { '--slot': slots.indexOf(rowKeys[day][index]) + 1 } as CSSProperties : undefined
+                const time = sessionTime(entry.starts_at)
+                if (entry.kind === 'exception') {
+                  const item = entry.exception
+                  const titleText = item.label || (item.available ? 'Disponibilidad puntual' : 'Bloqueo')
+                  return <div className="agenda-entry agenda-exception" key={`exc-${item.id}`}
+                    data-exception={item.available ? 'available' : 'blocked'} style={slotStyle}>
+                    <time dateTime={item.starts_at}>{time}<span> – {sessionTime(item.ends_at)}</span></time>
+                    <strong>{titleText}</strong>
+                    <small>{item.available ? 'Disponible extra' : 'No disponible'}</small>
+                  </div>
+                }
+                const item = entry.booking
+                const name = item.coach_services?.name || 'Sesión'
+                const person = perspective === 'coach' ? item.profiles?.display_name || 'Cliente' : item.coach_profiles?.profiles?.display_name || 'Entrenador'
+                const status = sessionStates[item.status] ?? item.status
+                return <button type="button" className="agenda-entry" key={item.id} data-status={item.status} onClick={() => onSelect(item)}
+                  style={slotStyle}
+                  aria-label={`Ver detalles de ${name} con ${person}, ${label}, ${time}, ${status}`}>
+                  <time dateTime={item.starts_at}>{time}<span> – {sessionTime(item.ends_at)}</span></time>
+                  <strong>{name}</strong><span>{person}</span><small>{status}</small>
+                </button>
+              })}
+              {!items.length && <span className="sr-only">Sin sesiones</span>}
+            </div>
+          </article>
+        })}
+      </div>
+      {!hasSessions && <p className="agenda-empty">No tienes sesiones en este periodo.</p>}
+    </>}
   </section>
 }
 
@@ -7022,8 +7086,8 @@ function AvailabilityForm({
   const rangeKey = `${calendarView}:${rangeStart.toISOString()}`
   const cachedRange = store.calendarCache[rangeKey]
   const calendarBookings = (cachedRange?.bookings || []) as BookingRecord[]
-  const calendarExceptions = cachedRange?.exceptions || []
-  const calendarLoading = !cachedRange
+  const calendarExceptions = (cachedRange?.exceptions || []) as CalendarExceptionRecord[]
+  const calendarLoading = !cachedRange && !calendarError
 
   useEffect(() => {
     void store
@@ -7106,35 +7170,20 @@ function AvailabilityForm({
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar')
     }
   }
-  const moveCalendar = (direction: number) =>
-    setCalendarDate((current) => (calendarView === 'month' ? addMonths(current, direction) : addDays(current, direction * (calendarView === 'week' ? 7 : 1))))
-  const calendarTitle =
-    calendarView === 'day'
-      ? calendarDate.toLocaleDateString('es-ES', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })
-      : calendarView === 'month'
-        ? calendarDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })
-        : `${visibleDays[0].toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}–${visibleDays[6].toLocaleDateString('es-ES', { day: '2-digit', month: 'long' })}`
-  const statusLabel: Record<string, string> = {
-    pending_payment: 'Pago pendiente',
-    confirmed: 'Confirmada',
-    completed: 'Completada',
-    cancelled: 'Cancelada',
-    no_show: 'No asistió',
-  }
   return <section className="agenda-manager">
     <div className="section-title"><h2 className="form-title">Agenda profesional</h2><button type="button" className={`status-toggle ${respondsNow ? 'active' : ''}`} aria-pressed={respondsNow} onClick={toggleRespondsNow}>{respondsNow && <span className="live-dot" aria-hidden="true" />} {respondsNow ? 'Respondo ahora' : 'Activar Responde ahora'}</button></div>
-    <section className={`week-calendar calendar-${calendarView}`} aria-label={`Calendario ${calendarView === 'day' ? 'diario' : calendarView === 'week' ? 'semanal' : 'mensual'} de sesiones`}>
-      <header><h3>{calendarTitle}</h3><div className="calendar-toolbar"><div className="calendar-view-tabs" role="group" aria-label="Visualización del calendario">{([['day', 'Día'], ['week', 'Semana'], ['month', 'Mes']] as const).map(([view, label]) => <button type="button" className={calendarView === view ? 'active' : ''} aria-pressed={calendarView === view} onClick={() => setCalendarView(view)} key={view}>{label}</button>)}</div><div className="calendar-controls"><button aria-label="Periodo anterior" onClick={() => moveCalendar(-1)}><ChevronLeft /></button><button onClick={() => setCalendarDate(startOfDay(new Date()))}>Hoy</button><button aria-label="Periodo siguiente" onClick={() => moveCalendar(1)}><ChevronRight /></button></div></div></header>
-      {calendarError && <p className="form-error" role="alert">{calendarError}</p>}
-      {calendarView === 'month' && <div className="calendar-weekday-row" aria-hidden="true">{['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map((day) => <span key={day}>{day}</span>)}</div>}
-      {calendarLoading ? <LoadingBlock label="Cargando el calendario" /> : <div className="week-grid">{visibleDays.map((date) => {
-        const outsideMonth = calendarView === 'month' && date.getMonth() !== calendarDate.getMonth()
-        const dayBookings = outsideMonth ? [] : calendarBookings.filter((item) => new Date(item.starts_at).toDateString() === date.toDateString())
-        const dayExceptions = outsideMonth ? [] : calendarExceptions.filter((item) => new Date(item.starts_at).toDateString() === date.toDateString())
-        const today = date.toDateString() === new Date().toDateString()
-        return <article className={`${today ? 'today' : ''} ${outsideMonth ? 'outside-month' : ''}`} key={date.toISOString()}><div className="week-day-head"><span>{date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}</span><strong>{date.getDate()}</strong></div><div className="week-events">{dayBookings.map((item) => <button type="button" className={`calendar-event status-${item.status.replaceAll('_', '-')}`} key={item.id} onClick={() => setSelectedBooking(item)} aria-label={`Ver detalles de ${item.coach_services?.name || 'la sesión'} con ${item.profiles?.display_name || 'el cliente'}`}><time>{new Date(item.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time><strong>{item.coach_services?.name || 'Sesión'}</strong><span>{item.profiles?.display_name || 'Cliente'}</span><small>{statusLabel[item.status] || item.status}</small></button>)}{dayExceptions.map((item) => <div className={`calendar-event ${item.available ? 'available-extra' : 'blocked'}`} key={item.id}><time>{new Date(item.starts_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time><strong>{item.label || (item.available ? 'Disponibilidad puntual' : 'Bloqueo')}</strong><small>{item.available ? 'Disponible extra' : 'No disponible'}</small></div>)}{!dayBookings.length && !dayExceptions.length && <span className="calendar-empty">Sin sesiones</span>}</div></article>
-      })}</div>}
-    </section>
+    <SessionCalendar
+      bookings={calendarBookings}
+      exceptions={calendarExceptions}
+      perspective="coach"
+      view={calendarView}
+      onViewChange={setCalendarView}
+      anchor={calendarDate}
+      onAnchorChange={setCalendarDate}
+      loading={calendarLoading}
+      error={calendarError}
+      onSelect={setSelectedBooking}
+    />
     <section className="availability-settings">
       <div><h3>Horario recurrente</h3><p>El horario de cada servicio se cruza con esta agenda general.</p></div>
       <div className="booking-policy-setting"><div><Clock3 aria-hidden="true" /><span><strong>Margen mínimo de reserva</strong><small>Se mostrará en tu perfil y se aplicará a todos tus servicios.</small></span></div><select aria-label="Margen mínimo de reserva" value={minBookingNotice} onChange={(event) => setMinBookingNotice(Number(event.target.value))}><option value="0">Sin margen mínimo</option><option value="30">30 minutos</option><option value="60">1 hora</option><option value="120">2 horas</option><option value="360">6 horas</option><option value="720">12 horas</option><option value="1440">1 día</option><option value="2880">2 días</option><option value="10080">1 semana</option></select></div>

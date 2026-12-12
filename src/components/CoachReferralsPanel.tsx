@@ -2,14 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import {
   Award,
-  Briefcase,
   Check,
+  ChevronDown,
   Copy,
   LoaderCircle,
   Pencil,
   ReceiptText,
   RefreshCw,
-  Users,
   Wallet,
   X,
 } from 'lucide-react'
@@ -60,6 +59,8 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
   const [savingCode, setSavingCode] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [levelsExpanded, setLevelsExpanded] = useState(false)
+  const [showAllCreditUses, setShowAllCreditUses] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -107,6 +108,15 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
   const config = state.config
   if (!coachProgram) return null
   const activeCoachCode = coachProgram.code ?? state.code
+  const qualifiedCount = coachProgram.total_qualified
+  const pendingCount = coachProgram.pending_count
+  const milestones = coachProgram.milestones ?? []
+  const nextMilestone = milestones.find((step) => !step.reached) ?? milestones.at(-1) ?? null
+  const allMilestonesReached = milestones.length > 0 && milestones.every((step) => step.reached)
+  const NextMilestoneIcon = nextMilestone ? getCatalogIcon(nextMilestone.icon_key, Award) : Award
+  const creditUses = coachProgram.recent_credit_uses
+  const creditUsesCompact = !showAllCreditUses && creditUses.length > 3
+  const visibleCreditUses = creditUsesCompact ? creditUses.slice(0, 3) : creditUses
 
   const LevelIcon = coachProgram.current_level
     ? getCatalogIcon(coachProgram.current_level.icon_key, Award)
@@ -151,9 +161,21 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
     }
   }
 
-  const copyCoachInviteLink = async () => {
+  const shareCoachInviteLink = async () => {
+    const link = buildShareUrl(`/entrenadores/${userId}`, activeCoachCode)
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Entrena conmigo en CoachConnect',
+          text: `Usa mi código ${activeCoachCode} en CoachConnect`,
+          url: link,
+        })
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
     try {
-      const link = buildShareUrl(`/entrenadores/${userId}`, activeCoachCode)
       await navigator.clipboard.writeText(link)
       setCopiedLink(true)
       toast.success('Enlace profesional copiado')
@@ -260,23 +282,23 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
         </div>
       </div>
 
-      <div className="coach-ref-share-card">
-        <div className="referral-card-main">
+      <div className="referral-card" aria-labelledby="coach-referral-card-title">
+        <div className="referral-card-hero">
           <div className="referral-card-title">
             <span className="referral-card-icon" aria-hidden="true">
               <IconGift size={18} stroke={1.9} />
             </span>
             <div>
-              <h3>Código de entrenador</h3>
+              <h3 id="coach-referral-card-title">Código de entrenador</h3>
               <p className="referral-card-explain">
                 Acumula crédito para reducir comisiones. Si invitas como cliente, tienes otro código en{' '}
                 {inRouter ? (
-                  <Link className="referral-cross-link" to="/cuenta/recompensas">
-                    Recompensas de cliente
+                  <Link className="referral-cross-link" to="/cuenta/invitaciones">
+                    Invitaciones de cliente
                   </Link>
                 ) : (
-                  <a className="referral-cross-link" href="/cuenta/recompensas">
-                    Recompensas de cliente
+                  <a className="referral-cross-link" href="/cuenta/invitaciones">
+                    Invitaciones de cliente
                   </a>
                 )}
                 .
@@ -284,32 +306,41 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
             </div>
           </div>
 
+          <button
+            type="button"
+            className="referral-primary-share"
+            onClick={shareCoachInviteLink}
+          >
+            {copiedLink ? <Check size={16} aria-hidden="true" /> : <IconShare2 size={16} stroke={1.9} aria-hidden="true" />}
+            <span>{copiedLink ? 'Enlace copiado' : 'Compartir enlace'}</span>
+          </button>
+        </div>
+
+        <div className="referral-code-bar">
           {!editing ? (
-            <div className="referral-code-controls">
-              <code className="referral-code-pill">{activeCoachCode}</code>
+            <>
+              <div className="referral-code-group">
+                <span className="referral-code-label">Tu código</span>
+                <code className="referral-code-pill">{activeCoachCode}</code>
+                <button
+                  type="button"
+                  className="referral-icon-btn"
+                  onClick={copyCode}
+                  aria-label="Copiar código"
+                  title="Copiar código"
+                >
+                  {copiedCode ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                </button>
+              </div>
               <button
                 type="button"
-                className="referral-icon-btn"
-                onClick={copyCode}
-                aria-label="Copiar código"
-                title="Copiar código"
-              >
-                {copiedCode ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-              </button>
-              <button
-                type="button"
-                className="referral-icon-btn"
+                className="referral-secondary-edit"
                 onClick={() => { setCodeDraft(stripReferralPrefix(activeCoachCode, 'coach')); setEditing(true) }}
-                aria-label="Personalizar código"
-                title="Personalizar código"
               >
-                <Pencil size={15} aria-hidden="true" />
+                <Pencil size={13} aria-hidden="true" />
+                <span>Personalizar código</span>
               </button>
-              <button type="button" className="referral-share-cta" onClick={copyCoachInviteLink}>
-                {copiedLink ? <Check size={15} aria-hidden="true" /> : <IconShare2 size={15} stroke={1.9} aria-hidden="true" />}
-                <span>{copiedLink ? 'Copiado' : 'Compartir enlace'}</span>
-              </button>
-            </div>
+            </>
           ) : (
             <form className="referral-edit-form" onSubmit={saveCustomCode}>
               <span className="referral-prefix-field">
@@ -340,75 +371,143 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
         </div>
 
         {config && (
-          <div className="ref-offers-strip" aria-label="Recompensas por invitación profesional">
-            <div className="ref-offer-chip">
-              <span className="ref-offer-icon" aria-hidden="true">
-                <Users size={15} />
-              </span>
-              <div className="ref-offer-copy">
-                <strong>
-                  Invita a un cliente: +{euroPrice.format(config.coach_to_client_referrer_cents / 100)} en comisiones para ti y +{euroPrice.format(config.coach_to_client_invited_cents / 100)} de saldo para él
-                </strong>
-                <span>Cuando complete su primera sesión pagada.</span>
-              </div>
+          <div className="ref-figures-grid" aria-label="Recompensas por invitación profesional">
+            <div className="ref-figure-card">
+              <strong className="ref-figure-value">+{euroPrice.format(config.coach_to_client_referrer_cents / 100)}</strong>
+              <span className="ref-figure-title">Por cada cliente</span>
+              <p className="ref-figure-copy">
+                En comisiones para ti y +{euroPrice.format(config.coach_to_client_invited_cents / 100)} de saldo para él cuando complete su primera sesión pagada.
+              </p>
             </div>
-
-            <div className="ref-offer-chip">
-              <span className="ref-offer-icon" aria-hidden="true">
-                <Briefcase size={15} />
-              </span>
-              <div className="ref-offer-copy">
-                <strong>
-                  Invita a un entrenador:{' '}
-                  {config.coach_to_coach_referrer_cents === config.coach_to_coach_invited_cents
-                    ? `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} en comisiones para cada uno`
-                    : `+${euroPrice.format(config.coach_to_coach_referrer_cents / 100)} para ti y +${euroPrice.format(config.coach_to_coach_invited_cents / 100)} para él en comisiones`}
-                </strong>
-                <span>
-                  {formatCoachQualificationCopy(config.coach_qualifying_min_sessions, config.coach_qualifying_min_clients)}
-                </span>
-              </div>
+            <div className="ref-figure-card">
+              <strong className="ref-figure-value">+{euroPrice.format(config.coach_to_coach_referrer_cents / 100)}</strong>
+              <span className="ref-figure-title">Por cada entrenador</span>
+              <p className="ref-figure-copy">
+                {config.coach_to_coach_referrer_cents === config.coach_to_coach_invited_cents
+                  ? 'En comisiones para cada uno. '
+                  : `En comisiones para ti y +${euroPrice.format(config.coach_to_coach_invited_cents / 100)} para él. `}
+                {formatCoachQualificationCopy(config.coach_qualifying_min_sessions, config.coach_qualifying_min_clients)}
+              </p>
             </div>
           </div>
         )}
-      </div>
 
-      <ReferralMilestoneRail
-        program="coach"
-        totalQualified={coachProgram.total_qualified}
-        clientsInvited={coachProgram.clients_invited}
-        coachesInvited={coachProgram.coaches_invited}
-        milestones={coachProgram.milestones}
-      />
-
-      <ReferralInvitationsList invitations={coachProgram.invitations} program="coach" />
-
-      {coachProgram.recent_credit_uses.length > 0 && (
-        <div className="ref-history-wrap">
-          <div className="ref-history-head">
-            <h4>Crédito aplicado en reservas</h4>
-            <span>{coachProgram.recent_credit_uses.length}</span>
+        <dl className="ref-stats-summary" aria-label="Resumen de tus invitaciones profesionales">
+          <div>
+            <dt>Completadas</dt>
+            <dd>{qualifiedCount}</dd>
           </div>
-          <ul className="ref-history-list" aria-label="Reservas con crédito en comisiones">
-            {coachProgram.recent_credit_uses.map((item) => (
-              <li key={item.payment_id} className="ref-history-row">
-                <div className="ref-history-person">
-                  <span className="ref-role-icon" aria-hidden="true">
-                    <ReceiptText size={15} />
+          <div>
+            <dt>Pendientes</dt>
+            <dd>{pendingCount}</dd>
+          </div>
+          <div>
+            <dt>Crédito ganado</dt>
+            <dd>{euroPrice.format(coachProgram.commission_credit_earned_cents / 100)}</dd>
+          </div>
+        </dl>
+
+        {nextMilestone && (
+          <div className="ref-next-milestone-wrap">
+            <div className="ref-next-milestone">
+              <div className="ref-next-milestone-info">
+                <span className="ref-next-milestone-icon" aria-hidden="true">
+                  <NextMilestoneIcon size={18} />
+                </span>
+                <div className="ref-next-milestone-copy">
+                  <span className="ref-next-milestone-kicker">
+                    {allMilestonesReached ? 'Nivel máximo alcanzado' : 'Próximo hito'}
                   </span>
-                  <div className="ref-history-copy">
-                    <strong>{item.package_id ? 'Bono de sesiones' : 'Sesión reservada'}</strong>
-                    <span className="ref-history-meta">{formatShortDate(item.created_at)}</span>
-                  </div>
+                  <strong>
+                    {nextMilestone.label}
+                    {nextMilestone.credit_cents > 0 && ` · +${euroPrice.format(nextMilestone.credit_cents / 100)} en comisiones`}
+                  </strong>
+                  {nextMilestone.benefit && <p>{nextMilestone.benefit}</p>}
                 </div>
-                <strong className="ref-history-amount">
-                  -{euroPrice.format(item.credit_cents / 100)} comisión
-                </strong>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+              </div>
+
+              <div className="ref-next-milestone-right">
+                {!allMilestonesReached && (
+                  <span className="ref-next-milestone-progress">
+                    {Math.min(qualifiedCount, nextMilestone.threshold)} / {nextMilestone.threshold}{' '}
+                    {nextMilestone.threshold === 1 ? 'invitación' : 'invitaciones'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="ref-levels-toggle"
+                  aria-expanded={levelsExpanded}
+                  onClick={() => setLevelsExpanded((prev) => !prev)}
+                >
+                  <span>{levelsExpanded ? 'Ocultar niveles' : `Ver los ${milestones.length} niveles`}</span>
+                  <ChevronDown className={levelsExpanded ? 'is-open' : undefined} size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            {!allMilestonesReached && (
+              <div className="ref-next-bar" aria-hidden="true">
+                <span style={{ width: `${Math.min(100, Math.round((qualifiedCount / Math.max(1, nextMilestone.threshold)) * 100))}%` }} />
+              </div>
+            )}
+
+            {levelsExpanded && (
+              <ReferralMilestoneRail
+                program="coach"
+                totalQualified={coachProgram.total_qualified}
+                clientsInvited={coachProgram.clients_invited}
+                coachesInvited={coachProgram.coaches_invited}
+                milestones={coachProgram.milestones}
+                hideHeaderCounter
+              />
+            )}
+          </div>
+        )}
+
+        <ReferralInvitationsList
+          invitations={coachProgram.invitations}
+          program="coach"
+          previewLimit={3}
+        />
+
+        {creditUses.length > 0 && (
+          <div className="ref-history-wrap">
+            <div className="ref-history-head">
+              <h4>{creditUsesCompact ? 'Últimos créditos aplicados' : 'Crédito aplicado en reservas'}</h4>
+              {creditUses.length > 3 ? (
+                <button
+                  type="button"
+                  className="ref-history-toggle"
+                  aria-expanded={!creditUsesCompact}
+                  onClick={() => setShowAllCreditUses((prev) => !prev)}
+                >
+                  {creditUsesCompact ? `Ver historial completo (${creditUses.length})` : 'Ver solo últimas 3'}
+                </button>
+              ) : (
+                <span>{creditUses.length}</span>
+              )}
+            </div>
+            <ul className="ref-history-list" aria-label="Reservas con crédito en comisiones">
+              {visibleCreditUses.map((item) => (
+                <li key={item.payment_id} className="ref-history-row">
+                  <div className="ref-history-person">
+                    <span className="ref-role-icon" aria-hidden="true">
+                      <ReceiptText size={15} />
+                    </span>
+                    <div className="ref-history-copy">
+                      <strong>{item.package_id ? 'Bono de sesiones' : 'Sesión reservada'}</strong>
+                      <span className="ref-history-meta">{formatShortDate(item.created_at)}</span>
+                    </div>
+                  </div>
+                  <strong className="ref-history-amount">
+                    -{euroPrice.format(item.credit_cents / 100)} comisión
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </section>
   )
 }

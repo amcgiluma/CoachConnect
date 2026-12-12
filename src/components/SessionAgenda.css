@@ -1,4 +1,7 @@
 .session-agenda { container-type:inline-size; min-width:0; margin-bottom:28px; background:var(--surface); border:1px solid var(--line); border-radius:16px; }
+.agenda-manager .session-agenda { margin-top:20px; }
+.session-agenda .agenda-error { margin:0 16px 16px; }
+.session-agenda .loading-block { margin:0 16px 16px; }
 .session-agenda header, .booking-list .section-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .session-agenda header { padding:16px; }
 .session-agenda h3 { margin:0 auto 0 0; font:700 20px var(--display); letter-spacing:-.04em; }
@@ -15,19 +18,21 @@
 .agenda-date i { display:none; }
 .agenda-date:hover, .session-agenda header button:not(.active):hover { background:var(--surface-hover); }
 .agenda-events { display:grid; gap:6px; padding:4px 6px 12px; }
-.agenda-events button { display:grid; gap:4px; text-align:left; color:var(--ink); border:0; border-left:3px solid var(--success-line); background:var(--success-surface); border-radius:8px; padding:10px 8px; font-size:12px; overflow-wrap:anywhere; }
-.agenda-events button:is([data-status=cancelled],[data-status=refunded],[data-status=completed]) { background:var(--surface-muted); border-color:var(--control-border); color:var(--muted); }
-.agenda-events button:is([data-status=disputed],[data-status=pending_payment],[data-status=awaiting_coach]) { background:var(--warning-surface); border-color:var(--warning-line); }
-.agenda-events button:hover { outline:1px solid var(--control-border); }
+.agenda-events .agenda-entry { display:grid; gap:4px; text-align:left; color:var(--ink); border:0; border-left:3px solid var(--success-line); background:var(--success-surface); border-radius:8px; padding:10px 8px; font-size:12px; overflow-wrap:anywhere; }
+.agenda-events button.agenda-entry:is([data-status=cancelled],[data-status=refunded],[data-status=completed],[data-status=no_show]) { background:var(--surface-muted); border-color:var(--control-border); color:var(--muted); }
+.agenda-events button.agenda-entry:is([data-status=disputed],[data-status=pending_payment],[data-status=awaiting_coach]) { background:var(--warning-surface); border-color:var(--warning-line); }
+.agenda-events .agenda-exception[data-exception=blocked] { background:var(--danger-surface); border-color:var(--danger-line); color:var(--danger-ink); }
+.agenda-events .agenda-exception[data-exception=available] { background:var(--info-surface); border-color:var(--info-line); color:var(--info-ink); }
+.agenda-events button.agenda-entry:hover { outline:1px solid var(--control-border); }
 .agenda-events time { font-weight:700; font-variant-numeric:tabular-nums; }
 .agenda-events small { font-size:11px; }
 .agenda-empty { text-align:center; font-size:14px; color:var(--muted); margin:0; padding:16px; }
 .agenda-month article { border-top:1px solid var(--line); }
 .agenda-month .adjacent { background:var(--surface-muted); }
 .agenda-month .adjacent strong { color:var(--muted); }
-.agenda-month .agenda-events button > :is(span,small), .agenda-month time span { display:none; }
+.agenda-month .agenda-events .agenda-entry > :is(span,small), .agenda-month time span { display:none; }
 .agenda-day { grid-template-columns:1fr; }
-.agenda-day .agenda-events button { padding:14px; font-size:14px; }
+.agenda-day .agenda-events .agenda-entry { padding:14px; font-size:14px; }
 .booking-list, .booking-day-group, .booking-row > * { min-width:0; overflow-wrap:anywhere; }
 .booking-list .section-title { justify-content:space-between; }
 .booking-list .booking-day-heading { font:600 14px var(--display); text-transform:none; }
@@ -46,9 +51,9 @@
   .agenda-grid:not(.agenda-day) .agenda-date i:not(:empty) { border-radius:12px; background:var(--success-surface); min-width:20px; }
   .agenda-grid.agenda-month article .agenda-date { grid-row:auto; border-top:1px solid var(--line); }
   .agenda-month .adjacent .agenda-date { background:var(--surface-muted); }
-  .agenda-month .agenda-events, .agenda-week .agenda-events:not(:has(button)) { display:none; }
+  .agenda-month .agenda-events, .agenda-week .agenda-events:not(:has(.agenda-entry)) { display:none; }
   .agenda-week .agenda-events { grid-column:1/-1; padding:0 10px 8px; }
-  .agenda-week .agenda-events button, .agenda-day .agenda-events button { grid-template-columns:auto minmax(0,1fr); column-gap:12px; padding:12px; font-size:14px; }
+  .agenda-week .agenda-events .agenda-entry, .agenda-day .agenda-events .agenda-entry { grid-template-columns:auto minmax(0,1fr); column-gap:12px; padding:12px; font-size:14px; }
   .agenda-week .agenda-events time, .agenda-day .agenda-events time { grid-row:1/4; }
   .agenda-events time span { display:block; font-weight:400; }
   .agenda-week .agenda-events::before { content:attr(data-day); color:var(--muted); font-size:12px; padding:6px 0; }
@@ -60,5 +65,5 @@
 @container (min-width:761px) {
   .agenda-week.populated article { display:grid; grid-row:1 / span var(--rows); grid-template-rows:subgrid; }
   .agenda-week.populated .agenda-events { grid-row:2 / -1; grid-template-rows:subgrid; row-gap:0; }
-  .agenda-week.populated .agenda-events button { grid-row:var(--slot); align-self:start; margin-bottom:8px; }
+  .agenda-week.populated .agenda-events .agenda-entry { grid-row:var(--slot); align-self:start; margin-bottom:8px; }
 }

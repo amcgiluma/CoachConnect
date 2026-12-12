@@ -55,6 +55,39 @@ describe('CoachConnect', () => {
     expect(screen.getByRole('button', { name: /ver detalles de sesión cancelada con luis cliente/i })).toHaveTextContent('Cancelada')
   })
 
+  it('shows coach availability exceptions alongside bookings and notifies controlled view changes', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const anchor = new Date('2026-08-13T00:00:00+02:00')
+    vi.setSystemTime(new Date('2026-08-13T12:00:00+02:00'))
+    const onViewChange = vi.fn()
+    const onAnchorChange = vi.fn()
+    render(
+      <SessionCalendar
+        bookings={[]}
+        exceptions={[
+          { id: 'ex-1', starts_at: '2026-08-13T09:00:00+02:00', ends_at: '2026-08-13T11:00:00+02:00', available: false, label: 'Médico' },
+          { id: 'ex-2', starts_at: '2026-08-14T18:00:00+02:00', ends_at: '2026-08-14T20:00:00+02:00', available: true, label: 'Clase extra' },
+        ]}
+        perspective="coach"
+        view="week"
+        onViewChange={onViewChange}
+        anchor={anchor}
+        onAnchorChange={onAnchorChange}
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('Médico')).toBeInTheDocument()
+    expect(screen.getByText('No disponible')).toBeInTheDocument()
+    expect(screen.getByText('Clase extra')).toBeInTheDocument()
+    expect(screen.getByText('Disponible extra')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mes' }))
+    expect(onViewChange).toHaveBeenCalledWith('month')
+    fireEvent.click(screen.getByRole('button', { name: /periodo siguiente/i }))
+    expect(onAnchorChange).toHaveBeenCalled()
+  })
+
   it.each([
     ['2026-09-01', '2026-08-26', 'Periodo anterior'],
     ['2026-08-26', '2026-09-02', 'Periodo siguiente'],

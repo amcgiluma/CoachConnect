@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import { clearReferralCache } from '../lib/referrals'
@@ -84,7 +84,7 @@ describe('CoachReferralsPanel', () => {
     clearReferralCache()
   })
 
-  it('shows commission credit balance, toggles automatic use, displays coach ladder and invited coach progress', async () => {
+  it('shows commission credit balance, toggles automatic use, displays big figures, collapsible coach ladder and invited coach progress', async () => {
     mockApi
       .mockResolvedValueOnce(mockCoachReferralState)
       .mockResolvedValueOnce({ apply_commission_credit: false })
@@ -93,9 +93,12 @@ describe('CoachReferralsPanel', () => {
 
     expect(await screen.findByText(/^12\s*€$/)).toBeInTheDocument()
     expect(screen.getByText('COA-MARCOS')).toBeInTheDocument()
-    expect(screen.getByText('Cuando verifique su perfil y complete su primera sesión pagada.')).toBeInTheDocument()
+    expect(screen.getByText('Por cada cliente')).toBeInTheDocument()
+    expect(screen.getByText('Por cada entrenador')).toBeInTheDocument()
+    expect(screen.getByText(/Cuando verifique su perfil y complete su primera sesión pagada\./)).toBeInTheDocument()
     expect(screen.getByText(/Perfil verificado · 0 de 1 sesión/)).toBeInTheDocument()
     expect(screen.getByText(/-3\s*€ comisión/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Invitaciones de cliente' })).toHaveAttribute('href', '/cuenta/invitaciones')
 
     const toggle = screen.getByRole('switch', { name: 'Usar en próximas reservas' })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
@@ -107,7 +110,55 @@ describe('CoachReferralsPanel', () => {
       expect.objectContaining({ method: 'PATCH' }),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /impulsor profesional/i }))
-    expect(screen.getByText(/\+15\s*€ en comisiones/)).toBeInTheDocument()
+    expect(screen.getByText('Próximo hito')).toBeInTheDocument()
+    expect(screen.getByText('Promotor profesional')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Niveles por invitaciones' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /ver los 6 niveles/i }))
+    const rail = within(screen.getByRole('region', { name: 'Niveles por invitaciones' }))
+    fireEvent.click(rail.getByRole('button', { name: /impulsor profesional/i }))
+    expect(rail.getByText(/\+15\s*€ en comisiones/)).toBeInTheDocument()
+  })
+
+  it('collapses coach invitations and credit uses to the latest 3 items by default', async () => {
+    const invitations = Array.from({ length: 5 }, (_, index) => ({
+      id: `inv-${index + 1}`,
+      label: `Invitado ${index + 1}`,
+      invited_role: 'client' as const,
+      status: 'qualified' as const,
+      reward_cents: 500,
+      expected_reward_cents: 500,
+      created_at: `2026-12-0${index + 1}T10:00:00Z`,
+    }))
+    const recent_credit_uses = Array.from({ length: 4 }, (_, index) => ({
+      payment_id: `pay-${index + 1}`,
+      booking_id: `book-${index + 1}`,
+      package_id: null,
+      credit_cents: (index + 1) * 100,
+      status: 'paid',
+      created_at: `2026-12-0${index + 1}T09:00:00Z`,
+    }))
+
+    mockApi.mockResolvedValueOnce({
+      ...mockCoachReferralState,
+      coach_program: {
+        ...mockCoachReferralState.coach_program,
+        invitations,
+        recent_credit_uses,
+      },
+    })
+
+    render(<CoachReferralsPanel userId="coach-compact" />)
+
+    expect(await screen.findByText('Invitado 1')).toBeInTheDocument()
+    expect(screen.getByText('Invitado 3')).toBeInTheDocument()
+    expect(screen.queryByText('Invitado 4')).not.toBeInTheDocument()
+    expect(screen.queryByText(/-4\s*€ comisión/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /ver historial completo \(5\)/i }))
+    expect(screen.getByText('Invitado 5')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /ver historial completo \(4\)/i }))
+    expect(screen.getByText(/-4\s*€ comisión/)).toBeInTheDocument()
   })
 })
