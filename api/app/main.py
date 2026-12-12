@@ -22,7 +22,9 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Qu
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, Response
 
+from .client_profiles import check_coach_operational_access, router as client_profiles_router
 from .config import settings
+from .together import router as together_router
 from .dependencies import close_auth_client, current_user, current_user_pending_mfa, optional_current_user
 from .schemas import (
     AuthUser,
@@ -269,6 +271,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(client_profiles_router)
+app.include_router(together_router)
 
 
 def frontend_url_for_request(request: Request) -> str:
@@ -2136,16 +2140,11 @@ async def coach_reviews(user: AuthUser = Depends(current_user)) -> dict[str, Any
 
 @app.get("/api/v1/clients/{client_id}/reputation", tags=["reviews"])
 async def client_reputation(client_id: str, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
-    coach_profiles = await db.select("coach_profiles", user_id=f"eq.{user.id}")
-    if not coach_profiles:
-        raise HTTPException(403, "Solo los entrenadores pueden consultar esta reputación")
-    related_bookings = await db.select("bookings", consumer_id=f"eq.{client_id}", coach_id=f"eq.{user.id}", limit="1")
-    related_conversations = await db.select("conversations", consumer_id=f"eq.{client_id}", coach_id=f"eq.{user.id}", limit="1")
-    if not related_bookings and not related_conversations:
-        raise HTTPException(403, "Necesitas una solicitud, reserva o conversación con este cliente")
+    allowed, _ = await check_coach_operational_access(user.id, client_id, database=db)
+    if not allowed:
+        raise HTTPException(403, "No tienes una solicitud pendiente ni una reserva activa o reciente con este cliente")
     profiles = await db.select("profiles", select="id,display_name,avatar_url", id=f"eq.{client_id}")
     summaries = await db.select("reputation_summaries", profile_id=f"eq.{client_id}")
-    rewards = await db.select("client_rewards", consumer_id=f"eq.{client_id}")
     reviews = await db.select(
         "reviews", select="id,rating,comment,punctuality,communication,respect,commitment,revealed_at",
         subject_id=f"eq.{client_id}", target_role="eq.consumer", revealed_at="not.is.null",
@@ -2154,7 +2153,6 @@ async def client_reputation(client_id: str, user: AuthUser = Depends(current_use
     return {
         "profile": profiles[0] if profiles else None,
         "summary": summaries[0] if summaries else None,
-        "reward": rewards[0] if rewards else {"qualifying_review_count": 0, "tier": "standard", "commission_discount_bps": 0},
         "items": reviews,
     }
 
