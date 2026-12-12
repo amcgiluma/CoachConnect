@@ -33,9 +33,13 @@ import {
   fetchSelfSocialPreview,
   fetchTogetherGroupDetail,
   generateGroupWrappedApi,
+  getCachedSelfSocialPreview,
+  getCachedTogetherGroupDetail,
   getCachedTogetherOverview,
   inviteTogetherGroupFriendsApi,
   leaveTogetherGroupApi,
+  prefetchSelfSocialPreview,
+  prefetchTogetherGroupDetail,
   prefetchTogetherOverview,
   projectSocialSelfPreview,
   respondFriendRequestApi,
@@ -43,6 +47,9 @@ import {
   revokeFriendshipApi,
   saveTogetherPrivacy,
   sendFriendRequestApi,
+  setCachedSelfSocialPreview,
+  setCachedTogetherGroupDetail,
+  setCachedTogetherOverview,
   type CollectiveWrappedEdition,
   type SocialProfileData,
   type TogetherComparison,
@@ -426,9 +433,10 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
 
   // Inline privacy & self-preview drawer right inside Together
   const [privacyOpen, setPrivacyOpen] = useState(false)
-  const [selfPreview, setSelfPreview] = useState<SocialProfileData | null>(null)
+  const [selfPreview, setSelfPreview] = useState<SocialProfileData | null>(() => getCachedSelfSocialPreview(userId))
   const [selfPreviewLoading, setSelfPreviewLoading] = useState(false)
   const privacySaveSeqRef = useRef(0)
+  const groupLoadSeqRef = useRef(0)
 
   // Add friend form
   const [codeInput, setCodeInput] = useState('')
@@ -480,14 +488,21 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
   const [generatingWrapped, setGeneratingWrapped] = useState(false)
   const [activeWrappedId, setActiveWrappedId] = useState<string | null>(null)
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (options?: { force?: boolean }) => {
     try {
-      const data = await prefetchTogetherOverview(userId)
+      const data = await prefetchTogetherOverview(userId, options)
       setOverview(data)
       setError('')
       setSelectedGroupId((current) => {
         if (current && data.groups.some((g) => g.id === current)) return current
         return data.groups[0]?.id ?? null
+      })
+      // Warm up self-preview and up to 4 groups quietly so opening Privacy or switching groups feels instant
+      void prefetchSelfSocialPreview(userId)
+        .then((preview) => setSelfPreview(preview))
+        .catch(() => undefined)
+      data.groups.slice(0, 4).forEach((grp) => {
+        void prefetchTogetherGroupDetail(grp.id).catch(() => undefined)
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar Together.')
@@ -512,12 +527,27 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
     }
   }, [searchParams, setSearchParams])
 
-  const loadGroupDetail = useCallback(async (groupId: string) => {
-    setGroupLoading(true)
+  const loadGroupDetail = useCallback(async (groupId: string, options?: { force?: boolean }) => {
+    const seq = ++groupLoadSeqRef.current
+    const cached = options?.force ? null : getCachedTogetherGroupDetail(groupId)
     setConfirmLeaveGroup(false)
     setShowInviteForm(false)
+
+    if (cached) {
+      setGroupDetail(cached)
+      setGroupLoading(false)
+      setActiveWrappedId((prev) =>
+        prev && cached.wrapped_editions.some((w) => w.id === prev)
+          ? prev
+          : cached.wrapped_editions[0]?.id ?? null,
+      )
+      return
+    }
+
+    setGroupLoading(true)
     try {
-      const detail = await fetchTogetherGroupDetail(groupId)
+      const detail = await prefetchTogetherGroupDetail(groupId, options)
+      if (seq !== groupLoadSeqRef.current) return
       setGroupDetail(detail)
       setActiveWrappedId((prev) =>
         prev && detail.wrapped_editions.some((w) => w.id === prev)
@@ -525,9 +555,10 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
           : detail.wrapped_editions[0]?.id ?? null,
       )
     } catch (err) {
+      if (seq !== groupLoadSeqRef.current) return
       toast.error(err instanceof Error ? err.message : 'No se pudo abrir el grupo.')
     } finally {
-      setGroupLoading(false)
+      if (seq === groupLoadSeqRef.current) setGroupLoading(false)
     }
   }, [])
 
@@ -542,9 +573,15 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
   // Load self social preview when user opens the inline "Qué compartes" panel
   useEffect(() => {
     if (!privacyOpen) return
+    const cached = getCachedSelfSocialPreview(userId)
+    if (cached) {
+      setSelfPreview(cached)
+      setSelfPreviewLoading(false)
+      return
+    }
     let active = true
     setSelfPreviewLoading(true)
-    void fetchSelfSocialPreview()
+    void prefetchSelfSocialPreview(userId)
       .then((res) => {
         if (active) setSelfPreview(res)
       })
@@ -555,7 +592,7 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
     return () => {
       active = false
     }
-  }, [privacyOpen])
+  }, [privacyOpen, userId])
 
   const handleTogglePrivacy = (key: keyof TogetherPrivacySettings) => {
     if (!overview) return
@@ -572,6 +609,7 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
       const { projected, needsServerRefresh } = projectSocialSelfPreview(selfPreview, nextPrivacy)
       needsPreviewRefresh = needsServerRefresh
       setSelfPreview(projected)
+      setCachedSelfSocialPreview(userId, projected)
     }
 
     const seq = ++privacySaveSeqRef.current
@@ -581,10 +619,13 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
         setOverview((prev) => (prev ? { ...prev, privacy: saved } : prev))
         if (privacyOpen && needsPreviewRefresh) {
           const refreshed = await fetchSelfSocialPreview()
-          if (seq === privacySaveSeqRef.current) setSelfPreview(refreshed)
+          if (seq === privacySaveSeqRef.current) {
+            setSelfPreview(refreshed)
+            setCachedSelfSocialPreview(userId, refreshed)
+          }
         }
         // Silently refresh comparison/group aggregates in background without blocking toggles
-        void prefetchTogetherOverview(userId)
+        void prefetchTogetherOverview(userId, { force: true })
           .then((freshOverview) => {
             if (seq === privacySaveSeqRef.current) {
               setOverview((prev) => (prev ? { ...freshOverview, privacy: prev.privacy } : freshOverview))
@@ -602,7 +643,10 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
       .catch((err) => {
         if (seq !== privacySaveSeqRef.current) return
         setOverview((prev) => (prev ? { ...prev, privacy: prevPrivacy } : prev))
-        if (prevSelfPreview) setSelfPreview(prevSelfPreview)
+        if (prevSelfPreview) {
+          setSelfPreview(prevSelfPreview)
+          setCachedSelfSocialPreview(userId, prevSelfPreview)
+        }
         toast.error(err instanceof Error ? err.message : 'No se pudo guardar el cambio.')
       })
   }
@@ -623,8 +667,8 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
     try {
       await sendFriendRequestApi({ code_or_link: codeInput.trim() })
       setCodeInput('')
+      await loadOverview({ force: true })
       toast.success('Solicitud de amistad enviada')
-      await loadOverview()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo enviar la solicitud.')
     } finally {
@@ -633,12 +677,34 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
   }
 
   const handleConnectInvited = async (targetUserId: string) => {
+    if (!overview) return
+    const person = overview.invited_suggestions.find((p) => p.user_id === targetUserId)
+    const previous = overview
+    if (person) {
+      const optimistic: TogetherOverview = {
+        ...overview,
+        invited_suggestions: overview.invited_suggestions.filter((p) => p.user_id !== targetUserId),
+        outgoing_requests: [
+          ...overview.outgoing_requests,
+          {
+            friendship_id: `pending-${targetUserId}`,
+            user_id: person.user_id,
+            display_name: person.display_name,
+            avatar_url: person.avatar_url,
+            created_at: new Date().toISOString(),
+          },
+        ],
+      }
+      setOverview(optimistic)
+      setCachedTogetherOverview(userId, optimistic)
+    }
     setBusyActionId(targetUserId)
     try {
       await sendFriendRequestApi({ target_user_id: targetUserId })
-      toast.success('Solicitud de amistad enviada')
-      await loadOverview()
+      void loadOverview({ force: true })
     } catch (err) {
+      setOverview(previous)
+      setCachedTogetherOverview(userId, previous)
       toast.error(err instanceof Error ? err.message : 'No se pudo enviar la solicitud.')
     } finally {
       setBusyActionId(null)
@@ -646,33 +712,71 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
   }
 
   const handleRespondRequest = async (friendshipId: string, action: 'accept' | 'reject' | 'cancel') => {
-    setBusyActionId(friendshipId)
+    if (!overview) return
+    const previous = overview
+    const incoming = overview.incoming_requests.find((r) => r.friendship_id === friendshipId)
+    const nextFriends =
+      action === 'accept' && incoming
+        ? [
+            ...overview.friends,
+            {
+              friendship_id: incoming.friendship_id,
+              user_id: incoming.user_id,
+              display_name: incoming.display_name,
+              avatar_url: incoming.avatar_url,
+              connected_at: new Date().toISOString(),
+              preview: {
+                locked: !overview.unlocks.can_compare_friends,
+                sessions: null,
+                hours: null,
+                current_streak_weeks: null,
+                top_discipline: null,
+                shared_count: 5,
+              },
+            },
+          ].sort((a, b) => a.display_name.localeCompare(b.display_name, 'es'))
+        : overview.friends
+
+    const optimistic: TogetherOverview = {
+      ...overview,
+      incoming_requests: overview.incoming_requests.filter((r) => r.friendship_id !== friendshipId),
+      outgoing_requests: overview.outgoing_requests.filter((r) => r.friendship_id !== friendshipId),
+      friends: nextFriends,
+    }
+    setOverview(optimistic)
+    setCachedTogetherOverview(userId, optimistic)
+
     try {
       await respondFriendRequestApi(friendshipId, action)
-      toast.success(
-        action === 'accept'
-          ? 'Conexión aceptada'
-          : action === 'reject'
-            ? 'Solicitud rechazada'
-            : 'Solicitud cancelada',
-      )
-      await loadOverview()
+      void loadOverview({ force: true })
     } catch (err) {
+      setOverview(previous)
+      setCachedTogetherOverview(userId, previous)
       toast.error(err instanceof Error ? err.message : 'No se pudo actualizar la solicitud.')
-    } finally {
-      setBusyActionId(null)
     }
   }
 
   const handleRemoveFriend = async (friendshipId: string) => {
+    const previous = overview
+    if (overview) {
+      const optimistic: TogetherOverview = {
+        ...overview,
+        friends: overview.friends.filter((f) => f.friendship_id !== friendshipId),
+      }
+      setOverview(optimistic)
+      setCachedTogetherOverview(userId, optimistic)
+    }
     try {
       await revokeFriendshipApi(friendshipId)
-      toast.success('Conexión eliminada')
-      await loadOverview()
+      void loadOverview({ force: true })
       if (selectedGroupId && mainTab === 'groups') {
-        void loadGroupDetail(selectedGroupId)
+        void loadGroupDetail(selectedGroupId, { force: true })
       }
     } catch (err) {
+      if (previous) {
+        setOverview(previous)
+        setCachedTogetherOverview(userId, previous)
+      }
       toast.error(err instanceof Error ? err.message : 'No se pudo eliminar la conexión.')
       throw err
     }
@@ -681,21 +785,49 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
   const handleCreateGroup = async (event: FormEvent) => {
     event.preventDefault()
     if (!groupName.trim()) return
+    const trimmedName = groupName.trim()
+    const trimmedDesc = groupDesc.trim()
+    const invitedIds = [...groupSelectedFriends]
     setCreatingGroup(true)
     try {
       const created = await createTogetherGroupApi({
-        name: groupName.trim(),
-        description: groupDesc.trim(),
-        friend_ids: groupSelectedFriends,
+        name: trimmedName,
+        description: trimmedDesc,
+        friend_ids: invitedIds,
       })
+      const newSummary = {
+        id: created.id,
+        name: created.name || trimmedName,
+        description: created.description ?? trimmedDesc,
+        role: 'owner' as const,
+        member_count: 1,
+        active_challenges_count: 0,
+        wrapped_count: 0,
+        created_at: created.created_at ?? new Date().toISOString(),
+      }
+      if (overview) {
+        const nextOverview: TogetherOverview = {
+          ...overview,
+          groups: [...overview.groups.filter((g) => g.id !== created.id), newSummary].sort((a, b) =>
+            a.name.localeCompare(b.name, 'es'),
+          ),
+        }
+        setOverview(nextOverview)
+        setCachedTogetherOverview(userId, nextOverview)
+      }
+      if (created.detail) {
+        setGroupDetail(created.detail)
+        setCachedTogetherGroupDetail(created.id, created.detail)
+        setActiveWrappedId(created.detail.wrapped_editions[0]?.id ?? null)
+      }
+      setSelectedGroupId(created.id)
+      setMainTab('groups')
+      setGroupSubTab('comparison')
       setGroupName('')
       setGroupDesc('')
       setGroupSelectedFriends([])
       setShowCreateGroup(false)
-      toast.success('Grupo privado creado')
-      await loadOverview()
-      setSelectedGroupId(created.id)
-      setMainTab('groups')
+      void loadOverview({ force: true })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo crear el grupo.')
     } finally {
@@ -704,33 +836,86 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
   }
 
   const handleRespondGroupInvite = async (groupId: string, action: 'accept' | 'decline') => {
-    setBusyActionId(groupId)
+    if (!overview) return
+    const previous = overview
+    const inv = overview.group_invitations.find((g) => g.group_id === groupId)
+    const nextGroups =
+      action === 'accept' && inv
+        ? [
+            ...overview.groups.filter((g) => g.id !== groupId),
+            {
+              id: inv.group_id,
+              name: inv.group_name,
+              description: inv.description,
+              role: 'member' as const,
+              member_count: 2,
+              active_challenges_count: 0,
+              wrapped_count: 0,
+              created_at: inv.created_at,
+            },
+          ].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+        : overview.groups
+
+    const optimistic: TogetherOverview = {
+      ...overview,
+      group_invitations: overview.group_invitations.filter((g) => g.group_id !== groupId),
+      groups: nextGroups,
+    }
+    setOverview(optimistic)
+    setCachedTogetherOverview(userId, optimistic)
+    if (action === 'accept') {
+      setSelectedGroupId(groupId)
+      setMainTab('groups')
+    }
+
     try {
       await respondGroupInvitationApi(groupId, action)
-      toast.success(action === 'accept' ? 'Te has unido al grupo' : 'Invitación rechazada')
-      await loadOverview()
       if (action === 'accept') {
-        setSelectedGroupId(groupId)
-        setMainTab('groups')
+        void loadGroupDetail(groupId, { force: true })
       }
+      void loadOverview({ force: true })
     } catch (err) {
+      setOverview(previous)
+      setCachedTogetherOverview(userId, previous)
       toast.error(err instanceof Error ? err.message : 'No se pudo responder a la invitación.')
-    } finally {
-      setBusyActionId(null)
     }
   }
 
   const handleInviteToGroup = async (event: FormEvent) => {
     event.preventDefault()
     if (!selectedGroupId || inviteSelection.length === 0) return
+    const previousDetail = groupDetail
+    const selectedIds = [...inviteSelection]
+
+    if (groupDetail && groupDetail.group.id === selectedGroupId) {
+      const invitedNow = groupDetail.invitable_friends
+        .filter((f) => selectedIds.includes(f.user_id))
+        .map((f) => ({
+          user_id: f.user_id,
+          display_name: f.display_name,
+          avatar_url: f.avatar_url,
+          status: 'invited',
+        }))
+      const optimisticDetail: TogetherGroupDetail = {
+        ...groupDetail,
+        invited_members: [...groupDetail.invited_members, ...invitedNow],
+        invitable_friends: groupDetail.invitable_friends.filter((f) => !selectedIds.includes(f.user_id)),
+      }
+      setGroupDetail(optimisticDetail)
+      setCachedTogetherGroupDetail(selectedGroupId, optimisticDetail)
+    }
+
+    setInviteSelection([])
+    setShowInviteForm(false)
     setInvitingFriends(true)
     try {
-      await inviteTogetherGroupFriendsApi(selectedGroupId, inviteSelection)
-      setInviteSelection([])
-      setShowInviteForm(false)
-      toast.success('Invitaciones enviadas')
-      await loadGroupDetail(selectedGroupId)
+      await inviteTogetherGroupFriendsApi(selectedGroupId, selectedIds)
+      void loadGroupDetail(selectedGroupId, { force: true })
     } catch (err) {
+      if (previousDetail) {
+        setGroupDetail(previousDetail)
+        setCachedTogetherGroupDetail(selectedGroupId, previousDetail)
+      }
       toast.error(err instanceof Error ? err.message : 'No se pudo invitar a tus amigos.')
     } finally {
       setInvitingFriends(false)
@@ -739,15 +924,29 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
 
   const handleLeaveGroup = async () => {
     if (!selectedGroupId) return
-    setBusyActionId(selectedGroupId)
+    const leavingId = selectedGroupId
+    const previousOverview = overview
+    const previousDetail = groupDetail
+    setConfirmLeaveGroup(false)
+    if (overview) {
+      const remaining = overview.groups.filter((g) => g.id !== leavingId)
+      const optimistic: TogetherOverview = { ...overview, groups: remaining }
+      setOverview(optimistic)
+      setCachedTogetherOverview(userId, optimistic)
+      setSelectedGroupId(remaining[0]?.id ?? null)
+      if (!remaining[0]) setGroupDetail(null)
+    }
+    setBusyActionId(leavingId)
     try {
-      await leaveTogetherGroupApi(selectedGroupId)
-      toast.success('Has salido del grupo')
-      setSelectedGroupId(null)
-      setGroupDetail(null)
-      setConfirmLeaveGroup(false)
-      await loadOverview()
+      await leaveTogetherGroupApi(leavingId)
+      void loadOverview({ force: true })
     } catch (err) {
+      if (previousOverview) {
+        setOverview(previousOverview)
+        setCachedTogetherOverview(userId, previousOverview)
+      }
+      setSelectedGroupId(leavingId)
+      setGroupDetail(previousDetail)
       toast.error(err instanceof Error ? err.message : 'No se pudo salir del grupo.')
     } finally {
       setBusyActionId(null)
@@ -769,9 +968,8 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
       })
       setChTitle('')
       setShowCreateChallenge(false)
-      toast.success('Objetivo o reto creado')
-      await loadGroupDetail(selectedGroupId)
-      void loadOverview()
+      await loadGroupDetail(selectedGroupId, { force: true })
+      void loadOverview({ force: true })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo crear el reto.')
     } finally {
@@ -781,13 +979,25 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
 
   const handleArchiveChallenge = async (challengeId: string) => {
     if (!selectedGroupId) return
+    const previousDetail = groupDetail
+    if (groupDetail && groupDetail.group.id === selectedGroupId) {
+      const optimistic: TogetherGroupDetail = {
+        ...groupDetail,
+        challenges: groupDetail.challenges.filter((c) => c.id !== challengeId),
+      }
+      setGroupDetail(optimistic)
+      setCachedTogetherGroupDetail(selectedGroupId, optimistic)
+    }
     setBusyActionId(challengeId)
     try {
       await archiveTogetherChallengeApi(selectedGroupId, challengeId)
-      toast.success('Reto archivado')
-      await loadGroupDetail(selectedGroupId)
-      void loadOverview()
+      void loadGroupDetail(selectedGroupId, { force: true })
+      void loadOverview({ force: true })
     } catch (err) {
+      if (previousDetail) {
+        setGroupDetail(previousDetail)
+        setCachedTogetherGroupDetail(selectedGroupId, previousDetail)
+      }
       toast.error(err instanceof Error ? err.message : 'No se pudo archivar el reto.')
     } finally {
       setBusyActionId(null)
@@ -821,9 +1031,8 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
       })
       setShowWrappedForm(false)
       setActiveWrappedId(created.id)
-      toast.success('Wrapped colectivo generado')
-      await loadGroupDetail(selectedGroupId)
-      void loadOverview()
+      await loadGroupDetail(selectedGroupId, { force: true })
+      void loadOverview({ force: true })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo generar el Wrapped colectivo.')
     } finally {
@@ -1063,7 +1272,7 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
                     <button
                       type="button"
                       className="tg-btn-secondary tg-btn-compact"
-                      disabled={busyActionId === req.friendship_id}
+                      disabled={busyActionId === req.friendship_id || req.friendship_id.startsWith('pending-')}
                       onClick={() => void handleRespondRequest(req.friendship_id, 'cancel')}
                     >
                       Cancelar
@@ -1259,6 +1468,8 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
                   role="tab"
                   aria-selected={selectedGroupId === grp.id}
                   className={`tg-group-pill${selectedGroupId === grp.id ? ' is-active' : ''}`}
+                  onMouseEnter={() => void prefetchTogetherGroupDetail(grp.id).catch(() => undefined)}
+                  onFocus={() => void prefetchTogetherGroupDetail(grp.id).catch(() => undefined)}
                   onClick={() => setSelectedGroupId(grp.id)}
                 >
                   <span>{grp.name}</span>
@@ -1378,7 +1589,7 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
                 actionLabel="Ver invitaciones"
               />
             )
-          ) : groupLoading && !groupDetail ? (
+          ) : groupLoading && groupDetail?.group.id !== selectedGroupId ? (
             <div className="tg-loading" role="status">
               <LoaderCircle size={18} className="spin" aria-hidden="true" />
               <span>Cargando grupo…</span>
@@ -1473,6 +1684,19 @@ export function ClientTogetherPanel({ userId }: { userId: string }) {
                       </span>
                     )
                   })}
+                  {groupDetail.invited_members.map((inv) => (
+                    <span
+                      key={`invited-${inv.user_id}`}
+                      className="tg-member-chip is-invited"
+                      title="Invitación enviada, pendiente de aceptar"
+                    >
+                      <ClientAvatarBadge name={inv.display_name} avatarUrl={inv.avatar_url} size="sm" />
+                      <span>{inv.display_name}</span>
+                      <span className="tg-member-pending">
+                        <Clock size={11} aria-hidden="true" /> Pendiente
+                      </span>
+                    </span>
+                  ))}
                 </div>
 
                 {showInviteForm && groupDetail.invitable_friends.length > 0 && (

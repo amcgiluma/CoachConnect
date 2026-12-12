@@ -333,7 +333,9 @@ describe('COA-59 & COA-51 UI components', () => {
         { user_id: 'user-me', display_name: 'Ana López', avatar_url: null, role: 'owner', status: 'active', joined_at: null, left_at: null, is_me: true, is_friend: false, shared_metrics: overviewData.privacy },
         { user_id: 'user-friend', display_name: 'Marcos Gil', avatar_url: null, role: 'member', status: 'active', joined_at: null, left_at: null, is_me: false, is_friend: true, shared_metrics: { ...overviewData.privacy, share_hours: false } },
       ],
-      invited_members: [],
+      invited_members: [
+        { user_id: 'user-invited', display_name: 'Elena Pendiente', avatar_url: null, status: 'invited' },
+      ],
       invitable_friends: [],
       comparison: overviewData.friend_comparison,
       challenges: [
@@ -408,9 +410,11 @@ describe('COA-59 & COA-51 UI components', () => {
     expect(within(dialog).getByText(/Oculto por privacidad: horas/i)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: /Cerrar perfil de Marcos Gil/i }))
 
-    // Switch to Groups & Challenges -> Wrapped colectivo
+    // Switch to Groups & Challenges -> Wrapped colectivo (already prefetched!)
     fireEvent.click(screen.getByRole('tab', { name: /Grupos y retos/i }))
-    expect(await screen.findByText('Club Mañanas')).toBeInTheDocument()
+    expect((await screen.findAllByText('Club Mañanas')).length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Elena Pendiente')).toBeInTheDocument()
+    expect(screen.getByText('Pendiente')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: /Objetivos y retos/i }))
     expect(await screen.findByText('Reto noviembre')).toBeInTheDocument()

@@ -1090,17 +1090,22 @@ async def get_together_overview(
     db = database or default_db
     current_time = now or datetime.now(timezone.utc)
 
-    profile_rows, privacy, qualified_invites, friendships, my_memberships, outbound_refs, inbound_refs = await asyncio.gather(
+    profile_rows, privacy, code_rows, friendships, my_memberships, outbound_refs, inbound_refs = await asyncio.gather(
         db.select("profiles", select="id,display_name,avatar_url", id=f"eq.{user_id}", limit="1"),
         get_privacy_settings(user_id, database=db),
-        _count_client_qualified_invites(user_id, database=db),
+        db.select("together_friend_codes", user_id=f"eq.{user_id}", limit="1"),
         _list_user_friendships(user_id, database=db),
         db.select("together_group_members", user_id=f"eq.{user_id}"),
-        db.select("referral_attributions", select="invited_user_id,status,created_at", referrer_user_id=f"eq.{user_id}"),
+        db.select("referral_attributions", select="invited_user_id,referrer_program,status,created_at", referrer_user_id=f"eq.{user_id}"),
         db.select("referral_attributions", select="referrer_user_id,status,created_at", invited_user_id=f"eq.{user_id}"),
     )
     my_profile = profile_rows[0] if profile_rows else {"id": user_id, "display_name": "Tú", "avatar_url": None}
-    code_row = await ensure_friend_code(user_id, display_name=my_profile.get("display_name"), database=db)
+    code_row = code_rows[0] if code_rows else await ensure_friend_code(user_id, display_name=my_profile.get("display_name"), database=db)
+    qualified_invites = sum(
+        1
+        for row in outbound_refs
+        if row.get("status") == "qualified" and (row.get("referrer_program") or "client") == "client"
+    )
     unlocks = compute_together_unlocks(qualified_invites)
 
     accepted_pairs: list[tuple[dict[str, Any], str]] = []
@@ -1146,7 +1151,10 @@ async def get_together_overview(
         )
     )
 
-    profiles_list, group_rows, group_member_rows, challenge_rows, wrapped_rows = await asyncio.gather(
+    cohort_ids = [user_id, *friend_ids] if (unlocks["can_compare_friends"] and friend_ids) else []
+    privacy_ids = cohort_ids if cohort_ids else friend_ids
+
+    profiles_list, group_rows, group_member_rows, challenge_rows, wrapped_rows, privacy_map, bookings_by_user = await asyncio.gather(
         db.select("profiles", select="id,display_name,avatar_url", id=f"in.({','.join(all_profile_ids)})")
         if all_profile_ids
         else asyncio.sleep(0, result=[]),
@@ -1162,22 +1170,16 @@ async def get_together_overview(
         db.select("together_wrapped_editions", select="id,group_id", group_id=f"in.({','.join(active_group_ids)})")
         if active_group_ids
         else asyncio.sleep(0, result=[]),
+        _fetch_privacy_map(privacy_ids, database=db)
+        if privacy_ids
+        else asyncio.sleep(0, result={}),
+        _fetch_attended_bookings_for_users(cohort_ids, database=db)
+        if cohort_ids
+        else asyncio.sleep(0, result={}),
     )
 
     profiles_by_id = {p["id"]: p for p in profiles_list}
     profiles_by_id[user_id] = my_profile
-
-    # Load activity previews & comparisons ONLY if unlocked (Conector >= 1) and there are friends
-    privacy_map: dict[str, dict[str, bool]] = {}
-    bookings_by_user: dict[str, list[dict[str, Any]]] = {}
-    if unlocks["can_compare_friends"] and friend_ids:
-        cohort_ids = [user_id, *friend_ids]
-        privacy_map, bookings_by_user = await asyncio.gather(
-            _fetch_privacy_map(cohort_ids, database=db),
-            _fetch_attended_bookings_for_users(cohort_ids, database=db),
-        )
-    elif friend_ids:
-        privacy_map = await _fetch_privacy_map(friend_ids, database=db)
 
     today = current_time.date()
     friends_payload: list[dict[str, Any]] = []
@@ -1562,20 +1564,21 @@ async def create_together_group(
     database: Any = None,
 ) -> dict[str, Any]:
     db = database or default_db
-    qualified_invites = await _count_client_qualified_invites(user_id, database=db)
+    name = payload.name.strip()
+    if len(name) < 2:
+        raise HTTPException(422, "El nombre del grupo debe tener al menos 2 caracteres")
+
+    requested_friend_ids = list(dict.fromkeys(str(fid) for fid in payload.friend_ids if str(fid) != user_id))
+    qualified_invites, my_friends = await asyncio.gather(
+        _count_client_qualified_invites(user_id, database=db),
+        _accepted_friend_ids(user_id, database=db) if requested_friend_ids else asyncio.sleep(0, result=set()),
+    )
     if qualified_invites < UNLOCK_CONECTOR:
         raise HTTPException(
             403,
             "Necesitas alcanzar el nivel Conector (1 invitación completada) para crear grupos privados",
         )
-
-    name = payload.name.strip()
-    if len(name) < 2:
-        raise HTTPException(422, "El nombre del grupo debe tener al menos 2 caracteres")
-
-    requested_friend_ids = [str(fid) for fid in payload.friend_ids if str(fid) != user_id]
     if requested_friend_ids:
-        my_friends = await _accepted_friend_ids(user_id, database=db)
         invalid = [fid for fid in requested_friend_ids if fid not in my_friends]
         if invalid:
             raise HTTPException(403, "Solo puedes invitar a personas que ya sean tus amigas en Together")
@@ -1591,33 +1594,39 @@ async def create_together_group(
             "updated_at": now_iso,
         },
     )
-    await db.insert(
-        "together_group_members",
-        {
-            "group_id": group["id"],
-            "user_id": user_id,
-            "invited_by": user_id,
-            "role": "owner",
-            "status": "active",
-            "joined_at": now_iso,
-            "created_at": now_iso,
-            "updated_at": now_iso,
-        },
-    )
-    for fid in dict.fromkeys(requested_friend_ids):
-        await db.insert(
+    member_inserts = [
+        db.insert(
             "together_group_members",
             {
                 "group_id": group["id"],
-                "user_id": fid,
+                "user_id": user_id,
                 "invited_by": user_id,
-                "role": "member",
-                "status": "invited",
+                "role": "owner",
+                "status": "active",
+                "joined_at": now_iso,
                 "created_at": now_iso,
                 "updated_at": now_iso,
             },
-        )
-    return group
+        ),
+        *[
+            db.insert(
+                "together_group_members",
+                {
+                    "group_id": group["id"],
+                    "user_id": fid,
+                    "invited_by": user_id,
+                    "role": "member",
+                    "status": "invited",
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                },
+            )
+            for fid in requested_friend_ids
+        ],
+    ]
+    await asyncio.gather(*member_inserts)
+    detail = await get_together_group_detail(user_id, group["id"], database=db)
+    return {**group, "detail": detail}
 
 
 async def invite_group_friends(
@@ -1737,7 +1746,6 @@ async def get_together_group_detail(
 ) -> dict[str, Any]:
     db = database or default_db
     current_time = now or datetime.now(timezone.utc)
-    my_membership = await _require_active_group_member(user_id, group_id, database=db)
 
     groups, all_members, challenges, wrapped_editions, my_friend_ids, qualified_invites = await asyncio.gather(
         db.select("together_groups", id=f"eq.{group_id}", limit="1"),
@@ -1747,6 +1755,12 @@ async def get_together_group_detail(
         _accepted_friend_ids(user_id, database=db),
         _count_client_qualified_invites(user_id, database=db),
     )
+    my_membership = next(
+        (m for m in all_members if m.get("user_id") == user_id and m.get("status") == "active"),
+        None,
+    )
+    if not my_membership:
+        raise HTTPException(403, "No perteneces a este grupo privado")
     if not groups:
         raise HTTPException(404, "Grupo no encontrado")
     group = groups[0]

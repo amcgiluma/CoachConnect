@@ -91,6 +91,8 @@ import {
 } from './lib/referrals'
 import {
   clearTogetherCache,
+  prefetchOwnOperationalPreview,
+  prefetchSelfSocialPreview,
   prefetchTogetherOverview,
 } from './lib/together'
 import {
@@ -3558,12 +3560,19 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
-    if (section === 'rewards') {
+    if (section === 'profile') {
+      void prefetchSelfSocialPreview(userId).catch(() => undefined)
+      void prefetchOwnOperationalPreview(userId).catch(() => undefined)
+    }
+    else if (section === 'rewards') {
       void prefetchClientRewards(userId).catch(() => undefined)
       void prefetchMyReferralState(userId).catch(() => undefined)
     }
     else if (section === 'stats') void prefetchClientStats(userId).catch(() => undefined)
-    else if (section === 'together') void prefetchTogetherOverview(userId).catch(() => undefined)
+    else if (section === 'together') {
+      void prefetchTogetherOverview(userId).catch(() => undefined)
+      void prefetchSelfSocialPreview(userId).catch(() => undefined)
+    }
     else if (section === 'voting') void prefetchCommunityVoting(userId).catch(() => undefined)
     else if (section === 'trainings') void loadTrainings()
     else if (section === 'messages') void loadMessages()

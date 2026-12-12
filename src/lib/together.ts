@@ -517,8 +517,24 @@ let overviewCache:
   | { userId: string; expiresAt: number; promise: Promise<TogetherOverview>; data?: TogetherOverview }
   | undefined
 
-export function prefetchTogetherOverview(userId: string) {
-  if (overviewCache?.userId === userId && overviewCache.expiresAt > Date.now()) {
+let selfSocialCache:
+  | { userId: string; expiresAt: number; promise: Promise<SocialProfileData>; data?: SocialProfileData }
+  | undefined
+
+let ownOperationalCache:
+  | { userId: string; expiresAt: number; promise: Promise<OperationalProfileData>; data?: OperationalProfileData }
+  | undefined
+
+const groupDetailCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<TogetherGroupDetail>; data?: TogetherGroupDetail }
+>()
+
+const PROFILE_PREVIEW_TTL_MS = 60_000
+const GROUP_DETAIL_TTL_MS = 45_000
+
+export function prefetchTogetherOverview(userId: string, options?: { force?: boolean }) {
+  if (!options?.force && overviewCache?.userId === userId && overviewCache.expiresAt > Date.now()) {
     return overviewCache.promise
   }
   const promise = api<TogetherOverview>('/api/v1/together/overview', { cache: 'no-store' })
@@ -530,7 +546,7 @@ export function prefetchTogetherOverview(userId: string) {
       if (overviewCache?.promise === promise) overviewCache = undefined
       throw err
     })
-  overviewCache = { userId, expiresAt: Date.now() + 10_000, promise }
+  overviewCache = { userId, expiresAt: Date.now() + 20_000, promise }
   return promise
 }
 
@@ -541,8 +557,118 @@ export function getCachedTogetherOverview(userId: string): TogetherOverview | nu
   return null
 }
 
+export function setCachedTogetherOverview(userId: string, data: TogetherOverview) {
+  overviewCache = {
+    userId,
+    expiresAt: Date.now() + 20_000,
+    promise: Promise.resolve(data),
+    data,
+  }
+}
+
+export function prefetchSelfSocialPreview(userId: string, options?: { force?: boolean }) {
+  if (!options?.force && selfSocialCache?.userId === userId && selfSocialCache.expiresAt > Date.now()) {
+    return selfSocialCache.promise
+  }
+  const promise = api<SocialProfileData>('/api/v1/together/me/social-preview', { cache: 'no-store' })
+    .then((data) => {
+      if (selfSocialCache?.promise === promise) selfSocialCache.data = data
+      return data
+    })
+    .catch((err) => {
+      if (selfSocialCache?.promise === promise) selfSocialCache = undefined
+      throw err
+    })
+  selfSocialCache = { userId, expiresAt: Date.now() + PROFILE_PREVIEW_TTL_MS, promise }
+  return promise
+}
+
+export function getCachedSelfSocialPreview(userId: string): SocialProfileData | null {
+  if (selfSocialCache?.userId === userId && selfSocialCache.expiresAt > Date.now()) {
+    return selfSocialCache.data ?? null
+  }
+  return null
+}
+
+export function setCachedSelfSocialPreview(userId: string, data: SocialProfileData) {
+  selfSocialCache = {
+    userId,
+    expiresAt: Date.now() + PROFILE_PREVIEW_TTL_MS,
+    promise: Promise.resolve(data),
+    data,
+  }
+}
+
+export function prefetchOwnOperationalPreview(userId: string, options?: { force?: boolean }) {
+  if (!options?.force && ownOperationalCache?.userId === userId && ownOperationalCache.expiresAt > Date.now()) {
+    return ownOperationalCache.promise
+  }
+  const promise = api<OperationalProfileData>('/api/v1/me/operational-profile-preview', { cache: 'no-store' })
+    .then((data) => {
+      if (ownOperationalCache?.promise === promise) ownOperationalCache.data = data
+      return data
+    })
+    .catch((err) => {
+      if (ownOperationalCache?.promise === promise) ownOperationalCache = undefined
+      throw err
+    })
+  ownOperationalCache = { userId, expiresAt: Date.now() + PROFILE_PREVIEW_TTL_MS, promise }
+  return promise
+}
+
+export function getCachedOwnOperationalPreview(userId: string): OperationalProfileData | null {
+  if (ownOperationalCache?.userId === userId && ownOperationalCache.expiresAt > Date.now()) {
+    return ownOperationalCache.data ?? null
+  }
+  return null
+}
+
+export function prefetchTogetherGroupDetail(groupId: string, options?: { force?: boolean }) {
+  const existing = groupDetailCache.get(groupId)
+  if (!options?.force && existing && existing.expiresAt > Date.now()) {
+    return existing.promise
+  }
+  const promise = api<TogetherGroupDetail>(`/api/v1/together/groups/${groupId}`, { cache: 'no-store' })
+    .then((data) => {
+      const entry = groupDetailCache.get(groupId)
+      if (entry?.promise === promise) entry.data = data
+      return data
+    })
+    .catch((err) => {
+      const entry = groupDetailCache.get(groupId)
+      if (entry?.promise === promise) groupDetailCache.delete(groupId)
+      throw err
+    })
+  groupDetailCache.set(groupId, { expiresAt: Date.now() + GROUP_DETAIL_TTL_MS, promise })
+  return promise
+}
+
+export function getCachedTogetherGroupDetail(groupId: string): TogetherGroupDetail | null {
+  const entry = groupDetailCache.get(groupId)
+  if (entry && entry.expiresAt > Date.now()) {
+    return entry.data ?? null
+  }
+  return null
+}
+
+export function setCachedTogetherGroupDetail(groupId: string, data: TogetherGroupDetail) {
+  groupDetailCache.set(groupId, {
+    expiresAt: Date.now() + GROUP_DETAIL_TTL_MS,
+    promise: Promise.resolve(data),
+    data,
+  })
+}
+
+export function invalidateTogetherGroupDetail(groupId?: string) {
+  if (groupId) groupDetailCache.delete(groupId)
+  else groupDetailCache.clear()
+}
+
 export function clearTogetherCache() {
   overviewCache = undefined
+  selfSocialCache = undefined
+  ownOperationalCache = undefined
+  groupDetailCache.clear()
 }
 
 export function buildFriendInviteUrl(code: string): string {
@@ -573,7 +699,8 @@ export async function saveTogetherPrivacy(
     method: 'PUT',
     body: JSON.stringify(patch),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  groupDetailCache.clear()
   return saved
 }
 
@@ -582,7 +709,8 @@ export async function sendFriendRequestApi(payload: { code_or_link?: string; tar
     method: 'POST',
     body: JSON.stringify(payload),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  groupDetailCache.clear()
   return res
 }
 
@@ -591,13 +719,15 @@ export async function respondFriendRequestApi(friendshipId: string, action: 'acc
     method: 'POST',
     body: JSON.stringify({ action }),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  groupDetailCache.clear()
   return res
 }
 
 export async function revokeFriendshipApi(friendshipId: string) {
   const res = await api(`/api/v1/together/friends/${friendshipId}`, { method: 'DELETE' })
-  clearTogetherCache()
+  overviewCache = undefined
+  groupDetailCache.clear()
   return res
 }
 
@@ -606,16 +736,25 @@ export async function createTogetherGroupApi(payload: {
   description?: string
   friend_ids?: string[]
 }) {
-  const res = await api<{ id: string; name: string }>('/api/v1/together/groups', {
+  const res = await api<{
+    id: string
+    name: string
+    description?: string
+    created_at?: string | null
+    detail?: TogetherGroupDetail
+  }>('/api/v1/together/groups', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  if (res.detail) {
+    setCachedTogetherGroupDetail(res.id, res.detail)
+  }
   return res
 }
 
 export async function fetchTogetherGroupDetail(groupId: string): Promise<TogetherGroupDetail> {
-  return api<TogetherGroupDetail>(`/api/v1/together/groups/${groupId}`, { cache: 'no-store' })
+  return prefetchTogetherGroupDetail(groupId, { force: true })
 }
 
 export async function inviteTogetherGroupFriendsApi(groupId: string, friendIds: string[]) {
@@ -623,7 +762,8 @@ export async function inviteTogetherGroupFriendsApi(groupId: string, friendIds: 
     method: 'POST',
     body: JSON.stringify({ friend_ids: friendIds }),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  invalidateTogetherGroupDetail(groupId)
   return res
 }
 
@@ -632,13 +772,15 @@ export async function respondGroupInvitationApi(groupId: string, action: 'accept
     method: 'POST',
     body: JSON.stringify({ action }),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  invalidateTogetherGroupDetail(groupId)
   return res
 }
 
 export async function leaveTogetherGroupApi(groupId: string) {
   const res = await api(`/api/v1/together/groups/${groupId}/leave`, { method: 'POST' })
-  clearTogetherCache()
+  overviewCache = undefined
+  invalidateTogetherGroupDetail(groupId)
   return res
 }
 
@@ -657,7 +799,8 @@ export async function createTogetherChallengeApi(
     method: 'POST',
     body: JSON.stringify(payload),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  invalidateTogetherGroupDetail(groupId)
   return res
 }
 
@@ -665,7 +808,8 @@ export async function archiveTogetherChallengeApi(groupId: string, challengeId: 
   const res = await api(`/api/v1/together/groups/${groupId}/challenges/${challengeId}`, {
     method: 'DELETE',
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  invalidateTogetherGroupDetail(groupId)
   return res
 }
 
@@ -677,6 +821,7 @@ export async function generateGroupWrappedApi(
     method: 'POST',
     body: JSON.stringify(payload),
   })
-  clearTogetherCache()
+  overviewCache = undefined
+  invalidateTogetherGroupDetail(groupId)
   return res
 }

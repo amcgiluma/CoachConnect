@@ -21,10 +21,14 @@ import {
 import {
   fetchFriendSocialProfile,
   fetchOperationalProfileForCoach,
-  fetchOwnOperationalPreview,
   fetchSelfSocialPreview,
+  getCachedOwnOperationalPreview,
+  getCachedSelfSocialPreview,
+  prefetchOwnOperationalPreview,
+  prefetchSelfSocialPreview,
   projectSocialSelfPreview,
   saveTogetherPrivacy,
+  setCachedSelfSocialPreview,
   type OperationalProfileData,
   type OperationalWindowMetrics,
   type SocialProfileData,
@@ -390,13 +394,14 @@ export function SocialProfileContent({
     safeShared.share_sessions ? 'sessions' : 'hours',
   )
 
-  useEffect(() => {
-    if (chartMetric === 'sessions' && !safeShared.share_sessions && safeShared.share_hours) {
-      setChartMetric('hours')
-    } else if (chartMetric === 'hours' && !safeShared.share_hours && safeShared.share_sessions) {
-      setChartMetric('sessions')
-    }
-  }, [chartMetric, safeShared.share_hours, safeShared.share_sessions])
+  const effectiveChartMetric: 'sessions' | 'hours' =
+    chartMetric === 'sessions' && !safeShared.share_sessions && safeShared.share_hours
+      ? 'hours'
+      : chartMetric === 'hours' && !safeShared.share_hours && safeShared.share_sessions
+        ? 'sessions'
+        : safeShared.share_sessions
+          ? chartMetric
+          : 'hours'
 
   const connectedDate = formatMonthYear(data.connected_at)
   const metaText = data.is_self_preview
@@ -477,25 +482,25 @@ export function SocialProfileContent({
             <MonthlyTrendChart
               title="Últimos 6 meses"
               data={activitySeries}
-              seriesKey={chartMetric}
-              seriesLabel={chartMetric === 'sessions' ? 'Sesiones' : 'Horas'}
+              seriesKey={effectiveChartMetric}
+              seriesLabel={effectiveChartMetric === 'sessions' ? 'Sesiones' : 'Horas'}
               variant="bar"
-              valueFormatter={(v) => (chartMetric === 'hours' ? `${formatNumberEs(v)} h` : String(v))}
+              valueFormatter={(v) => (effectiveChartMetric === 'hours' ? `${formatNumberEs(v)} h` : String(v))}
               controls={
                 bothChartMetrics ? (
                   <>
                     <button
                       type="button"
-                      aria-pressed={chartMetric === 'sessions'}
-                      className={chartMetric === 'sessions' ? 'is-active' : ''}
+                      aria-pressed={effectiveChartMetric === 'sessions'}
+                      className={effectiveChartMetric === 'sessions' ? 'is-active' : ''}
                       onClick={() => setChartMetric('sessions')}
                     >
                       Sesiones
                     </button>
                     <button
                       type="button"
-                      aria-pressed={chartMetric === 'hours'}
-                      className={chartMetric === 'hours' ? 'is-active' : ''}
+                      aria-pressed={effectiveChartMetric === 'hours'}
+                      className={effectiveChartMetric === 'hours' ? 'is-active' : ''}
                       onClick={() => setChartMetric('hours')}
                     >
                       Horas
@@ -843,28 +848,55 @@ export function TogetherPrivacyControls({
 
 export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
   const [activeView, setActiveView] = useState<'friends' | 'coaches'>('friends')
-  const [socialData, setSocialData] = useState<SocialProfileData | null>(null)
-  const [opData, setOpData] = useState<OperationalProfileData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [socialData, setSocialData] = useState<SocialProfileData | null>(() => getCachedSelfSocialPreview(userId))
+  const [opData, setOpData] = useState<OperationalProfileData | null>(() => getCachedOwnOperationalPreview(userId))
+  const [socialLoading, setSocialLoading] = useState(() => !getCachedSelfSocialPreview(userId))
+  const [opLoading, setOpLoading] = useState(() => !getCachedOwnOperationalPreview(userId))
   const [error, setError] = useState('')
   const saveSeqRef = useRef(0)
 
   useEffect(() => {
     let active = true
-    setLoading(true)
+    const cachedSocial = getCachedSelfSocialPreview(userId)
+    const cachedOp = getCachedOwnOperationalPreview(userId)
+    if (cachedSocial) {
+      setSocialData(cachedSocial)
+      setSocialLoading(false)
+    } else {
+      setSocialLoading(true)
+    }
+    if (cachedOp) {
+      setOpData(cachedOp)
+      setOpLoading(false)
+    } else {
+      setOpLoading(true)
+    }
     setError('')
-    Promise.all([fetchSelfSocialPreview(), fetchOwnOperationalPreview()])
-      .then(([social, operational]) => {
+
+    void prefetchSelfSocialPreview(userId)
+      .then((social) => {
         if (!active) return
         setSocialData(social && social.shared_metrics ? social : null)
+      })
+      .catch(() => {
+        if (active && !cachedSocial) setError('No se pudo cargar la vista previa de tu perfil.')
+      })
+      .finally(() => {
+        if (active) setSocialLoading(false)
+      })
+
+    void prefetchOwnOperationalPreview(userId)
+      .then((operational) => {
+        if (!active) return
         setOpData(operational && operational.history_state ? operational : null)
       })
       .catch(() => {
-        if (active) setError('No se pudo cargar la vista previa de tu perfil.')
+        if (active && !cachedOp) setOpData(null)
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active) setOpLoading(false)
       })
+
     return () => {
       active = false
     }
@@ -880,6 +912,7 @@ export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
     const { projected, needsServerRefresh } = projectSocialSelfPreview(socialData, nextPrivacy)
     setError('')
     setSocialData(projected)
+    setCachedSelfSocialPreview(userId, projected)
 
     const seq = ++saveSeqRef.current
     void saveTogetherPrivacy(nextPrivacy)
@@ -887,15 +920,21 @@ export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
         if (seq !== saveSeqRef.current) return
         if (needsServerRefresh) {
           const refreshed = await fetchSelfSocialPreview()
-          if (seq === saveSeqRef.current) setSocialData(refreshed)
+          if (seq === saveSeqRef.current) {
+            setSocialData(refreshed)
+            setCachedSelfSocialPreview(userId, refreshed)
+          }
         }
       })
       .catch(() => {
         if (seq !== saveSeqRef.current) return
         setSocialData(previous)
+        setCachedSelfSocialPreview(userId, previous)
         setError('No se pudo guardar el ajuste de privacidad.')
       })
   }
+
+  const activeLoading = activeView === 'friends' ? socialLoading && !socialData : opLoading && !opData
 
   return (
     <section className="cpv-account-card" aria-labelledby="cpv-visibility-title">
@@ -925,7 +964,7 @@ export function AccountProfileVisibilityCard({ userId }: { userId: string }) {
         </div>
       </header>
 
-      {loading ? (
+      {activeLoading ? (
         <div className="cpv-loading" role="status">
           <LoaderCircle size={18} className="spin" aria-hidden="true" />
           <span>Cargando vista previa…</span>
