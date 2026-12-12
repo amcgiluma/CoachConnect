@@ -30,7 +30,7 @@ export function mergeHistory(current: ChatMessage[], rows: ChatMessage[]) {
 export function messageStatus(item: ChatMessage) {
   if (item.delivery_status === 'failed') return 'No enviado'
   if (item.delivery_status === 'sending') return 'Enviando…'
-  return item.read_at ? 'Visto' : item.delivered_at ? 'Recibido' : 'Enviado'
+  return item.delivered_at || item.read_at ? 'Recibido' : 'Enviado'
 }
 
 export function useMessageReceipts(active: string | null, userId: string | null, messages: ChatMessage[], covered: boolean) {

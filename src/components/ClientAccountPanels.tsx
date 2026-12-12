@@ -16,6 +16,7 @@ import { prefetchMyReferralState } from '../lib/referrals'
 import { prefetchClientRewards } from './ClientRewards'
 import { prefetchClientStats } from './ClientStatsPanel'
 import { prefetchCommunityVoting } from './CommunityVotingPanel'
+import { RecentList } from './RecentList'
 import { Button } from './ui/button'
 import './ClientAccountPanels.css'
 
@@ -257,8 +258,8 @@ export function AccountFeedbackPanel({
           </div>
         )}
         {data && data.reviews.length > 0 && (
-          <div className="account-record-list">
-            {data.reviews.map((review) => (
+          <RecentList items={data.reviews} label="todas las valoraciones">
+            {(review) => (
               <article key={review.id} className="account-record-card">
                 <div className="account-record-top">
                   <div>
@@ -292,8 +293,8 @@ export function AccountFeedbackPanel({
                   <time dateTime={review.created_at}>Enviada el {formatDate(review.created_at, true)}</time>
                 </footer>
               </article>
-            ))}
-          </div>
+            )}
+          </RecentList>
         )}
       </section>
 
@@ -320,8 +321,8 @@ export function AccountFeedbackPanel({
           </div>
         )}
         {data && data.product_feedback.length > 0 && (
-          <div className="account-record-list">
-            {data.product_feedback.map((item) => (
+          <RecentList items={data.product_feedback} label="todos los mensajes">
+            {(item) => (
               <article key={item.id} className="account-record-card">
                 <div className="account-record-top">
                   <strong>{item.kind === 'suggestion' ? 'Sugerencia de mejora' : 'Problema comunicado'}</strong>
@@ -344,8 +345,8 @@ export function AccountFeedbackPanel({
                   )}
                 </footer>
               </article>
-            ))}
-          </div>
+            )}
+          </RecentList>
         )}
       </section>
     </div>
@@ -420,8 +421,8 @@ export function AccountIncidentsPanel({ userId }: { userId: string }) {
           </div>
         )}
         {data && data.reports.length > 0 && (
-          <div className="account-record-list">
-            {data.reports.map((report) => {
+          <RecentList items={data.reports} label="todas las denuncias">
+            {(report) => {
               const statusMeta = REPORT_STATUS_LABELS[report.status] ?? { label: report.status, tone: 'tone-muted' }
               return (
                 <article key={report.id} className="account-record-card">
@@ -440,8 +441,8 @@ export function AccountIncidentsPanel({ userId }: { userId: string }) {
                   </footer>
                 </article>
               )
-            })}
-          </div>
+            }}
+          </RecentList>
         )}
       </section>
 
@@ -463,8 +464,8 @@ export function AccountIncidentsPanel({ userId }: { userId: string }) {
           </div>
         )}
         {data && data.session_incidents.length > 0 && (
-          <div className="account-record-list">
-            {data.session_incidents.map((incident) => {
+          <RecentList items={data.session_incidents} label="todas las incidencias">
+            {(incident) => {
               const isDisputed = incident.booking_status === 'disputed'
               return (
                 <article key={incident.id} className="account-record-card">
@@ -495,8 +496,8 @@ export function AccountIncidentsPanel({ userId }: { userId: string }) {
                   </footer>
                 </article>
               )
-            })}
-          </div>
+            }}
+          </RecentList>
         )}
       </section>
     </div>

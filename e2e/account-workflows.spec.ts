@@ -55,11 +55,14 @@ test('permite escribir durante el envío y reintentar sin perder el borrador', a
   await page.route('**/api/v1/conversations', route => route.fulfill({ json: [
     { id: 'chat', consumer_id: user.id, coach_id: coach.id, coach, consumer: user },
   ] }))
+  let release!: () => void
+  const pause = new Promise<void>(resolve => { release = resolve })
   const ids: string[] = []
   await page.route('**/api/v1/conversations/chat/messages', async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: [] })
     const { client_id, body } = route.request().postDataJSON()
     ids.push(client_id)
+    if (ids.length === 1) await pause
     if (ids.length === 1) return route.fulfill({ status: 503, json: { detail: 'Sin conexión' } })
     return route.fulfill({ json: { id: client_id, body, sender_id: user.id, conversation_id: 'chat', created_at: new Date().toISOString() } })
   })
@@ -68,9 +71,11 @@ test('permite escribir durante el envío y reintentar sin perder el borrador', a
   const composer = page.getByRole('textbox', { name: 'Mensaje', exact: true })
   await composer.fill('Hola')
   await composer.press('Enter')
+  await expect(page.getByRole('img', { name: 'Enviando…' }).locator('svg')).toBeVisible()
   await composer.fill('Otra pregunta')
+  release()
   await page.getByRole('button', { name: 'Reintentar' }).click()
-  await expect(page.locator('.message')).toContainText('Enviado')
+  await expect(page.getByRole('img', { name: 'Enviado' })).toBeVisible()
   await expect(composer).toHaveValue('Otra pregunta')
   expect(ids).toEqual([expect.any(String), ids[0]])
   await fits(page, '.inbox')
@@ -172,4 +177,114 @@ test('marca como vistos solo los mensajes que se han mostrado y permite abrir la
   await page.locator('button.chat-identity').click()
   await expect(page.getByRole('dialog')).toContainText('María López')
   await expect(page.getByRole('dialog')).toContainText('Sin reserva activa')
+})
+
+test('pliega cada historial por separado y muestra la ayuda en gris oscuro', async ({ page }) => {
+  const rows = Array.from({ length: 5 }, (_, id) => ({
+    id: String(id), created_at: '2026-12-01T10:00:00Z', rating: 4, subject_name: 'María',
+    status: 'open', kind: 'problem', reason: 'Aviso ' + id, message: 'Mensaje ' + id,
+    service_name: 'Yoga', counterparty_name: 'Ana', outcome: 'technical_failure',
+  }))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.route('**/api/v1/me/feedback', route => route.fulfill({ json: { reviews: rows, product_feedback: rows } }))
+  await page.route('**/api/v1/me/incidents', route => route.fulfill({ json: { reports: rows, session_incidents: rows } }))
+  for (const tab of ['feedback', 'incidencias']) {
+    await page.goto('/cuenta?tab=' + tab)
+    const lists = page.locator('.account-record-section')
+    await expect(lists).toHaveCount(2)
+    for (const index of [0, 1]) {
+      const current = lists.nth(index)
+      await expect(current.locator('article')).toHaveCount(3)
+      await current.locator('.recent-list-toggle').click()
+      await expect(current.locator('article')).toHaveCount(5)
+      await expect(lists.nth(1 - index).locator('article')).toHaveCount(3)
+      await current.getByRole('button', { name: 'Mostrar menos' }).click()
+      await expect(current.locator('article')).toHaveCount(3)
+    }
+    if (tab === 'feedback') {
+      await page.getByRole('button', { name: 'Enviar sugerencia o problema' }).click()
+      await fits(page, '.help-dialog')
+      await expect(page.locator('.help-dialog')).toHaveCSS('background-color', 'rgb(28, 28, 30)')
+      await page.keyboard.press('Escape')
+    }
+  }
+})
+
+test('permite consultar el feedback anterior y conserva las respuestas a medio escribir', async ({ page }) => {
+  const items = Array.from({ length: 6 }, (_, index) => ({
+    id: 6 - index, created_at: '2026-12-01T10:00:00Z', author: user, author_id: user.id,
+    status: 'new', kind: 'suggestion', message: 'Comentario ' + index,
+  }))
+  await page.route('**/api/v1/admin/product-feedback?*', route => {
+    const older = new URL(route.request().url()).searchParams.has('before')
+    return route.fulfill({ json: { items: older ? items.slice(4) : items.slice(0, 4), next_before: older ? null : 3, cooldown_minutes: 60 } })
+  })
+  await page.goto('/admin?tab=feedback')
+  const rows = page.locator('.feedback-inbox-item')
+  await expect(rows).toHaveCount(3)
+  await page.getByRole('button', { name: /Ver todos los mensajes/ }).click()
+  await expect(rows).toHaveCount(6)
+  await rows.last().getByText('Responder', { exact: true }).click()
+  await rows.last().getByRole('textbox').fill('Estamos revisando la sugerencia.')
+  await page.getByRole('button', { name: 'Mostrar menos' }).click()
+  await expect(rows).toHaveCount(3)
+  await page.getByRole('button', { name: /Ver todos los mensajes/ }).click()
+  await rows.last().getByText('Responder', { exact: true }).click()
+  await expect(rows.last().getByRole('textbox')).toHaveValue('Estamos revisando la sugerencia.')
+})
+
+test('muestra la medida en curso y el historial de la persona denunciada', async ({ page }) => {
+  const report = { id: 'case', reason: 'Spam', status: 'open', reporter: user, reported_user: coach, reported_user_id: coach.id, created_at: new Date().toISOString() }
+  const measure = { id: 'measure', user_id: coach.id, profile: coach, kind: 'messaging', reason: 'Spam', expires_at: '2099-12-13T10:00:00Z' }
+  const reports = [report, { ...report, id: 'old', reason: 'Caso anterior', status: 'dismissed', archived_at: report.created_at,
+    sanctions: [{ ...measure, id: 'old-measure', revoked_at: report.created_at }] },
+    { ...report, id: 'other', reported_user_id: 'other', reason: 'Otro usuario', status: 'resolved' }]
+  await page.route('**/api/v1/admin/reports', route => route.fulfill({ json: reports }))
+  await page.route('**/api/v1/admin/users', route => route.fulfill({ json: [{ ...coach, access_enabled: true }] }))
+  let release!: () => void
+  const pause = new Promise<void>(resolve => { release = resolve })
+  let attempts = 0
+  await page.route('**/api/v1/admin/sanctions', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [] })
+    attempts++
+    await pause
+    return route.fulfill({ json: measure })
+  })
+  await page.goto('/admin?tab=moderation')
+  await page.getByRole('button', { name: 'Aplicar medida' }).click()
+  await expect(page.getByRole('button', { name: 'Aplicando…' })).toBeDisabled()
+  await expect(page.getByText('Aplicando la medida a María López…')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Resolver caso' })).toBeDisabled()
+  release()
+  await expect(page.locator('.report-measures')).toContainText('Vigente hasta')
+  expect(attempts).toBe(1)
+  await page.getByRole('button', { name: '2 denuncias recibidas' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Denuncias recibidas por María López' })
+  await expect(dialog.locator('article')).toHaveCount(2)
+  await expect(dialog).toContainText('Caso anterior')
+  await expect(dialog).toContainText('Archivada')
+  await expect(dialog).toContainText('Retirada el')
+  await expect(dialog).not.toContainText('Otro usuario')
+  await fits(page, '.report-history')
+  await page.keyboard.press('Escape')
+  await page.goto('/admin?tab=users')
+  await page.getByRole('button', { name: '2 denuncias recibidas' }).click()
+  await expect(dialog).toBeVisible()
+})
+
+test('no cambia el doble tick al leer un mensaje', async ({ page }) => {
+  const now = new Date().toISOString()
+  await page.route('**/api/v1/conversations', route => route.fulfill({ json: [
+    { id: 'chat', consumer_id: user.id, coach_id: coach.id, coach, consumer: user },
+  ] }))
+  await page.route('**/api/v1/conversations/chat/messages', route => route.fulfill({ json:
+    [{}, { delivered_at: now }, { delivered_at: now, read_at: now }].map((receipt, index) => ({
+      ...receipt, id: String(index), created_at: now, body: 'Mensaje ' + index, sender_id: user.id, conversation_id: 'chat',
+    })),
+  }))
+  await page.goto('/mensajes')
+  await expect(page.locator('.message-meta .lucide-check')).toHaveCount(1)
+  await expect(page.getByRole('img', { name: 'Recibido' })).toHaveCount(2)
+  await expect(page.locator('.message-meta .lucide-check-check')).toHaveCount(2)
+  await expect(page.locator('.chat-messages')).not.toContainText(/Visto|Leído/)
 })

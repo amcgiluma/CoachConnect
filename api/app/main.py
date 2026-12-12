@@ -358,25 +358,46 @@ async def submit_product_feedback(
     return {"received": True}
 
 
+async def history_rows(table: str, *, order: str = "created_at.desc,id.desc", **filters: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    while True:
+        page = await db.select(table, **filters, order=order, limit="100", offset=str(len(rows)))
+        rows.extend(page)
+        if len(page) < 100:
+            return rows
+
+
+async def history_related(table: str, fields: str, ids: list[str], key: str = "id") -> list[dict[str, Any]]:
+    # Keep PostgREST filter URLs bounded even for long histories.
+    rows = []
+    for start in range(0, len(ids), 80):
+        condition = {key: f"in.({','.join(ids[start:start + 80])})"}
+        if key == "id":
+            rows.extend(await db.select(table, select=fields, **condition))
+        else:
+            rows.extend(await history_rows(table, select=fields, **condition))
+    return rows
+
+
 @app.get("/api/v1/me/feedback", tags=["account"])
 async def my_feedback(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
-    reviews_rows = await db.select(
-        "reviews",
-        select="id,booking_id,subject_id,target_role,rating,comment,punctuality,communication,respect,quality,personalization,safety,commitment,revealed_at,created_at,review_replies(id,body,created_at)",
-        author_id=f"eq.{user.id}",
-        order="created_at.desc",
-        limit="60",
-    )
-    product_feedback_rows = await db.select(
-        "product_feedback",
-        select="id,kind,message,status,linked_poll_id,created_at,reply,replied_at",
-        author_id=f"eq.{user.id}", order="created_at.desc", limit="60",
+    reviews_rows, product_feedback_rows = await asyncio.gather(
+        history_rows(
+            "reviews",
+            select="id,booking_id,subject_id,target_role,rating,comment,revealed_at,created_at,review_replies(id,body,created_at)",
+            author_id=f"eq.{user.id}",
+        ),
+        history_rows(
+            "product_feedback",
+            select="id,kind,message,status,linked_poll_id,created_at,reply,replied_at",
+            author_id=f"eq.{user.id}",
+        ),
     )
     subject_ids = sorted({row["subject_id"] for row in reviews_rows if row.get("subject_id")})
     booking_ids = sorted({row["booking_id"] for row in reviews_rows if row.get("booking_id")})
     subjects, bookings_rows = await asyncio.gather(
-        db.select("profiles", select="id,display_name,avatar_url", id=f"in.({','.join(subject_ids)})") if subject_ids else asyncio.sleep(0, result=[]),
-        db.select("bookings", select="id,starts_at,coach_services(name)", id=f"in.({','.join(booking_ids)})") if booking_ids else asyncio.sleep(0, result=[]),
+        history_related("profiles", "id,display_name", subject_ids),
+        history_related("bookings", "id,starts_at,coach_services(name)", booking_ids),
     )
     subjects_by_id = {row["id"]: row for row in subjects}
     bookings_by_id = {row["id"]: row for row in bookings_rows}
@@ -411,41 +432,30 @@ async def my_feedback(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
 @app.get("/api/v1/me/incidents", tags=["account"])
 async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     reports_rows, session_report_rows, disputed_bookings = await asyncio.gather(
-        db.select(
+        history_rows(
             "reports",
             select="id,reported_user_id,conversation_id,reason,details,status,created_at",
             reporter_id=f"eq.{user.id}",
-            order="created_at.desc",
-            limit="60",
         ),
-        db.select(
+        history_rows(
             "session_reports",
             select="id,booking_id,outcome,circumstances,note,created_at",
             author_id=f"eq.{user.id}",
             outcome="neq.attended",
-            order="created_at.desc",
-            limit="60",
         ),
-        db.select(
+        history_rows(
             "bookings",
             select="id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)",
             or_=f"(consumer_id.eq.{user.id},coach_id.eq.{user.id})",
             status="eq.disputed",
-            order="starts_at.desc",
-            limit="40",
+            order="starts_at.desc,id.desc",
         ),
     )
     reported_booking_ids = sorted({
         row["booking_id"] for row in session_report_rows if row.get("booking_id")
     } - {row["id"] for row in disputed_bookings})
-    extra_bookings = (
-        await db.select(
-            "bookings",
-            select="id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)",
-            id=f"in.({','.join(reported_booking_ids)})",
-        )
-        if reported_booking_ids
-        else []
+    extra_bookings = await history_related(
+        "bookings", "id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)", reported_booking_ids,
     )
     bookings_by_id = {row["id"]: row for row in [*disputed_bookings, *extra_bookings]}
     profile_ids = sorted({
@@ -456,11 +466,7 @@ async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]
             if booking.get("coach_id") and booking.get("consumer_id")
         ),
     })
-    profiles = (
-        await db.select("profiles", select="id,display_name", id=f"in.({','.join(profile_ids)})")
-        if profile_ids
-        else []
-    )
+    profiles = await history_related("profiles", "id,display_name", profile_ids)
     profiles_by_id = {row["id"]: row.get("display_name") for row in profiles}
 
     formatted_reports = [
@@ -523,7 +529,7 @@ async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]
 
     return {
         "reports": formatted_reports,
-        "session_incidents": formatted_incidents,
+        "session_incidents": sorted(formatted_incidents, key=lambda row: row["created_at"] or "", reverse=True),
     }
 
 
@@ -3842,17 +3848,15 @@ async def update_product_feedback(
 @app.get("/api/v1/admin/reports", tags=["admin"], include_in_schema=False)
 async def admin_reports(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
-    reports = await db.select("reports", order="created_at.desc")
+    reports = await history_rows("reports")
     profile_ids = sorted({profile_id for item in reports for profile_id in (item.get("reporter_id"), item.get("reported_user_id")) if profile_id})
     message_ids = sorted({item["message_id"] for item in reports if item.get("message_id")})
     report_ids = [item["id"] for item in reports]
     profiles, messages_found, sanctions = await asyncio.gather(
-        db.select("profiles", select="id,display_name,avatar_url,role", id=f"in.({','.join(profile_ids)})") if profile_ids else asyncio.sleep(0, result=[]),
-        db.select("messages", select="id,body,sender_id,created_at", id=f"in.({','.join(message_ids)})") if message_ids else asyncio.sleep(0, result=[]),
-        db.select(
-            "moderation_sanctions", select="id,user_id,kind,reason,starts_at,expires_at,revoked_at,report_id",
-            report_id=f"in.({','.join(report_ids)})", order="created_at.desc",
-        ) if report_ids else asyncio.sleep(0, result=[]),
+        history_related("profiles", "id,display_name,avatar_url,role", profile_ids),
+        history_related("messages", "id,body,sender_id,created_at", message_ids),
+        history_related("moderation_sanctions", "id,user_id,kind,reason,starts_at,expires_at,revoked_at,report_id",
+                        report_ids, key="report_id"),
     )
     profiles_by_id = {item["id"]: item for item in profiles}
     messages_by_id = {item["id"]: item for item in messages_found}
@@ -3887,25 +3891,31 @@ async def admin_sanctions(user: AuthUser = Depends(current_user)) -> list[dict[s
 @app.post("/api/v1/admin/sanctions", tags=["admin"], include_in_schema=False)
 async def admin_create_sanction(
     payload: AdminSanctionCreateRequest,
+    background: BackgroundTasks,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
     if payload.kind == "account" and (payload.user_id == user.id or await admin_permission(payload.user_id)):
         raise HTTPException(409, "Retira el permiso de administración antes de suspender el acceso")
-    profiles = await db.select("profiles", select="id,display_name", id=f"eq.{payload.user_id}")
+    now = datetime.now(timezone.utc)
+    profiles, reports_found, existing = await asyncio.gather(
+        db.select("profiles", select="id,display_name", id=f"eq.{payload.user_id}"),
+        db.select("reports", id=f"eq.{payload.report_id}") if payload.report_id else asyncio.sleep(0, result=[]),
+        db.select(
+            "moderation_sanctions", select="id", user_id=f"eq.{payload.user_id}", kind=f"eq.{payload.kind}",
+            expires_at=f"gt.{now.isoformat()}", revoked_at="is.null", limit="1",
+        ),
+    )
     if not profiles:
         raise HTTPException(404, "Usuario no encontrado")
     if payload.report_id:
-        reports_found = await db.select("reports", id=f"eq.{payload.report_id}")
         if not reports_found:
             raise HTTPException(404, "Denuncia no encontrada")
-        if reports_found[0].get("reported_user_id") != payload.user_id:
+        report = reports_found[0]
+        if report.get("reported_user_id") != payload.user_id:
             raise HTTPException(422, "La sanción no corresponde al usuario denunciado")
-    now = datetime.now(timezone.utc)
-    existing = await db.select(
-        "moderation_sanctions", select="id", user_id=f"eq.{payload.user_id}", kind=f"eq.{payload.kind}",
-        expires_at=f"gt.{now.isoformat()}", revoked_at="is.null", limit="1",
-    )
+        if report.get("archived_at") or report.get("status") not in {"open", "reviewing"}:
+            raise HTTPException(409, "Reabre la denuncia antes de aplicar una medida")
     if existing:
         raise HTTPException(409, "Este usuario ya tiene una restricción activa de ese tipo")
     expires_at = now + timedelta(hours=payload.duration_hours)
@@ -3931,25 +3941,27 @@ async def admin_create_sanction(
                 id=f"eq.{row['id']}",
             )
             raise
-    if payload.report_id:
-        await db.update("reports", {"status": "reviewing"}, id=f"eq.{payload.report_id}")
-    await db.insert("audit_logs", {
-        "actor_id": user.id,
-        "action": "moderation.sanction.created",
-        "entity_type": "moderation_sanction",
-        "entity_id": row["id"],
-        "metadata": {"kind": payload.kind, "user_id": payload.user_id, "expires_at": expires_at.isoformat(), "report_id": payload.report_id},
-    })
-    await revoke_coach_recognition_for_sanction(payload.user_id, payload.reason.strip(), user.id)
-    await publish_event(
-        "moderation.sanction", "moderation_sanction", row["id"], f"moderation.sanction:{row['id']}", actor_id=user.id,
-        payload={
-            "recipient_ids": [payload.user_id], "notify_operations": True,
-            "body": f"CoachConnect ha restringido temporalmente {SANCTION_DETAILS_FOR_USER[payload.kind]} hasta el {expires_at.astimezone(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y a las %H:%M')}.",
-            "action_url": "/cuenta",
-        },
+    await asyncio.gather(
+        db.update("reports", {"status": "reviewing"}, id=f"eq.{payload.report_id}",
+                  status="eq.open", archived_at="is.null") if payload.report_id else asyncio.sleep(0),
+        db.insert("audit_logs", {
+            "actor_id": user.id,
+            "action": "moderation.sanction.created",
+            "entity_type": "moderation_sanction",
+            "entity_id": row["id"],
+            "metadata": {"kind": payload.kind, "user_id": payload.user_id, "expires_at": expires_at.isoformat(), "report_id": payload.report_id},
+        }),
+        revoke_coach_recognition_for_sanction(payload.user_id, payload.reason.strip(), user.id),
+        publish_event(
+            "moderation.sanction", "moderation_sanction", row["id"], f"moderation.sanction:{row['id']}", actor_id=user.id,
+            payload={
+                "recipient_ids": [payload.user_id], "notify_operations": True,
+                "body": f"CoachConnect ha restringido temporalmente {SANCTION_DETAILS_FOR_USER[payload.kind]} hasta el {expires_at.astimezone(ZoneInfo('Europe/Madrid')).strftime('%d/%m/%Y a las %H:%M')}.",
+                "action_url": "/cuenta",
+            },
+        ),
     )
-    await process_communication_queue()
+    background.add_task(process_communication_queue)
     return {**row, "profile": profiles[0]}
 
 

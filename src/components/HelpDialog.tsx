@@ -123,7 +123,10 @@ export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignI
                 onChange={(event) => event.currentTarget.setCustomValidity('')}
               />
             </label>
-            <p>{t('help.account', { email: user?.email ?? '' })}</p>
+            <p className="help-account">
+              {user?.email && <strong>{user.email}</strong>}
+              {t('help.account')}
+            </p>
           </fieldset>
           {waitMessage && <p className="form-error" role="alert">{waitMessage}</p>}
           {error && <p className="form-error" role="alert">{t(error)}</p>}

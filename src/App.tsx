@@ -1,5 +1,7 @@
+import { ReportHistory, measurePeriod, reportLabels, sanctionLabels, type AdminReport, type ModerationSanction } from './components/ReportHistory'
 import { useLocationLookup, readArea, type LocationSuggestion } from './lib/locationLookup'
-import { mergeHistory, mergeMessage, messageStatus, useMessageReceipts, type ChatMessage } from './lib/chat'
+import { MessageDelivery } from './components/MessageDelivery'
+import { mergeHistory, mergeMessage, useMessageReceipts, type ChatMessage } from './lib/chat'
 import { createContext, Fragment, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -214,17 +216,6 @@ type BlockedUserRecord = {
   blocker_id: string
   blocked_id: string
   created_at: string
-  profile?: Pick<Profile, 'id' | 'display_name' | 'avatar_url' | 'role'> | null
-}
-type ModerationSanction = {
-  id: string
-  user_id: string
-  kind: 'account' | 'messaging' | 'training'
-  reason: string
-  starts_at: string
-  expires_at: string
-  report_id?: string | null
-  revoked_at?: string | null
   profile?: Pick<Profile, 'id' | 'display_name' | 'avatar_url' | 'role'> | null
 }
 type CoachServiceRecord = {
@@ -2771,11 +2762,22 @@ function QuickChat({ coach, onClose }: { coach: Coach; onClose: () => void }) {
   const [sent, setSent] = useState<ChatMessage[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!conversationId) return
+    const channel = supabase.channel(`quick-chat:${conversationId}`)
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}`,
+      }, ({ new: row }) => {
+        setSent(items => items.some(item => item.id === row.id) ? mergeMessage(items, row as ChatMessage) : items)
+      }).subscribe()
+    return () => { void supabase.removeChannel(channel) }
+  }, [conversationId])
+
   const send = async (event: FormEvent) => {
     event.preventDefault()
     if (!body.trim() || !user) return
     const message = body.trim()
-    const optimisticId = `sending:${crypto.randomUUID()}`
+    const optimisticId = crypto.randomUUID()
     const optimistic: ChatMessage = {
       id: optimisticId,
       conversation_id: conversationId || '',
@@ -2795,14 +2797,8 @@ function QuickChat({ coach, onClose }: { coach: Coach; onClose: () => void }) {
         id = conversation.id
         setConversationId(id)
       }
-      const row = await api<ChatMessage>(`/api/v1/conversations/${id}/messages`, { method: 'POST', body: JSON.stringify({ body: message }) })
-      setSent((items) =>
-        mergeMessage(
-          items.filter((item) => item.id !== optimisticId),
-          row,
-        ),
-      )
-      toast.success('Mensaje guardado y enviado')
+      const row = await api<ChatMessage>(`/api/v1/conversations/${id}/messages`, { method: 'POST', body: JSON.stringify({ body: message, client_id: optimisticId }) })
+      setSent(items => mergeMessage(items, row))
     } catch (error) {
       setSent((items) => items.filter((item) => item.id !== optimisticId))
       setBody(message)
@@ -2826,13 +2822,9 @@ function QuickChat({ coach, onClose }: { coach: Coach; onClose: () => void }) {
           {sent.map((item) => (
             <div className={`message outgoing ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
               {item.body}
-              <small>
-                {item.delivery_status === 'sending'
-                  ? 'Enviando…'
-                  : new Date(item.created_at).toLocaleTimeString('es-ES', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+              <small className="message-meta">
+                <time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
+                <MessageDelivery message={item} />
               </small>
             </div>
           ))}
@@ -4673,7 +4665,7 @@ function Messages({ onAuth }: { onAuth: () => void }) {
     updateActiveMessages(items => mergeMessage(items, { ...message, delivery_status: 'sending' }))
     try {
       const row = await api<ChatMessage>(`/api/v1/conversations/${message.conversation_id}/messages`, {
-        method: 'POST', body: JSON.stringify({ body: message.body, client_id: message.id }),
+        method: 'POST', body: JSON.stringify({ body: message.body, client_id: message.id, attachment_path: message.attachment_path }),
       })
       updateActiveMessages(items => mergeMessage(items, row))
     } catch (error) {
@@ -4699,17 +4691,21 @@ function Messages({ onAuth }: { onAuth: () => void }) {
   const attach = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file || !active || messagingUnavailable) return
-    const path = `${active}/${user.id}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '-')}`
-    const { error } = await supabase.storage.from('chat-files').upload(path, file)
-    if (error) return toast.error(error.message)
+    event.currentTarget.value = ''
+    const id = crypto.randomUUID()
+    const path = `${active}/${user.id}/${id}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '-')}`
+    const pending: ChatMessage = {
+      id, conversation_id: active, sender_id: user.id, body: file.name,
+      created_at: new Date().toISOString(), delivery_status: 'sending',
+    }
+    updateActiveMessages(items => mergeMessage(items, pending))
     try {
-      const row = await api<ChatMessage>(`/api/v1/conversations/${active}/messages`, {
-        method: 'POST',
-        body: JSON.stringify({ body: file.name, attachment_path: path }),
-      })
-      updateActiveMessages((items) => mergeMessage(items, row))
-    } catch (apiError) {
-      toast.error(apiError instanceof Error ? apiError.message : 'No se pudo adjuntar')
+      const { error } = await supabase.storage.from('chat-files').upload(path, file)
+      if (error) throw error
+      await deliver({ ...pending, attachment_path: path })
+    } catch (error) {
+      updateActiveMessages(items => items.filter(item => item.id !== id))
+      toast.error(error instanceof Error ? error.message : 'No se pudo adjuntar el archivo')
     }
   }
   const openAttachment = async (path: string) => {
@@ -4868,8 +4864,8 @@ function Messages({ onAuth }: { onAuth: () => void }) {
                   <div data-incoming={item.sender_id !== user.id && !item.read_at ? item.id : undefined} className={`message ${item.sender_id === user.id ? 'outgoing' : 'incoming'} ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
                     {item.body}
                     {item.attachment_path && <button className="attachment-link" onClick={() => openAttachment(item.attachment_path || '')}><Paperclip /> Abrir archivo</button>}
-                    <small><time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
-                      {item.sender_id === user.id && ` · ${messageStatus(item)}`}
+                    <small className="message-meta"><time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
+                      {item.sender_id === user.id && <MessageDelivery message={item} />}
                     </small>
                     {item.delivery_status === 'failed' && <button className="retry-message" disabled={messagingUnavailable} onClick={() => void deliver(item)}>Reintentar</button>}
                     {item.sender_id !== user.id && <button className="message-report-button" onClick={() => setReportContext({ messageId: item.id })} aria-label="Denunciar este mensaje"><Flag /></button>}
@@ -7454,7 +7450,26 @@ type AdminPermissionAction = keyof typeof adminPermissionActions
 
 function Admin({ userId, profile }: { userId: string; profile: Profile }) {
   const canManageAdmins = profile.admin_owner || profile.admin_maximum
-  const [reports, setReports] = useState<any[]>([])
+  const [reports, setReports] = useState<AdminReport[]>([])
+  const [history, setHistory] = useState<{ id: string; name: string } | null>(null)
+  const [applying, setApplying] = useState<string | null>(null)
+  const [measureError, setMeasureError] = useState<{ id: string; message: string } | null>(null)
+  const reportsByUser = useMemo(() => {
+    const groups = new Map<string, AdminReport[]>()
+    for (const report of reports) {
+      const id = report.reported_user_id
+      if (!id) continue
+      if (!groups.has(id)) groups.set(id, [])
+      groups.get(id)!.push(report)
+    }
+    return groups
+  }, [reports])
+  const historyButton = (id: string, name: string) => {
+    const count = reportsByUser.get(id)?.length ?? 0
+    return count > 0 && <button type="button" className="report-history-trigger" onClick={() => setHistory({ id, name })}>
+      {count === 1 ? '1 denuncia recibida' : `${count} denuncias recibidas`}
+    </button>
+  }
   const [sanctions, setSanctions] = useState<ModerationSanction[]>([])
   const [reportNotes, setReportNotes] = useState<Record<string, string>>({})
   const [sessionDisputes, setSessionDisputes] = useState<any[]>([])
@@ -7481,7 +7496,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
     const controller = new AbortController()
     const options = { signal: controller.signal, cache: 'no-store' } as const
     void Promise.all([
-      api<any[]>('/api/v1/admin/reports', options).then(setReports),
+      api<AdminReport[]>('/api/v1/admin/reports', options).then(setReports),
       api<ModerationSanction[]>('/api/v1/admin/sanctions', options).then(setSanctions),
       api<any[]>('/api/v1/admin/session-disputes', options).then(setSessionDisputes),
       api<AdminCategory[]>('/api/v1/admin/categories', options).then(setCatalog),
@@ -7568,7 +7583,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
     archived: 'Denuncia archivada', restore: 'Denuncia restaurada',
   }
   const updateReport = async (id: string, status: keyof typeof reportActions) => {
-    if (savingReport) return
+    if (savingReport || applying === id) return
     setSavingReport(id)
     try {
       const row = await api<any>(`/api/v1/admin/reports/${id}`, {
@@ -7581,10 +7596,12 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar la denuncia')
     } finally { setSavingReport(null) }
   }
-  const createSanction = async (event: FormEvent<HTMLFormElement>, report: any) => {
+  const createSanction = async (event: FormEvent<HTMLFormElement>, report: AdminReport) => {
     event.preventDefault()
-    if (!report.reported_user_id) return
+    if (!report.reported_user_id || applying || savingReport === report.id) return
     const form = new FormData(event.currentTarget)
+    setApplying(report.id)
+    setMeasureError(null)
     try {
       const row = await api<ModerationSanction>('/api/v1/admin/sanctions', {
         method: 'POST',
@@ -7598,10 +7615,14 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       })
       setSanctions((items) => [row, ...items])
       setReports((items) => items.map((item) => (item.id === report.id ? { ...item, status: 'reviewing', sanctions: [row, ...(item.sanctions || [])] } : item)))
-      toast.success('Medida temporal aplicada')
+      setUsers(items => items.map(item => item.id === row.user_id
+        ? { ...item, active_sanctions: [...(item.active_sanctions ?? []), row] } : item))
+      toast.success(`Medida aplicada a ${row.profile?.display_name || report.reported_user?.display_name || 'la cuenta'}`)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo aplicar la medida')
-    }
+      const message = error instanceof Error ? error.message : 'No se pudo aplicar la medida'
+      setMeasureError({ id: report.id, message })
+      toast.error(message)
+    } finally { setApplying(null) }
   }
   const revokeSanction = async (id: string) => {
     try {
@@ -7611,6 +7632,8 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       })
       setSanctions((items) => items.map((item) => (item.id === id ? { ...item, ...row } : item)))
       setReports((items) => items.map((item) => ({ ...item, sanctions: (item.sanctions || []).map((sanction: ModerationSanction) => (sanction.id === id ? { ...sanction, ...row } : sanction)) })))
+      setUsers(items => items.map(item => item.id === row.user_id
+        ? { ...item, active_sanctions: item.active_sanctions?.filter(sanction => sanction.id !== id) } : item))
       toast.success('Restricción retirada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo retirar la restricción')
@@ -7631,14 +7654,10 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       toast.error(error instanceof Error ? error.message : 'No se pudo resolver la incidencia')
     }
   }
-  const sanctionLabels: Record<ModerationSanction['kind'], string> = {
-    account: 'Cuenta suspendida',
-    messaging: 'Sin mensajería',
-    training: 'Sin entrenamientos',
-  }
   const activeSanctions = sanctions.filter((item) => !item.revoked_at && new Date(item.expires_at) > new Date())
   return (
     <AdminWorkspace section={tab}>
+      {history && <ReportHistory name={history.name} reports={reportsByUser.get(history.id) ?? []} onClose={() => setHistory(null)} />}
       {adminError && (
         <p className="form-error" role="alert">
           {adminError}
@@ -7732,6 +7751,7 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                   {(item.active_sanctions || []).map((sanction) => <span className={`sanction-badge kind-${sanction.kind}`} key={sanction.id}>{sanctionLabels[sanction.kind]}</span>)}
                 </div>
                 <div className="admin-user-actions">
+                  {historyButton(item.id, item.display_name)}
                   <button type="button" onClick={() => setMfaTargetUser(item)}>Gestionar MFA</button>
                   {item.coach && <Link to={`/admin?tab=users&coach=${item.id}`} aria-label={`Ver documentación y vídeo de ${item.display_name}`}>Documentación y vídeo</Link>}
                   {canManageAdmins && !item.admin_owner && item.id !== userId && (
@@ -7812,35 +7832,67 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
                           <div><small>Denuncia de</small><strong>{item.reporter?.display_name || 'Usuario'}</strong></div>
                           <ArrowRight aria-hidden="true" />
                           <span className="avatar reported">{(item.reported_user?.display_name || 'CC').slice(0, 2).toUpperCase()}</span>
-                          <div><small>Usuario denunciado</small><strong>{item.reported_user?.display_name || 'Usuario no disponible'}</strong></div>
+                          <div>
+                            <small>Usuario denunciado</small>
+                            <strong>{item.reported_user?.display_name || 'Usuario no disponible'}</strong>
+                            {item.reported_user_id && historyButton(item.reported_user_id, item.reported_user?.display_name || 'esta cuenta')}
+                          </div>
                         </div>
-                        <span className={`report-status ${item.status}`}>{item.status === 'open' ? 'Nueva' : item.status === 'reviewing' ? 'En revisión' : item.status === 'resolved' ? 'Resuelta' : 'Descartada'}</span>
+                        <span className={`report-status ${item.status}`}>{reportLabels[item.status]}</span>
                       </header>
                       <div className="report-body">
                         <div className="report-reason"><Flag aria-hidden="true" /><div><small>Motivo</small><strong>{item.reason}</strong><p>{item.details || 'La persona no añadió más detalles.'}</p></div></div>
                         {item.message && <blockquote><small>Mensaje señalado, {new Date(item.message.created_at).toLocaleString('es-ES')}</small><p>“{item.message.body}”</p></blockquote>}
                         <small className="report-date">Recibida el {new Date(item.created_at).toLocaleString('es-ES')}</small>
                       </div>
-                      {(item.sanctions || []).length > 0 && <div className="report-measures">{item.sanctions.map((sanction: ModerationSanction) => <span className={sanction.revoked_at ? 'revoked' : ''} key={sanction.id}><ShieldCheck aria-hidden="true" /> {sanctionLabels[sanction.kind]}, hasta {new Date(sanction.expires_at).toLocaleDateString('es-ES')}</span>)}</div>}
+                      <div role="status" aria-live="polite">
+                        {applying === item.id && <p className="measure-pending">Aplicando la medida a {item.reported_user?.display_name || 'esta cuenta'}…</p>}
+                        {!!item.sanctions?.length && <div className="report-measures">
+                          {item.sanctions.map(sanction => (
+                            <span className={sanction.revoked_at || Date.parse(sanction.expires_at) <= Date.now() ? 'ended' : ''} key={sanction.id}>
+                              <ShieldCheck aria-hidden="true" /> {sanctionLabels[sanction.kind]} · {measurePeriod(sanction)}
+                            </span>
+                          ))}
+                        </div>}
+                      </div>
+                      {measureError?.id === item.id && <p className="measure-error" role="alert">{measureError.message}</p>}
                       {!item.archived_at && item.reported_user_id && ['open', 'reviewing'].includes(item.status) && (
-                        <form className="sanction-form" onSubmit={(event) => createSanction(event, item)}>
-                          <strong>Aplicar restricción temporal</strong>
-                          <label>Medida<select name="kind" defaultValue="messaging"><option value="messaging">Bloquear mensajes</option><option value="training">Bloquear entrenamientos</option><option value="account" disabled={users.some((target) => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option></select></label>
-                          <label>Duración<select name="duration_hours" defaultValue="168"><option value="24">24 horas</option><option value="72">3 días</option><option value="168">7 días</option><option value="720">30 días</option><option value="2160">90 días</option></select></label>
-                          <label className="sanction-reason">Justificación<input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} /></label>
-                          <Button type="submit">Aplicar medida</Button>
+                        <form onSubmit={event => createSanction(event, item)} aria-busy={applying === item.id}>
+                          <fieldset className="sanction-form" disabled={!!applying || savingReport === item.id}>
+                            <strong>Aplicar restricción temporal</strong>
+                            <label>Medida
+                              <select name="kind" defaultValue="messaging">
+                                <option value="messaging">Bloquear mensajes</option>
+                                <option value="training">Bloquear entrenamientos</option>
+                                <option value="account" disabled={users.some(target => target.id === item.reported_user_id && target.admin_enabled)}>Suspender cuenta</option>
+                              </select>
+                            </label>
+                            <label>Duración
+                              <select name="duration_hours" defaultValue="168">
+                                <option value="24">24 horas</option>
+                                <option value="72">3 días</option>
+                                <option value="168">7 días</option>
+                                <option value="720">30 días</option>
+                                <option value="2160">90 días</option>
+                              </select>
+                            </label>
+                            <label className="sanction-reason">Justificación
+                              <input name="reason" minLength={3} maxLength={500} required defaultValue={`Denuncia: ${item.reason}`} />
+                            </label>
+                            <Button type="submit">{applying === item.id ? <><LoaderCircle className="spin" aria-hidden="true" /> Aplicando…</> : 'Aplicar medida'}</Button>
+                          </fieldset>
                         </form>
                       )}
                       <div className="report-resolution" aria-busy={savingReport === item.id}>
                         <label>Nota interna<textarea disabled={savingReport === item.id} value={reportNotes[item.id] ?? item.resolution_note ?? ''} onChange={(event) => setReportNotes((notes) => ({ ...notes, [item.id]: event.target.value }))} rows={2} maxLength={1200} placeholder="Conclusión de la revisión, evidencias o criterio aplicado…" /></label>
                         <div>
-                          {item.archived_at ? <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'restore')}>Restaurar</button> : <>
-                            {item.status !== 'reviewing' && <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'reviewing')}>{item.status === 'open' ? 'Marcar en revisión' : 'Reabrir'}</button>}
+                          {item.archived_at ? <button disabled={!!savingReport || applying === item.id} onClick={() => updateReport(item.id, 'restore')}>Restaurar</button> : <>
+                            {item.status !== 'reviewing' && <button disabled={!!savingReport || applying === item.id} onClick={() => updateReport(item.id, 'reviewing')}>{item.status === 'open' ? 'Marcar en revisión' : 'Reabrir'}</button>}
                             {['open', 'reviewing'].includes(item.status) && <>
-                              <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'dismissed')}>Descartar</button>
-                              <button disabled={!!savingReport} className="primary-action" onClick={() => updateReport(item.id, 'resolved')}>Resolver caso</button>
+                              <button disabled={!!savingReport || applying === item.id} onClick={() => updateReport(item.id, 'dismissed')}>Descartar</button>
+                              <button disabled={!!savingReport || applying === item.id} className="primary-action" onClick={() => updateReport(item.id, 'resolved')}>Resolver caso</button>
                             </>}
-                            <button disabled={!!savingReport} onClick={() => updateReport(item.id, 'archived')}>Archivar</button>
+                            <button disabled={!!savingReport || applying === item.id} onClick={() => updateReport(item.id, 'archived')}>Archivar</button>
                           </>}
                         </div>
                       </div>

@@ -7,7 +7,7 @@ it('keeps confirmations when realtime beats the POST response or a stale history
   const sending = { ...message, delivery_status: 'sending' as const }
   const received = { ...message, delivered_at: '2026-12-10T12:00:01Z' }
   const read = { ...received, read_at: '2026-12-10T12:00:02Z' }
-  expect([sending, message, received, read].map(messageStatus)).toEqual(['Enviando…', 'Enviado', 'Recibido', 'Visto'])
+  expect([sending, message, received, read].map(messageStatus)).toEqual(['Enviando…', 'Enviado', 'Recibido', 'Recibido'])
   const rows = mergeMessage([sending], read)
   expect(mergeHistory(rows, [message])).toEqual([read])
   expect(mergeMessage(rows, { ...sending, delivery_status: 'failed' })).toEqual([read])

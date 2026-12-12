@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { Reply } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
+import { RecentList } from './RecentList'
 import { Button } from './ui/button'
 
 const statuses = { new: 'Nuevo', reviewing: 'En revisión', closed: 'Cerrado' } as const
@@ -27,7 +29,8 @@ const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeS
 export function FeedbackInbox() {
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [filter, setFilter] = useState<Status | ''>('')
-  const [before, setBefore] = useState<number | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [moreError, setMoreError] = useState(false)
   const [page, setPage] = useState<FeedbackPage | null>(null)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -37,18 +40,35 @@ export function FeedbackInbox() {
     const controller = new AbortController()
     const params = new URLSearchParams()
     if (filter) params.set('status', filter)
-    if (before !== null) params.set('before', String(before))
     api<FeedbackPage>(`/api/v1/admin/product-feedback?${params}`, { signal: controller.signal })
       .then((result) => { if (!controller.signal.aborted) setPage(result) })
       .catch(() => { if (!controller.signal.aborted) setError(true) })
     return () => controller.abort()
-  }, [filter, before, attempt])
+  }, [filter, attempt])
 
-  const goToPage = (cursor: number | null) => {
+  const cursor = page?.next_before
+  useEffect(() => {
+    if (!expanded || cursor == null || moreError) return
+    const controller = new AbortController()
+    const params = new URLSearchParams({ before: String(cursor) })
+    if (filter) params.set('status', filter)
+    api<FeedbackPage>(`/api/v1/admin/product-feedback?${params}`, { signal: controller.signal })
+      .then(result => {
+        if (controller.signal.aborted) return
+        setPage(current => current && {
+          ...current, items: [...current.items, ...result.items], next_before: result.next_before,
+        })
+      })
+      .catch(() => { if (!controller.signal.aborted) setMoreError(true) })
+    return () => controller.abort()
+  }, [cursor, expanded, filter, moreError])
+
+  const reload = () => {
     setPage(null)
+    setExpanded(false)
     setError(false)
-    setBefore(cursor)
-    setAttempt((value) => value + 1)
+    setMoreError(false)
+    setAttempt(value => value + 1)
   }
 
   const updateStatus = async (id: number, status: Status) => {
@@ -110,7 +130,7 @@ export function FeedbackInbox() {
             disabled={savingId !== null}
             onChange={(event) => {
               setFilter(event.target.value as Status | '')
-              goToPage(null)
+              reload()
             }}
           >
             <option value="">Todos</option>
@@ -131,14 +151,15 @@ export function FeedbackInbox() {
       {error && (
         <div>
           <p role="alert">No se pudieron cargar los mensajes.</p>
-          <Button type="button" variant="outline" onClick={() => goToPage(before)}>Reintentar</Button>
+          <Button type="button" variant="outline" onClick={reload}>Reintentar</Button>
         </div>
       )}
       {!page && !error && <p role="status">Cargando mensajes…</p>}
-      {page?.items.length === 0 && <p role="status">No hay mensajes en esta vista.</p>}
+      {page?.items.length === 0 && cursor == null && <p role="status">No hay mensajes en esta vista.</p>}
       {page && (
-        <div className="feedback-inbox-list">
-          {page.items.map((item) => (
+        <RecentList className="feedback-inbox-list" items={page.items} label="todos los mensajes"
+          hasMore={cursor != null} onExpand={setExpanded}>
+          {(item) => (
             <article key={item.id} className="feedback-inbox-item">
               <div>
                 <h3>{item.kind === 'problem' ? 'Problema' : 'Sugerencia'}</h3>
@@ -153,21 +174,22 @@ export function FeedbackInbox() {
                   </p>
                 )}
                 {item.contact_email && (
-                  <a href={`mailto:${encodeURIComponent(item.contact_email).replace('%40', '@')}`}>{item.contact_email}</a>
+                  <a href={`mailto:${encodeURIComponent(item.contact_email).replace('%40', '@')}`}>{!item.author_id && 'Responder por correo a '}{item.contact_email}</a>
                 )}
+                {!item.author_id && !item.contact_email && <p className="feedback-no-contact">Este envío no tiene cuenta ni correo de contacto.</p>}
                 {item.reply ? <div className="feedback-response">
                   <strong>Respuesta enviada</strong>
                   {item.replied_at && <time dateTime={item.replied_at}>{dateFormat.format(new Date(item.replied_at))}</time>}
                   <p>{item.reply}</p>
                 </div> : item.author_id && <details className="feedback-compose">
-                  <summary>Responder</summary>
+                  <summary><Reply size={16} aria-hidden="true" />Responder</summary>
                   <form onSubmit={event => { event.preventDefault(); void replyTo(item.id) }}>
                     <label>Respuesta para {item.author?.display_name || 'el usuario'}
                       <textarea required maxLength={2000} rows={3} value={drafts[item.id] ?? ''} disabled={savingId === item.id}
                         onChange={event => setDrafts({ ...drafts, [item.id]: event.target.value })} />
                     </label>
                     <small>La respuesta aparecerá en el apartado Feedback de su cuenta.</small>
-                    <Button type="submit" disabled={savingId !== null || !drafts[item.id]?.trim()}>Enviar respuesta</Button>
+                    <Button type="submit" disabled={savingId !== null || !drafts[item.id]?.trim()}>{savingId === item.id ? 'Guardando…' : 'Enviar respuesta'}</Button>
                   </form>
                 </details>}
               </div>
@@ -183,13 +205,12 @@ export function FeedbackInbox() {
                 </select>
               </label>
             </article>
-          ))}
-        </div>
+          )}
+        </RecentList>
       )}
-      <div className="feedback-inbox-pages">
-        {before !== null && <Button type="button" variant="outline" disabled={savingId !== null} onClick={() => goToPage(null)}>Más recientes</Button>}
-        {page?.next_before != null && <Button type="button" variant="outline" disabled={savingId !== null} onClick={() => goToPage(page.next_before)}>Más antiguos</Button>}
-      </div>
+      {expanded && cursor != null && (moreError
+        ? <Button type="button" variant="outline" onClick={() => setMoreError(false)}>Reintentar la carga de mensajes anteriores</Button>
+        : <p role="status">Cargando mensajes anteriores…</p>)}
     </section>
   )
 }
