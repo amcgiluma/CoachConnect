@@ -1,20 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
-  Award,
-  Crown,
-  Gem,
-  Handshake,
   Lightbulb,
   LoaderCircle,
-  Lock,
   RefreshCw,
   Send,
   Vote,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import { AnimatedVoteBar, LockedFeaturePreview, ProgressionRail } from './StatsVisualKit'
+import { AnimatedVoteBar, LockedFeaturePreview } from './StatsVisualKit'
 import './CommunityVotingPanel.css'
 
 export type PollOption = {
@@ -327,7 +321,6 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
     filteredPolls[0] ??
     null
 
-  const ladderIcons = [Handshake, Award, Crown, Gem]
   const openPollsCount = polls.filter((p) => p.status === 'open').length
 
   return (
@@ -335,50 +328,16 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
       <header className="stats-head">
         <h2 id="voting-panel-title" className="form-title">Votaciones de la comunidad</h2>
         <div className="stats-head-actions">
-          <span className={`voting-power-pill${eligibility.can_vote ? ' is-active' : ''}`}>
-            {eligibility.can_vote ? (
-              <><Vote aria-hidden="true" /> {eligibility.rank_label} · Voto {formatWeight(eligibility.vote_weight)}</>
-            ) : (
-              <><Lock aria-hidden="true" /> Modo lectura · {eligibility.qualifying_review_count}/5 reseñas</>
-            )}
-          </span>
+          {eligibility.can_vote && (
+            <span className="voting-power-pill is-active">
+              <Vote aria-hidden="true" /> {eligibility.rank_label} · Voto {formatWeight(eligibility.vote_weight)}
+            </span>
+          )}
           <button type="button" className="rec-refresh-btn" aria-label="Actualizar votaciones" onClick={refresh}>
             <RefreshCw aria-hidden="true" />
           </button>
         </div>
       </header>
-
-      <ProgressionRail
-        title="Tu peso en la comunidad"
-        counterLabel={eligibility.can_vote ? `Peso ${formatWeight(eligibility.vote_weight)}` : `${eligibility.qualifying_review_count} reseñas`}
-        currentValue={Math.max(eligibility.qualifying_review_count, eligibility.review_milestone)}
-        unitSingular="reseña verificada"
-        unitPlural="reseñas verificadas"
-        stops={eligibility.ladder.map((step, idx) => ({
-          key: step.threshold,
-          threshold: step.threshold,
-          shortLabel: `${step.threshold} reseñas`,
-          title: step.rank,
-          subtitle: step.benefit,
-          reached: step.reached,
-          icon: ladderIcons[idx] ?? Award,
-          actionTo: !step.reached ? '/cuenta/recompensas' : undefined,
-          actionLabel: !step.reached ? 'Ver mis recompensas' : undefined,
-        }))}
-      />
-
-      {!eligibility.can_vote && (
-        <aside className="voting-readonly-banner" role="note">
-          <Lock aria-hidden="true" />
-          <div>
-            <strong>Modo lectura.</strong>{' '}
-            <span>
-              Te {eligibility.remaining_reviews === 1 ? 'falta 1 reseña verificada' : `faltan ${eligibility.remaining_reviews} reseñas verificadas`} para votar (×1).
-            </span>
-          </div>
-          <Link to="/reservas">Ir a entrenamientos</Link>
-        </aside>
-      )}
 
       <nav className="rec-subtabs" role="tablist" aria-label="Secciones de votaciones">
         <button
@@ -388,7 +347,8 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
           className={activeTab === 'polls' ? 'is-active' : ''}
           onClick={() => setActiveTab('polls')}
         >
-          Votaciones <span className="rec-tab-count">{openPollsCount} activas</span>
+          Votaciones {eligibility.can_vote && <span className="rec-tab-count">{openPollsCount} activas</span>}
+          {!eligibility.can_vote && <span className="rec-tab-count">5 reseñas</span>}
         </button>
         <button
           type="button"
@@ -397,13 +357,24 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
           className={activeTab === 'proposals' ? 'is-active' : ''}
           onClick={() => setActiveTab('proposals')}
         >
-          Propuestas <span className="rec-tab-count">{proposals.length}</span>
+          Propuestas {eligibility.can_propose ? <span className="rec-tab-count">{proposals.length}</span> : <span className="rec-tab-count">75 reseñas</span>}
         </button>
       </nav>
 
       {activeTab === 'polls' && (
         <div className="voting-stage" role="tabpanel" aria-label="Votaciones activas e historial">
-          <div className="voting-filter-row" role="group" aria-label="Filtrar votaciones por estado">
+          {!eligibility.can_vote ? (
+            <LockedFeaturePreview
+              title="Vota las próximas mejoras de CoachConnect"
+              requirement="5 reseñas verificadas"
+              remainingLabel={`Te ${eligibility.remaining_reviews === 1 ? 'falta 1 reseña verificada' : `faltan ${eligibility.remaining_reviews} reseñas verificadas`} tras completar tus entrenamientos.`}
+              highlights={['Voto ×1 con 5 reseñas', 'Voto ×1,5 con 15 reseñas', 'Voto ×2 con 25 reseñas']}
+              actionTo="/reservas"
+              actionLabel="Ir a entrenamientos"
+            />
+          ) : (
+            <>
+              <div className="voting-filter-row" role="group" aria-label="Filtrar votaciones por estado">
             {(
               [
                 ['all', 'Todas'],
@@ -528,6 +499,8 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
                 </article>
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       )}

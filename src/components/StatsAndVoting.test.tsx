@@ -100,7 +100,8 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Camino de estadísticas')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Mis estadísticas' })).toBeInTheDocument()
+    expect(screen.queryByText('Camino de estadísticas')).not.toBeInTheDocument()
     expect(screen.getByText('18.5 h')).toBeInTheDocument()
     expect(screen.getByText('Días que más entrenas')).toBeInTheDocument()
 
@@ -288,6 +289,36 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
 
     fireEvent.click(screen.getByRole('tab', { name: /propuestas/i }))
     expect(screen.getByText(/Embajador de élite · 75 reseñas verificadas/i)).toBeInTheDocument()
+  })
+
+  it('shows locked preview cards in CommunityVotingPanel under 5 reviews without progression rail or read-only banner', async () => {
+    mockApi.mockResolvedValueOnce({
+      eligibility: {
+        qualifying_review_count: 0,
+        review_milestone: 0,
+        can_vote: false,
+        vote_weight: 0,
+        can_propose: false,
+        rank_label: 'Sin rango',
+        next_threshold: 5,
+        remaining_reviews: 5,
+        ladder: [],
+      },
+      polls: [],
+      proposals: [],
+    })
+
+    render(
+      <MemoryRouter>
+        <CommunityVotingPanel userId="client-0" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Votaciones de la comunidad' })).toBeInTheDocument()
+    expect(screen.getByText('Vota las próximas mejoras de CoachConnect')).toBeInTheDocument()
+    expect(screen.getByText('5 reseñas verificadas')).toBeInTheDocument()
+    expect(screen.queryByText('Tu peso en la comunidad')).not.toBeInTheDocument()
+    expect(screen.queryByText(/modo lectura/i)).not.toBeInTheDocument()
   })
 
   it('renders AdminVoting composer and lets admins switch between multi-choice and yes/no', async () => {

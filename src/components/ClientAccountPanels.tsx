@@ -186,7 +186,7 @@ export function ClientProgressHub({
       to: '/cuenta/votaciones',
       icon: Vote,
       locked: votingLocked,
-      hint: votingLocked ? 'Modo lectura · 5 reseñas para votar' : undefined,
+      hint: votingLocked ? '5 reseñas verificadas para votar' : undefined,
     },
   ]
 

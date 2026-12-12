@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import {
-  Activity,
   Award,
-  BarChart3,
   Calendar,
   Clock,
   Flame,
@@ -19,7 +16,6 @@ import {
   LockedFeaturePreview,
   MetricStatCard,
   MonthlyTrendChart,
-  ProgressionRail,
 } from './StatsVisualKit'
 import './ClientStatsPanel.css'
 
@@ -313,20 +309,6 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
   }
 
   const { access, summary, disciplines, advanced, elite } = data
-  const levelIcons = [Activity, BarChart3, Trophy]
-
-  const progressionStops = access.tiers.map((tier, idx) => ({
-    key: tier.level,
-    threshold: tier.threshold,
-    shortLabel: tier.threshold === 0 ? 'Inicio' : `${tier.threshold} ${tier.threshold === 1 ? 'reseña' : 'reseñas'}`,
-    title: tier.label,
-    subtitle: tier.rank_label,
-    reached: tier.unlocked,
-    icon: levelIcons[idx] ?? Award,
-    features: tier.features,
-    actionTo: !tier.unlocked ? '/reservas' : undefined,
-    actionLabel: !tier.unlocked ? 'Dejar una reseña' : undefined,
-  }))
 
   const weekdayData =
     weekdayScope === '90d' && advanced?.weekday_distribution_90d?.some((d) => d.sessions > 0)
@@ -373,23 +355,11 @@ export function ClientStatsPanel({ userId }: { userId: string }) {
       <header className="stats-head">
         <h2 id="client-stats-title" className="form-title">Mis estadísticas</h2>
         <div className="stats-head-actions">
-          <Link className="stats-pill-link" to="/cuenta/recompensas">
-            <Award aria-hidden="true" /> Recompensas
-          </Link>
           <button type="button" className="rec-refresh-btn" aria-label="Actualizar estadísticas" onClick={handleRefresh}>
             <RefreshCw aria-hidden="true" />
           </button>
         </div>
       </header>
-
-      <ProgressionRail
-        title="Camino de estadísticas"
-        counterLabel={`${access.qualifying_review_count} ${access.qualifying_review_count === 1 ? 'reseña verificada' : 'reseñas verificadas'}`}
-        currentValue={Math.max(access.qualifying_review_count, access.review_milestone)}
-        unitSingular="reseña verificada"
-        unitPlural="reseñas verificadas"
-        stops={progressionStops}
-      />
 
       <nav className="rec-subtabs" role="tablist" aria-label="Vistas de estadísticas personales">
         <button
