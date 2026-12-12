@@ -21,11 +21,12 @@ import {
   ClientProgressHub,
   prefetchMyFeedback,
   prefetchMyIncidents,
+  type ProgressSubTab,
 } from './components/ClientAccountPanels'
-import { clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
-import { clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
+import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
+import { ClientStatsPanel, clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
 import { CoachStatsPanel } from './components/CoachStatsPanel'
-import { clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
+import { CommunityVotingPanel, clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
 import { AdminVoting } from './components/AdminVoting'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
@@ -42,6 +43,7 @@ import { CoachPromoStudio } from './components/CoachPromoStudio'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { CoachReferralsPanel } from './components/CoachReferralsPanel'
 import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
+import { ReferralCodeCard } from './components/ReferralCodeCard'
 import { ReferralWelcomeModal } from './components/ReferralWelcomeModal'
 import { ShareReferralButton } from './components/ShareReferralButton'
 import { FeedbackInbox } from './components/FeedbackInbox'
@@ -777,12 +779,14 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
             <Route element={<AccountLayout />}>
               <Route path="/cuenta" element={<Account onAuth={openSignIn} onOpenHelp={() => setHelpOpen(true)} />} />
               <Route path="/cuenta/ajustes" element={<Account onAuth={openSignIn} onOpenHelp={() => setHelpOpen(true)} />} />
-              <Route path="/cuenta/progreso" element={<Navigate to="/cuenta/recompensas" replace />} />
-              <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
-              <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
-              <Route path="/cuenta/invitaciones" element={<ReferralsPage onAuth={openSignIn} />} />
+              <Route element={<ProgressLayout onAuth={openSignIn} />}>
+                <Route path="/cuenta/progreso" element={<Navigate to="/cuenta/recompensas" replace />} />
+                <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
+                <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
+                <Route path="/cuenta/invitaciones" element={<ReferralsPage onAuth={openSignIn} />} />
+                <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
+              </Route>
               <Route path="/cuenta/together" element={<TogetherPage onAuth={openSignIn} />} />
-              <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
               <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
               <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
@@ -4084,25 +4088,48 @@ export function Account({ onAuth, onOpenHelp }: { onAuth: () => void; onOpenHelp
   )
 }
 
+function progressTabForPath(pathname: string): ProgressSubTab {
+  if (pathname.startsWith('/cuenta/estadisticas')) return 'stats'
+  if (pathname.startsWith('/cuenta/invitaciones')) return 'referrals'
+  if (pathname.startsWith('/cuenta/votaciones')) return 'voting'
+  return 'rewards'
+}
+
+function ProgressLayout({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  const location = useLocation()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tu progreso" />
+  return (
+    <ClientProgressHub userId={user.id} activeTab={progressTabForPath(location.pathname)}>
+      <Outlet />
+    </ClientProgressHub>
+  )
+}
+
 function Rewards({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="rewards" />
+  return <ClientRewards key={`rewards-${user.id}`} userId={user.id} />
 }
 
 function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus estadísticas" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="stats" />
+  return <ClientStatsPanel key={`stats-${user.id}`} userId={user.id} />
 }
 
 function ReferralsPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus invitaciones" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="referrals" />
+  return (
+    <div className="account-referrals-stage">
+      <ReferralCodeCard key={`ref-${user.id}`} userId={user.id} />
+    </div>
+  )
 }
 
 function TogetherPage({ onAuth }: { onAuth: () => void }) {
@@ -4122,7 +4149,7 @@ function CommunityVotingPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver las votaciones de la comunidad" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="voting" />
+  return <CommunityVotingPanel key={`voting-${user.id}`} userId={user.id} />
 }
 
 export function Trainings({ onAuth }: { onAuth: () => void }) {

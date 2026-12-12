@@ -157,6 +157,12 @@ describe('profile loading transitions', () => {
     expect(within(progressNav).getByRole('link', { name: /estadísticas/i })).toHaveAttribute('href', '/cuenta/estadisticas')
     expect(within(progressNav).getByRole('link', { name: /invitaciones/i })).toHaveAttribute('href', '/cuenta/invitaciones')
     expect(within(progressNav).getByRole('link', { name: /votaciones/i })).toHaveAttribute('href', '/cuenta/votaciones')
+    expect(within(progressNav).queryByLabelText(/bloquea/i)).not.toBeInTheDocument()
+
+    // Switching subtabs keeps the Mi progreso subtab bar mounted without popping
+    fireEvent.click(within(progressNav).getByRole('link', { name: /invitaciones/i }))
+    expect(screen.getByRole('navigation', { name: /secciones de mi progreso/i })).toBe(progressNav)
+    expect(within(progressNav).getByRole('link', { name: /invitaciones/i })).toHaveAttribute('aria-current', 'page')
 
     fireEvent.click(within(navBar).getByRole('link', { name: 'Mi entrenamiento' }))
     expect(await screen.findByRole('heading', { name: 'Mi entrenamiento' })).toBeInTheDocument()
