@@ -1,6 +1,7 @@
 import QRCode from 'qrcode'
 import {
   getPromoFormatSpec,
+  resolveEffectivePhotoFrame,
   resolvePromoCopy,
   resolvePromoFontPair,
   resolvePromoPalette,
@@ -612,8 +613,8 @@ function drawRankSeal(
 }
 
 /**
- * Aspect-preserving cover crop with guaranteed vertical framing range
- * even when the source photo is wider than the target container.
+ * Aspect-preserving cover crop with smooth horizontal & vertical framing range
+ * across wide, square, and tall source photos.
  */
 function drawCoverPhoto(
   ctx: CanvasRenderingContext2D,
@@ -625,36 +626,26 @@ function drawCoverPhoto(
   radius: number,
   focusYPercent: number,
   borderColor: string,
+  focusXPercent = 50,
 ) {
   const natW = Math.max(1, img.naturalWidth || img.width)
   const natH = Math.max(1, img.naturalHeight || img.height)
   const targetRatio = w / h
   const srcRatio = natW / natH
-  const clampedFocus = Math.min(1, Math.max(0, focusYPercent / 100))
+  const clampedFocusX = Math.min(1, Math.max(0, focusXPercent / 100))
+  const clampedFocusY = Math.min(1, Math.max(0, focusYPercent / 100))
 
-  let sw = natW
-  let sh = natH
-  let sx = 0
-  let sy = 0
+  // Base aspect-preserving cover crop
+  let sw = srcRatio > targetRatio ? natH * targetRatio : natW
+  let sh = srcRatio > targetRatio ? natH : natW / targetRatio
 
-  if (srcRatio > targetRatio) {
-    // Source is wider than container: give subtle vertical framing headroom so vertical slider always works smoothly
-    const verticalHeadroomZoom = 1.24
-    sh = natH / verticalHeadroomZoom
-    sw = sh * targetRatio
-    if (sw > natW) {
-      sw = natW
-      sh = sw / targetRatio
-    }
-    sx = (natW - sw) / 2
-    sy = Math.max(0, natH - sh) * clampedFocus
-  } else {
-    // Source is taller than container: natural vertical pan across full height
-    sh = natW / targetRatio
-    sw = natW
-    sx = 0
-    sy = Math.max(0, natH - sh) * clampedFocus
-  }
+  // Subtle ~16% framing headroom so both horizontal & vertical sliders always glide smoothly
+  const headroom = 1.16
+  sw = sw / headroom
+  sh = sh / headroom
+
+  const sx = Math.max(0, natW - sw) * clampedFocusX
+  const sy = Math.max(0, natH - sh) * clampedFocusY
 
   ctx.save()
   roundedRectPath(ctx, x, y, w, h, radius)
@@ -1001,7 +992,8 @@ function drawCoachAttributionBar(
   fonts: PromoFontSpec,
   compact = false,
 ): number {
-  const avatarSize = Math.round((compact ? 48 : 62) * scale)
+  const topDivPad = Math.round((compact ? 10 : 14) * scale)
+  const avatarSize = Math.round((compact ? 48 : 60) * scale)
   const padY = Math.round((compact ? 8 : 10) * scale)
   const starSize = Math.round((compact ? 15 : 18) * scale)
   const starGap = Math.round(3 * scale)
@@ -1009,6 +1001,16 @@ function drawCoachAttributionBar(
   const emptyStar = palette.isDark ? 'rgba(255,255,255,0.2)' : 'rgba(17,18,15,0.18)'
 
   ctx.save()
+
+  // Crisp editorial hairline separating training offer details from the coach signature
+  ctx.strokeStyle = palette.border
+  ctx.lineWidth = Math.max(1.1, 1.3 * scale)
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(x + width, y)
+  ctx.stroke()
+
+  const rowY = y + topDivPad
 
   let ratingReservedW = 0
   if (copy.ratingValue !== null) {
@@ -1020,7 +1022,7 @@ function drawCoachAttributionBar(
     ratingReservedW = starsW + Math.round(9 * scale) + strW
 
     const ratingStartX = x + width - ratingReservedW
-    const cy = y + avatarSize / 2
+    const cy = rowY + avatarSize / 2
     let sx = ratingStartX
     for (let i = 0; i < 5; i += 1) {
       const fillRatio = Math.min(1, Math.max(0, copy.ratingValue - i))
@@ -1048,9 +1050,9 @@ function drawCoachAttributionBar(
   }
 
   if (avatarImage) {
-    drawCoverPhoto(ctx, avatarImage, x, y, avatarSize, avatarSize, avatarSize / 2, focusY, palette.border)
+    drawCoverPhoto(ctx, avatarImage, x, rowY, avatarSize, avatarSize, avatarSize / 2, focusY, palette.border)
   } else {
-    drawInitialsBadge(ctx, coach.displayName, x, y, avatarSize, palette, fonts)
+    drawInitialsBadge(ctx, coach.displayName, x, rowY, avatarSize, palette, fonts)
   }
 
   const textX = x + avatarSize + Math.round((compact ? 14 : 18) * scale)
@@ -1059,19 +1061,28 @@ function drawCoachAttributionBar(
     width - avatarSize - Math.round((compact ? 14 : 18) * scale) - (ratingReservedW ? ratingReservedW + Math.round(18 * scale) : 0),
   )
 
-  ctx.fillStyle = palette.muted
-  ctx.font = `600 ${Math.round((compact ? 12.5 : 15) * scale)}px ${fonts.mono}`
+  ctx.fillStyle = palette.accent
+  ctx.font = `600 ${Math.round((compact ? 12 : 14) * scale)}px ${fonts.mono}`
   ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
-  ctx.fillText('ENTRENADOR', textX, y + Math.round(2 * scale))
+  ctx.fillText('ENTRENADOR', textX, rowY + Math.round(1 * scale))
 
   ctx.fillStyle = palette.ink
-  ctx.font = `700 ${Math.round((compact ? 20 : 25) * scale)}px ${fonts.display}`
+  ctx.font = `700 ${Math.round((compact ? 20 : 24) * scale)}px ${fonts.display}`
   const nameLine = wrapText(ctx, coach.displayName, textW, 1)[0] || coach.displayName
-  ctx.fillText(nameLine, textX, y + Math.round((compact ? 18 : 22) * scale))
+  ctx.fillText(nameLine, textX, rowY + Math.round((compact ? 18 : 20) * scale))
+
+  if (!compact && coach.headline) {
+    ctx.fillStyle = palette.muted
+    ctx.font = `500 ${Math.round(16 * scale)}px ${fonts.body}`
+    const specLine = wrapText(ctx, coach.headline, textW, 1)[0]
+    if (specLine) {
+      ctx.fillText(specLine, textX, rowY + Math.round(47 * scale))
+    }
+  }
 
   ctx.restore()
-  return y + avatarSize + padY
+  return rowY + avatarSize + padY
 }
 
 function drawSocialIconsRow(
@@ -1309,8 +1320,10 @@ function renderVerticalOrPoster(
   const padTop = Math.round((isPoster ? 82 : 70) * scale)
   const padBottom = Math.round((isPoster ? 82 : 68) * scale)
   const contentW = width - padX * 2
+  const focusX = config.photo_focus_x ?? 50
 
   const copy = resolvePromoCopy(coach, config, selectedService, recognitions, internalRank)
+  const effectiveFrame = resolveEffectivePhotoFrame(config, photoImage)
   drawBackgroundAtmosphere(ctx, width, height, palette)
 
   // Header shows category/mode label, NEVER repeating city/location
@@ -1364,6 +1377,7 @@ function renderVerticalOrPoster(
         Math.round(24 * scale),
         config.photo_focus_y,
         palette.border,
+        focusX,
       )
       return
     }
@@ -1568,6 +1582,33 @@ function renderVerticalOrPoster(
     }
   }
 
+  const drawStackedMeta = (
+    entries: Array<{ icon: VectorIconKind; text: string }>,
+    mx: number,
+    my: number,
+    mw: number,
+    compactMeta = false,
+  ): number => {
+    if (!entries.length) return my
+    const fontSize = Math.round((compactMeta ? 18 : 20) * scale)
+    const iconSize = Math.round((compactMeta ? 17 : 19) * scale)
+    const rowH = Math.round(fontSize * 1.48)
+    ctx.save()
+    ctx.font = `600 ${fontSize}px ${fonts.body}`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    let curY = my
+    for (const entry of entries) {
+      drawVectorIcon(ctx, entry.icon, mx, curY + Math.round((rowH - iconSize) / 2), iconSize, palette.accent)
+      ctx.fillStyle = palette.ink
+      const line = wrapText(ctx, entry.text, mw - iconSize - Math.round(10 * scale), 1)[0] || entry.text
+      ctx.fillText(line, mx + iconSize + Math.round(10 * scale), curY + rowH / 2 + 1)
+      curY += rowH + Math.round(4 * scale)
+    }
+    ctx.restore()
+    return curY
+  }
+
   if (config.layout_variant === 'qr-top') {
     const dockY = headerBottom + gap
     drawQrDockCard(
@@ -1589,7 +1630,41 @@ function renderVerticalOrPoster(
     drawContentStack(copyY, copyReserve)
     const mediaY = copyY + copyReserve + Math.round(14 * scale)
     const mediaH = Math.max(Math.round(196 * scale), height - padBottom - mediaY)
-    drawHeroMediaBlock(mediaY, mediaH)
+
+    if (photoImage && effectiveFrame !== 'landscape') {
+      const targetRatio = effectiveFrame === 'square' ? 1 : 0.8
+      const frameH = mediaH
+      const frameW = Math.min(contentW, Math.round(frameH * targetRatio))
+      const remainingW = contentW - frameW - Math.round(28 * scale)
+      const bioText = (!isRecognition ? coach.bio?.trim() : coach.headline?.trim()) || ''
+
+      if (remainingW >= Math.round(240 * scale) && bioText) {
+        drawCoverPhoto(ctx, photoImage, padX, mediaY, frameW, frameH, Math.round(22 * scale), config.photo_focus_y, palette.border, focusX)
+        const bx = padX + frameW + Math.round(28 * scale)
+        const bioFont = Math.round(21 * scale)
+        ctx.save()
+        ctx.font = `400 ${bioFont}px ${fonts.body}`
+        const lines = wrapText(ctx, bioText, remainingW, 5)
+        const blockH = Math.round(18 * scale) + lines.length * Math.round(bioFont * 1.4)
+        let by = mediaY + Math.max(Math.round(8 * scale), Math.round((frameH - blockH) / 2))
+        ctx.fillStyle = palette.accent
+        ctx.fillRect(bx, by, Math.round(44 * scale), Math.round(4 * scale))
+        by += Math.round(18 * scale)
+        ctx.fillStyle = palette.muted
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'top'
+        for (const line of lines) {
+          ctx.fillText(line, bx, by)
+          by += Math.round(bioFont * 1.4)
+        }
+        ctx.restore()
+      } else {
+        const fx = Math.round(padX + (contentW - frameW) / 2)
+        drawCoverPhoto(ctx, photoImage, fx, mediaY, frameW, frameH, Math.round(22 * scale), config.photo_focus_y, palette.border, focusX)
+      }
+    } else {
+      drawHeroMediaBlock(mediaY, mediaH)
+    }
     return
   }
 
@@ -1603,7 +1678,14 @@ function renderVerticalOrPoster(
 
     const drawSplitPhotoPanel = (px: number, py: number, pw: number, ph: number) => {
       if (photoImage) {
-        drawCoverPhoto(ctx, photoImage, px, py, pw, ph, Math.round(22 * scale), config.photo_focus_y, palette.border)
+        let drawH = ph
+        if (effectiveFrame === 'square') {
+          drawH = Math.min(ph, pw)
+        } else if (effectiveFrame === 'landscape') {
+          drawH = Math.min(ph, Math.round(pw * 0.72))
+        }
+        const drawY = Math.round(py + (ph - drawH) / 2)
+        drawCoverPhoto(ctx, photoImage, px, drawY, pw, drawH, Math.round(22 * scale), config.photo_focus_y, palette.border, focusX)
         return
       }
       ctx.save()
@@ -1648,33 +1730,6 @@ function renderVerticalOrPoster(
       ctx.restore()
     }
 
-    const drawStackedMeta = (
-      entries: Array<{ icon: VectorIconKind; text: string }>,
-      mx: number,
-      my: number,
-      mw: number,
-      compactMeta = false,
-    ): number => {
-      if (!entries.length) return my
-      const fontSize = Math.round((compactMeta ? 18 : 20) * scale)
-      const iconSize = Math.round((compactMeta ? 17 : 19) * scale)
-      const rowH = Math.round(fontSize * 1.48)
-      ctx.save()
-      ctx.font = `600 ${fontSize}px ${fonts.body}`
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'middle'
-      let curY = my
-      for (const entry of entries) {
-        drawVectorIcon(ctx, entry.icon, mx, curY + Math.round((rowH - iconSize) / 2), iconSize, palette.accent)
-        ctx.fillStyle = palette.ink
-        const line = wrapText(ctx, entry.text, mw - iconSize - Math.round(10 * scale), 1)[0] || entry.text
-        ctx.fillText(line, mx + iconSize + Math.round(10 * scale), curY + rowH / 2 + 1)
-        curY += rowH + Math.round(4 * scale)
-      }
-      ctx.restore()
-      return curY
-    }
-
     if (isTraining) {
       // Training Split: Training headline + full-width Offer Block on top,
       // then Training Photo on one side and Coach Identity & Proof Card on the other (zero duplication).
@@ -1713,127 +1768,142 @@ function renderVerticalOrPoster(
         !isStory,
       )
 
-      const splitY = cy + Math.round(22 * scale)
+      const splitY = cy + Math.round(24 * scale)
       const splitH = Math.max(Math.round(260 * scale), stageBottom - splitY)
-      const photoW = Math.round(contentW * 0.54)
-      const cardW = contentW - photoW - colGap
-      const photoX = photoOnRight ? padX + cardW + colGap : padX
-      const cardX = photoOnRight ? padX : padX + photoW + colGap
+      const photoW = Math.round(contentW * 0.51)
+      const infoW = contentW - photoW - colGap
+      const photoX = photoOnRight ? padX + infoW + colGap : padX
+      const infoX = photoOnRight ? padX : padX + photoW + colGap
 
       drawSplitPhotoPanel(photoX, splitY, photoW, splitH)
 
-      // Coach Identity & Proof Card
+      // Open editorial coach column — same poised, borderless aesthetic as Profile mode
       ctx.save()
-      roundedRectPath(ctx, cardX, splitY, cardW, splitH, Math.round(22 * scale))
-      ctx.fillStyle = palette.surface
-      ctx.fill()
-      ctx.strokeStyle = palette.border
-      ctx.lineWidth = Math.max(1.5, 1.8 * scale)
-      ctx.stroke()
-
-      const innerPad = Math.round(26 * scale)
-      const sideW = cardW - innerPad * 2
-      const avSize = config.show_coach_avatar_on_training ? Math.round(Math.min(sideW * 0.42, 108 * scale)) : 0
-      const nameSize = Math.round(27 * scale)
-      const subSize = Math.round(19 * scale)
-      const bioSize = Math.round(18 * scale)
+      const avSize = config.show_coach_avatar_on_training ? Math.round(Math.min(infoW * 0.22, 82 * scale)) : 0
+      const avGap = avSize > 0 ? Math.round(16 * scale) : 0
+      const headerTextW = Math.max(Math.round(140 * scale), infoW - avSize - avGap)
+      const nameSize = Math.round(30 * scale)
+      const subSize = Math.round(20 * scale)
+      const bioSize = Math.round(18.5 * scale)
 
       ctx.font = `700 ${nameSize}px ${fonts.display}`
-      const coachNameLines = wrapText(ctx, coach.displayName, sideW, 2)
+      const coachNameLines = wrapText(ctx, coach.displayName, headerTextW, 2)
       ctx.font = `500 ${subSize}px ${fonts.body}`
-      const coachHeadlineLines = coach.headline ? wrapText(ctx, coach.headline, sideW, 2) : []
+      const coachHeadlineLines = coach.headline ? wrapText(ctx, coach.headline, infoW, 2) : []
       ctx.font = `400 ${bioSize}px ${fonts.body}`
-      const coachBioLines = coach.bio?.trim() ? wrapText(ctx, coach.bio.trim(), sideW, isStory ? 4 : 2) : []
+      const coachBioLines = coach.bio?.trim() ? wrapText(ctx, coach.bio.trim(), infoW, isStory ? 4 : 3) : []
       const hasRank = Boolean(config.include_internal_rank && internalRank)
       const hasRecs = recognitions.filter((item) => !(hasRank && item.id === 'featured')).length > 0
 
-      // Pre-measure vertical block height so card content sits centered without dead space
-      let estH = 0
-      if (avSize > 0) estH += avSize + Math.round(16 * scale)
-      estH += Math.round(20 * scale) // ENTRENADOR eyebrow
-      estH += coachNameLines.length * Math.round(nameSize * 1.18)
-      if (coachHeadlineLines.length) estH += Math.round(6 * scale) + coachHeadlineLines.length * Math.round(subSize * 1.32)
-      if (copy.ratingValue !== null) estH += Math.round(16 * scale) + Math.round(24 * scale)
-      if (hasRank) estH += Math.round(16 * scale) + Math.round(38 * scale)
-      if (hasRecs) estH += Math.round(14 * scale) + Math.round(36 * scale)
+      const headerBlockH = Math.max(avSize, Math.round(20 * scale) + coachNameLines.length * Math.round(nameSize * 1.12))
 
-      const maxInnerH = splitH - innerPad * 2
-      const includeBio = coachBioLines.length > 0 && estH + Math.round(18 * scale) + coachBioLines.length * Math.round(bioSize * 1.35) <= maxInnerH
+      // Pre-measure vertical stack so the open editorial column sits balanced alongside the training photo
+      let estH = Math.round(20 * scale) + headerBlockH
+      if (coachHeadlineLines.length) estH += Math.round(12 * scale) + coachHeadlineLines.length * Math.round(subSize * 1.32)
+      estH += Math.round(26 * scale) // hairline divider
+      if (copy.ratingValue !== null) estH += Math.round(26 * scale) + Math.round(16 * scale)
+      if (hasRank) estH += Math.round(40 * scale) + Math.round(14 * scale)
+      if (hasRecs) estH += Math.round(40 * scale) + Math.round(14 * scale)
+
+      const maxInnerH = splitH - Math.round(16 * scale)
+      const includeBio =
+        coachBioLines.length > 0 &&
+        estH + Math.round(14 * scale) + coachBioLines.length * Math.round(bioSize * 1.38) <= maxInnerH
       if (includeBio) {
-        estH += Math.round(16 * scale) + coachBioLines.length * Math.round(bioSize * 1.35)
+        estH += Math.round(14 * scale) + coachBioLines.length * Math.round(bioSize * 1.38)
       }
 
-      let sideY = splitY + innerPad + Math.max(0, Math.round((maxInnerH - estH) / 2))
+      let sideY = splitY + Math.max(Math.round(8 * scale), Math.round((splitH - estH) / 2))
 
+      // Accent rule matching Profile editorial column
+      ctx.fillStyle = palette.accent
+      ctx.fillRect(infoX, sideY, Math.round(48 * scale), Math.round(4 * scale))
+      sideY += Math.round(20 * scale)
+
+      // Coach portrait beside mono eyebrow + display name
+      const headerTopY = sideY
       if (avSize > 0) {
         if (avatarImage) {
-          drawCoverPhoto(ctx, avatarImage, cardX + innerPad, sideY, avSize, avSize, avSize / 2, config.photo_focus_y, palette.border)
+          drawCoverPhoto(ctx, avatarImage, infoX, headerTopY, avSize, avSize, avSize / 2, config.photo_focus_y, palette.border)
         } else {
-          drawInitialsBadge(ctx, coach.displayName, cardX + innerPad, sideY, avSize, palette, fonts)
+          drawInitialsBadge(ctx, coach.displayName, infoX, headerTopY, avSize, palette, fonts)
         }
-        sideY += avSize + Math.round(16 * scale)
       }
 
-      ctx.fillStyle = palette.muted
+      const nameX = infoX + avSize + avGap
+      const nameStackH = Math.round(20 * scale) + coachNameLines.length * Math.round(nameSize * 1.12)
+      let nameY = headerTopY + Math.max(0, Math.round((headerBlockH - nameStackH) / 2))
+
+      ctx.fillStyle = palette.accent
       ctx.font = `600 ${Math.round(13.5 * scale)}px ${fonts.mono}`
       ctx.textAlign = 'left'
       ctx.textBaseline = 'top'
-      ctx.fillText('ENTRENADOR', cardX + innerPad, sideY)
-      sideY += Math.round(20 * scale)
+      ctx.fillText('ENTRENADOR', nameX, nameY)
+      nameY += Math.round(20 * scale)
 
       ctx.fillStyle = palette.ink
       ctx.font = `700 ${nameSize}px ${fonts.display}`
       for (const line of coachNameLines) {
-        ctx.fillText(line, cardX + innerPad, sideY)
-        sideY += Math.round(nameSize * 1.18)
+        ctx.fillText(line, nameX, nameY)
+        nameY += Math.round(nameSize * 1.12)
       }
 
+      sideY = headerTopY + headerBlockH
+
       if (coachHeadlineLines.length) {
-        sideY += Math.round(6 * scale)
+        sideY += Math.round(12 * scale)
         ctx.fillStyle = palette.muted
         ctx.font = `500 ${subSize}px ${fonts.body}`
         for (const line of coachHeadlineLines) {
-          ctx.fillText(line, cardX + innerPad, sideY)
+          ctx.fillText(line, infoX, sideY)
           sideY += Math.round(subSize * 1.32)
         }
       }
 
-      if (copy.ratingValue !== null && sideY + Math.round(28 * scale) <= splitY + splitH - innerPad) {
-        sideY += Math.round(14 * scale)
-        sideY = drawStarRatingBlock(ctx, copy.ratingValue, copy.reviewCount, cardX + innerPad, sideY, scale, palette, fonts, true)
+      // Crisp hairline horizontal rule (same rhythm as Profile split)
+      sideY += Math.round(18 * scale)
+      ctx.strokeStyle = palette.border
+      ctx.lineWidth = Math.max(1.2, 1.4 * scale)
+      ctx.beginPath()
+      ctx.moveTo(infoX, sideY)
+      ctx.lineTo(infoX + infoW, sideY)
+      ctx.stroke()
+      sideY += Math.round(20 * scale)
+
+      if (copy.ratingValue !== null && sideY + Math.round(26 * scale) <= stageBottom) {
+        sideY = drawStarRatingBlock(ctx, copy.ratingValue, copy.reviewCount, infoX, sideY, scale, palette, fonts, true)
+        sideY += Math.round(16 * scale)
       }
 
-      if (hasRank && internalRank && sideY + Math.round(44 * scale) <= splitY + splitH - innerPad) {
-        sideY += Math.round(14 * scale)
-        drawRankSeal(ctx, internalRank, cardX + innerPad, sideY, Math.round(36 * scale), palette, fonts)
-        sideY += Math.round(42 * scale)
+      if (hasRank && internalRank && sideY + Math.round(40 * scale) <= stageBottom) {
+        drawRankSeal(ctx, internalRank, infoX, sideY, Math.round(38 * scale), palette, fonts)
+        sideY += Math.round(52 * scale)
       }
 
-      if (hasRecs && sideY + Math.round(38 * scale) <= splitY + splitH - innerPad) {
-        sideY += Math.round(12 * scale)
+      if (hasRecs && sideY + Math.round(36 * scale) <= stageBottom) {
         sideY = drawRecognitionStrip(
           ctx,
           recognitions,
           internalRank,
           config.include_internal_rank,
-          cardX + innerPad,
+          infoX,
           sideY,
-          sideW,
+          infoW,
           scale,
           palette,
           fonts,
-          { compact: true, maxItems: 4, includeRankSealInline: false, maxBottomY: splitY + splitH - innerPad },
+          { compact: true, maxItems: 4, includeRankSealInline: false, maxBottomY: stageBottom },
         )
+        sideY += Math.round(16 * scale)
       }
 
-      if (includeBio && sideY + Math.round(24 * scale) <= splitY + splitH - innerPad) {
-        sideY += Math.round(14 * scale)
+      if (includeBio && sideY + bioSize <= stageBottom) {
         ctx.fillStyle = palette.muted
         ctx.font = `400 ${bioSize}px ${fonts.body}`
         for (const line of coachBioLines) {
-          if (sideY + bioSize > splitY + splitH - innerPad) break
-          ctx.fillText(line, cardX + innerPad, sideY)
-          sideY += Math.round(bioSize * 1.35)
+          if (sideY + bioSize > stageBottom) break
+          ctx.fillText(line, infoX, sideY)
+          sideY += Math.round(bioSize * 1.38)
         }
       }
       ctx.restore()
@@ -2115,21 +2185,205 @@ function renderVerticalOrPoster(
     return
   }
 
-  // Default hero-top layout
+  // Default hero-top layout (adapts cleanly to square 1:1 avatars, 4:5 portraits, and horizontal landscape covers)
   const dockY = height - padBottom - dockHeight
   const mediaY = headerBottom + gap
-  const mediaRatio = isTraining
-    ? (isStory ? 0.36 : isPoster ? 0.31 : 0.31)
-    : (isStory ? 0.43 : isPoster ? 0.36 : 0.36)
-  const mediaH = photoImage || isRecognition
-    ? Math.round(height * mediaRatio)
-    : Math.round(height * 0.18)
 
-  drawHeroMediaBlock(mediaY, mediaH)
+  if (photoImage && effectiveFrame === 'square' && isStory && !isTraining) {
+    // Story (9:16) with 1:1 square avatar: dramatic full-width 1:1 square photo with zero top/bottom chop!
+    const squareH = Math.min(contentW, Math.round(height * 0.48))
+    drawCoverPhoto(ctx, photoImage, padX, mediaY, contentW, squareH, Math.round(24 * scale), config.photo_focus_y, palette.border, focusX)
+    const copyY = mediaY + squareH + gap
+    const availableCopyH = Math.max(Math.round(260 * scale), dockY - gap - copyY)
+    drawContentStack(copyY, availableCopyH)
+  } else if (photoImage && (effectiveFrame === 'square' || effectiveFrame === 'portrait')) {
+    // Editorial Hero Row for Square (1:1) & Portrait (4:5) photos on Post, Poster, or Training Story:
+    // Preserves true photo proportions on the left with headline & key details balanced on the right,
+    // and full-width offer/recognitions/bio cleanly anchored below!
+    const isPortraitFrame = effectiveFrame === 'portrait'
+    const heroPhotoW = Math.round(contentW * (isPortraitFrame ? (isStory ? 0.48 : 0.44) : (isStory ? 0.5 : 0.5)))
+    const heroPhotoH = isPortraitFrame ? Math.round(heroPhotoW * 1.24) : heroPhotoW
+    const heroGap = Math.round(28 * scale)
+    const infoX = padX + heroPhotoW + heroGap
+    const infoW = contentW - heroPhotoW - heroGap
 
-  const copyY = mediaY + mediaH + gap
-  const availableCopyH = Math.max(Math.round(260 * scale), dockY - gap - copyY)
-  drawContentStack(copyY, availableCopyH)
+    // Gently balance vertical position between header and dock when not in training mode
+    const stageRoom = dockY - gap - mediaY
+    const estimatedBelowH = isTraining ? Math.round(260 * scale) : Math.round(170 * scale)
+    const heroTopOffset = !isTraining && stageRoom > heroPhotoH + estimatedBelowH + Math.round(80 * scale)
+      ? Math.round((stageRoom - heroPhotoH - estimatedBelowH) * 0.34)
+      : 0
+    const heroStartY = mediaY + heroTopOffset
+
+    drawCoverPhoto(ctx, photoImage, padX, heroStartY, heroPhotoW, heroPhotoH, Math.round(22 * scale), config.photo_focus_y, palette.border, focusX)
+
+    const displayHeadline = fonts.uppercaseDisplay ? copy.headline.toUpperCase() : copy.headline
+    const headSize = Math.round((displayHeadline.length > 26 ? 40 : displayHeadline.length > 16 ? 46 : 52) * scale)
+    const subSize = Math.round(21.5 * scale)
+    ctx.save()
+    ctx.font = `700 ${headSize}px ${fonts.display}`
+    const headLines = wrapText(ctx, displayHeadline, infoW, 3)
+    ctx.font = `500 ${subSize}px ${fonts.body}`
+    const subLines = wrapText(ctx, copy.subtitle, infoW, 3)
+    ctx.restore()
+
+    const metaEntries: Array<{ icon: VectorIconKind; text: string }> = []
+    if (!isTraining) {
+      if (copy.locationText) metaEntries.push({ icon: 'pin', text: copy.locationText })
+      if (copy.modalityText) metaEntries.push({ icon: 'globe', text: copy.modalityText })
+    }
+
+    let estHeroH = Math.round(18 * scale) + headLines.length * Math.round(headSize * 1.1) + Math.round(10 * scale) + subLines.length * Math.round(subSize * 1.32)
+    if (!isTraining && copy.ratingValue !== null) estHeroH += Math.round(18 * scale) + Math.round(26 * scale)
+    if (metaEntries.length) estHeroH += Math.round(14 * scale) + metaEntries.length * Math.round(30 * scale)
+
+    let iy = heroStartY + Math.max(Math.round(6 * scale), Math.round((heroPhotoH - estHeroH) / 2))
+
+    ctx.save()
+    ctx.fillStyle = palette.accent
+    ctx.fillRect(infoX, iy, Math.round(48 * scale), Math.round(4 * scale))
+    iy += Math.round(18 * scale)
+
+    ctx.fillStyle = palette.ink
+    ctx.font = `700 ${headSize}px ${fonts.display}`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    for (const line of headLines) {
+      ctx.fillText(line, infoX, iy)
+      iy += Math.round(headSize * 1.1)
+    }
+
+    iy += Math.round(10 * scale)
+    ctx.fillStyle = palette.muted
+    ctx.font = `500 ${subSize}px ${fonts.body}`
+    for (const line of subLines) {
+      ctx.fillText(line, infoX, iy)
+      iy += Math.round(subSize * 1.32)
+    }
+    ctx.restore()
+
+    if (!isTraining && copy.ratingValue !== null && iy + Math.round(26 * scale) <= heroStartY + heroPhotoH) {
+      iy += Math.round(18 * scale)
+      iy = drawStarRatingBlock(ctx, copy.ratingValue, copy.reviewCount, infoX, iy, scale, palette, fonts, true)
+    }
+
+    if (metaEntries.length && iy + Math.round(28 * scale) <= heroStartY + heroPhotoH) {
+      iy += Math.round(14 * scale)
+      drawStackedMeta(metaEntries, infoX, iy, infoW, true)
+    }
+
+    let belowY = Math.max(heroStartY + heroPhotoH, iy) + Math.round(26 * scale)
+    const belowLimit = dockY - gap
+
+    if (isTraining) {
+      belowY = drawTrainingOfferBlock(
+        ctx,
+        copy,
+        padX,
+        belowY,
+        contentW,
+        scale,
+        config.emphasize_training_specs,
+        palette,
+        fonts,
+        !isStory && !isPoster,
+      )
+      if (config.show_coach_avatar_on_training && belowY + Math.round(64 * scale) <= belowLimit) {
+        belowY += Math.round(18 * scale)
+        belowY = drawCoachAttributionBar(
+          ctx,
+          coach,
+          avatarImage,
+          copy,
+          padX,
+          belowY,
+          contentW,
+          scale,
+          config.photo_focus_y,
+          palette,
+          fonts,
+          !isStory && !isPoster,
+        )
+      } else if (copy.ratingValue !== null && belowY + Math.round(30 * scale) <= belowLimit) {
+        belowY += Math.round(16 * scale)
+        belowY = drawStarRatingBlock(ctx, copy.ratingValue, copy.reviewCount, padX, belowY, scale, palette, fonts, !isStory && !isPoster)
+      }
+      if (belowY + Math.round(36 * scale) <= belowLimit) {
+        belowY += Math.round(14 * scale)
+        drawRecognitionStrip(
+          ctx,
+          recognitions,
+          internalRank,
+          config.include_internal_rank,
+          padX,
+          belowY,
+          contentW,
+          scale,
+          palette,
+          fonts,
+          { compact: !isStory && !isPoster, maxItems: 4, maxBottomY: belowLimit },
+        )
+      }
+    } else {
+      // Hairline divider separating Hero Row from Recognitions + Bio
+      ctx.save()
+      ctx.strokeStyle = palette.border
+      ctx.lineWidth = Math.max(1.2, 1.4 * scale)
+      ctx.beginPath()
+      ctx.moveTo(padX, belowY)
+      ctx.lineTo(padX + contentW, belowY)
+      ctx.stroke()
+      ctx.restore()
+      belowY += Math.round(22 * scale)
+
+      if (belowY + Math.round(36 * scale) <= belowLimit) {
+        belowY = drawRecognitionStrip(
+          ctx,
+          recognitions,
+          internalRank,
+          config.include_internal_rank,
+          padX,
+          belowY,
+          contentW,
+          scale,
+          palette,
+          fonts,
+          { compact: !isStory && !isPoster, maxItems: 4, maxBottomY: belowLimit },
+        )
+        belowY += Math.round(18 * scale)
+      }
+
+      const bioText = coach.bio?.trim() || ''
+      if (bioText && belowY + Math.round(26 * scale) <= belowLimit) {
+        ctx.save()
+        const bioFont = Math.round((isStory || isPoster ? 24 : 21) * scale)
+        ctx.fillStyle = palette.muted
+        ctx.font = `400 ${bioFont}px ${fonts.body}`
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'top'
+        const bioLines = wrapText(ctx, bioText, contentW, isStory ? 4 : 3)
+        for (const line of bioLines) {
+          if (belowY + bioFont > belowLimit) break
+          ctx.fillText(line, padX, belowY)
+          belowY += Math.round(bioFont * 1.38)
+        }
+        ctx.restore()
+      }
+    }
+  } else {
+    const mediaRatio = isTraining
+      ? (isStory ? 0.36 : isPoster ? 0.31 : 0.31)
+      : (isStory ? 0.43 : isPoster ? 0.36 : 0.36)
+    const mediaH = photoImage || isRecognition
+      ? Math.round(height * mediaRatio)
+      : Math.round(height * 0.18)
+
+    drawHeroMediaBlock(mediaY, mediaH)
+
+    const copyY = mediaY + mediaH + gap
+    const availableCopyH = Math.max(Math.round(260 * scale), dockY - gap - copyY)
+    drawContentStack(copyY, availableCopyH)
+  }
 
   drawQrDockCard(
     ctx,
@@ -2167,7 +2421,9 @@ function renderBusinessCard(
     avatarImage,
   } = input
   const isTraining = config.content_mode === 'training' && Boolean(selectedService)
+  const focusX = config.photo_focus_x ?? 50
   const copy = resolvePromoCopy(coach, config, selectedService, recognitions, internalRank)
+  const effectiveFrame = resolveEffectivePhotoFrame(config, photoImage)
   drawBackgroundAtmosphere(ctx, width, height, palette)
 
   const pad = 52
@@ -2223,10 +2479,15 @@ function renderBusinessCard(
     ctx.stroke()
 
     const bottomY = divY + 22
-    const mediaW = photoImage ? (isTraining ? 132 : 108) : 0
-    const mediaH = photoImage ? (isTraining ? 96 : 108) : 0
+    const mediaW = photoImage
+      ? (effectiveFrame === 'landscape' ? 140 : effectiveFrame === 'portrait' ? 92 : 108)
+      : 0
+    const mediaH = photoImage
+      ? (effectiveFrame === 'landscape' ? 96 : effectiveFrame === 'portrait' ? 114 : 108)
+      : 0
+    const mediaRadius = effectiveFrame === 'square' && !isTraining ? mediaW / 2 : 16
     if (photoImage) {
-      drawCoverPhoto(ctx, photoImage, pad, bottomY, mediaW, mediaH, isTraining ? 16 : 54, config.photo_focus_y, palette.border)
+      drawCoverPhoto(ctx, photoImage, pad, bottomY, mediaW, mediaH, mediaRadius, config.photo_focus_y, palette.border, focusX)
       if (isTraining && config.show_coach_avatar_on_training && avatarImage && avatarImage !== photoImage) {
         const miniAv = 38
         const avX = pad + mediaW - miniAv + 7
@@ -2376,8 +2637,12 @@ function renderBusinessCard(
   cursorY = brandBottom + 28
 
   const showPhoto = Boolean(photoImage)
-  const photoW = isTraining ? 148 : config.layout_variant === 'split' ? 132 : 108
-  const photoH = isTraining ? 104 : photoW
+  const photoW = effectiveFrame === 'landscape' ? 152 : effectiveFrame === 'portrait' ? 96 : config.layout_variant === 'split' ? 124 : 112
+  const photoH = effectiveFrame === 'landscape' ? 102 : effectiveFrame === 'portrait' ? 120 : photoW
+  const photoRadius =
+    effectiveFrame === 'square' && !isTraining && config.layout_variant !== 'split'
+      ? photoW / 2
+      : 16
 
   if (showPhoto && photoImage) {
     drawCoverPhoto(
@@ -2387,9 +2652,10 @@ function renderBusinessCard(
       cursorY,
       photoW,
       photoH,
-      isTraining ? 16 : config.layout_variant === 'split' ? 20 : photoW / 2,
+      photoRadius,
       config.photo_focus_y,
       palette.border,
+      focusX,
     )
     // In Training mode with coach avatar enabled, tuck a crisp framed avatar badge cleanly beside/corner of training photo
     if (isTraining && config.show_coach_avatar_on_training && avatarImage && avatarImage !== photoImage) {

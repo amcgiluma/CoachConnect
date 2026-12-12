@@ -65,6 +65,7 @@ import {
   type PromoContentMode,
   type PromoFormat,
   type PromoLayoutVariant,
+  type PromoPhotoFrame,
   type PromoPhotoSource,
   type PromoQrAlignment,
   type PromoServiceSummary,
@@ -75,6 +76,7 @@ import { sanitizePublicSocialLinks, SOCIAL_PLATFORMS, type SocialPlatform } from
 import './CoachPromoStudio.css'
 
 type ControlTab = 'content' | 'style' | 'text'
+type StyleSubTab = 'look' | 'media'
 
 const FORMAT_ICONS: Record<PromoFormat, typeof Smartphone> = {
   story: Smartphone,
@@ -110,6 +112,16 @@ const QR_ALIGN_OPTIONS: ReadonlyArray<{
   { id: 'left', label: 'Izquierda', icon: AlignLeft },
   { id: 'center', label: 'Centro', icon: AlignCenter },
   { id: 'right', label: 'Derecha', icon: AlignRight },
+]
+
+const PHOTO_FRAME_OPTIONS: ReadonlyArray<{
+  id: PromoPhotoFrame
+  label: string
+}> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'square', label: 'Cuadrada' },
+  { id: 'landscape', label: 'Horizontal' },
+  { id: 'portrait', label: 'Vertical' },
 ]
 
 function LayoutMiniIcon({ variant }: { variant: PromoLayoutVariant }) {
@@ -178,6 +190,7 @@ export function CoachPromoStudio({
   )
 
   const [controlTab, setControlTab] = useState<ControlTab>('content')
+  const [styleSubTab, setStyleSubTab] = useState<StyleSubTab>('look')
   const [shareMenuOpen, setShareMenuOpen] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -969,6 +982,7 @@ export function CoachPromoStudio({
             <button
               type="button"
               className="button button-primary button-sm"
+              aria-label="Descargar PNG"
               onClick={() => void handleDownload('png')}
               disabled={exporting !== null}
             >
@@ -977,7 +991,7 @@ export function CoachPromoStudio({
               ) : (
                 <Download size={15} aria-hidden="true" />
               )}
-              <span>Descargar PNG</span>
+              <span>{formatSpec.exports.includes('pdf') ? 'PNG' : 'Descargar PNG'}</span>
             </button>
           )}
 
@@ -985,6 +999,7 @@ export function CoachPromoStudio({
             <button
               type="button"
               className={`button button-sm ${formatSpec.exports.includes('png') ? 'button-outline' : 'button-primary'}`}
+              aria-label="Descargar PDF"
               onClick={() => void handleDownload('pdf')}
               disabled={exporting !== null}
             >
@@ -1359,312 +1374,382 @@ export function CoachPromoStudio({
                 renderLockCard()
               ) : (
                 <>
-                  {/* Composición */}
-                  <div className="promo-control-group">
-                    <span className="promo-group-label">Composición</span>
-                    <div className="promo-layout-grid" role="radiogroup" aria-label="Disposición de la plantilla">
-                      {LAYOUT_OPTIONS.map((item) => {
-                        const active = config.layout_variant === item.id
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            className={`promo-layout-btn${active ? ' is-active' : ''}`}
-                            onClick={() => patchConfig({ layout_variant: item.id })}
-                          >
-                            <LayoutMiniIcon variant={item.id} />
-                            <span>{item.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-
-                    <div className="promo-align-row">
-                      <span className="promo-sub-label">Posición del QR</span>
-                      <div className="promo-align-group" role="radiogroup" aria-label="Posición del QR">
-                        {QR_ALIGN_OPTIONS.map((opt) => {
-                          const Icon = opt.icon
-                          const active = config.qr_alignment === opt.id
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              role="radio"
-                              aria-checked={active}
-                              aria-label={`QR a la ${opt.label.toLowerCase()}`}
-                              title={opt.label}
-                              className={`promo-icon-btn${active ? ' is-active' : ''}`}
-                              onClick={() => patchConfig({ qr_alignment: opt.id })}
-                            >
-                              <Icon size={15} aria-hidden="true" />
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
+                  <div className="promo-subtab-bar" role="tablist" aria-label="Subsecciones de diseño">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={styleSubTab === 'look'}
+                      className={`promo-subtab-btn${styleSubTab === 'look' ? ' is-active' : ''}`}
+                      onClick={() => setStyleSubTab('look')}
+                    >
+                      <Palette size={14} aria-hidden="true" />
+                      <span>Estilo</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={styleSubTab === 'media'}
+                      className={`promo-subtab-btn${styleSubTab === 'media' ? ' is-active' : ''}`}
+                      onClick={() => setStyleSubTab('media')}
+                    >
+                      <ImageIcon size={14} aria-hidden="true" />
+                      <span>Foto y datos</span>
+                    </button>
                   </div>
 
-                  {/* Datos visibles + énfasis entrenamiento */}
-                  <div className="promo-control-group">
-                    <span className="promo-group-label">Datos visibles</span>
-                    <div className="promo-chip-list" role="group" aria-label="Visibilidad de datos en la pieza">
-                      <button
-                        type="button"
-                        aria-pressed={config.show_location}
-                        className={`promo-chip${config.show_location ? ' is-active' : ''}`}
-                        onClick={() => patchConfig({ show_location: !config.show_location })}
-                      >
-                        {config.show_location ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
-                        <span>Ubicación</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={config.show_rating}
-                        className={`promo-chip${config.show_rating ? ' is-active' : ''}`}
-                        onClick={() => patchConfig({ show_rating: !config.show_rating })}
-                      >
-                        {config.show_rating ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
-                        <span>Valoración</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={config.show_modality}
-                        className={`promo-chip${config.show_modality ? ' is-active' : ''}`}
-                        onClick={() => patchConfig({ show_modality: !config.show_modality })}
-                      >
-                        {config.show_modality ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
-                        <span>Modalidad</span>
-                      </button>
-                    </div>
-
-                    {config.content_mode === 'training' && (
-                      <div className="promo-switch-row">
-                        <div className="promo-switch-copy">
-                          <span id="promo-emphasis-label">Destacar precio y detalles</span>
+                  {styleSubTab === 'look' && (
+                    <>
+                      {/* Composición */}
+                      <div className="promo-control-group">
+                        <span className="promo-group-label">Composición</span>
+                        <div className="promo-layout-grid" role="radiogroup" aria-label="Disposición de la plantilla">
+                          {LAYOUT_OPTIONS.map((item) => {
+                            const active = config.layout_variant === item.id
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                className={`promo-layout-btn${active ? ' is-active' : ''}`}
+                                onClick={() => patchConfig({ layout_variant: item.id })}
+                              >
+                                <LayoutMiniIcon variant={item.id} />
+                                <span>{item.label}</span>
+                              </button>
+                            )
+                          })}
                         </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={config.emphasize_training_specs}
-                          aria-labelledby="promo-emphasis-label"
-                          className={`promo-switch${config.emphasize_training_specs ? ' is-on' : ''}`}
-                          onClick={() =>
-                            patchConfig({ emphasize_training_specs: !config.emphasize_training_specs })
-                          }
-                        >
-                          <span className="promo-switch-thumb" aria-hidden="true" />
-                        </button>
+
+                        <div className="promo-align-row">
+                          <span className="promo-sub-label">Posición del QR</span>
+                          <div className="promo-align-group" role="radiogroup" aria-label="Posición del QR">
+                            {QR_ALIGN_OPTIONS.map((opt) => {
+                              const Icon = opt.icon
+                              const active = config.qr_alignment === opt.id
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  aria-label={`QR a la ${opt.label.toLowerCase()}`}
+                                  title={opt.label}
+                                  className={`promo-icon-btn${active ? ' is-active' : ''}`}
+                                  onClick={() => patchConfig({ qr_alignment: opt.id })}
+                                >
+                                  <Icon size={15} aria-hidden="true" />
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Color */}
-                  <div className="promo-control-group">
-                    <span className="promo-group-label">Paleta y acento</span>
-                    <div className="promo-palette-grid" role="radiogroup" aria-label="Paleta de color">
-                      {PROMO_PALETTES.map((pal) => {
-                        const active = config.palette_id === pal.id
-                        return (
-                          <button
-                            key={pal.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            className={`promo-palette-btn${active ? ' is-active' : ''}`}
-                            onClick={() => patchConfig({ palette_id: pal.id, accent_color: null })}
-                          >
-                            <span
-                              className="promo-palette-swatch"
-                              style={{ background: pal.bg, borderColor: pal.border }}
-                              aria-hidden="true"
+                      {/* Color */}
+                      <div className="promo-control-group">
+                        <span className="promo-group-label">Paleta y acento</span>
+                        <div className="promo-palette-grid" role="radiogroup" aria-label="Paleta de color">
+                          {PROMO_PALETTES.map((pal) => {
+                            const active = config.palette_id === pal.id
+                            return (
+                              <button
+                                key={pal.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                className={`promo-palette-btn${active ? ' is-active' : ''}`}
+                                onClick={() => patchConfig({ palette_id: pal.id, accent_color: null })}
+                              >
+                                <span
+                                  className="promo-palette-swatch"
+                                  style={{ background: pal.bg, borderColor: pal.border }}
+                                  aria-hidden="true"
+                                >
+                                  <span style={{ background: pal.accent }} />
+                                </span>
+                                <span>{pal.label}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+
+                        <div className="promo-accent-row">
+                          <label className="promo-accent-picker" htmlFor="promo-accent-color">
+                            <span>Acento</span>
+                            <input
+                              id="promo-accent-color"
+                              type="color"
+                              value={
+                                config.accent_color ||
+                                PROMO_PALETTES.find((p) => p.id === config.palette_id)?.accent ||
+                                '#c8ff20'
+                              }
+                              onChange={(event) => patchConfig({ accent_color: event.target.value })}
+                            />
+                          </label>
+                          <div className="promo-accent-dots" aria-label="Colores de acento sugeridos">
+                            {PROMO_ACCENT_PRESETS.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                className={`promo-accent-dot${config.accent_color === hex ? ' is-active' : ''}`}
+                                style={{ background: hex }}
+                                aria-label={`Usar acento ${hex}`}
+                                onClick={() => patchConfig({ accent_color: hex })}
+                              />
+                            ))}
+                          </div>
+                          {config.accent_color && (
+                            <button
+                              type="button"
+                              className="promo-icon-btn"
+                              aria-label="Restablecer color de acento"
+                              title="Restablecer color"
+                              onClick={() => patchConfig({ accent_color: null })}
                             >
-                              <span style={{ background: pal.accent }} />
-                            </span>
-                            <span>{pal.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
+                              <RotateCcw size={14} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
 
-                    <div className="promo-accent-row">
-                      <label className="promo-accent-picker" htmlFor="promo-accent-color">
-                        <span>Acento</span>
-                        <input
-                          id="promo-accent-color"
-                          type="color"
-                          value={
-                            config.accent_color ||
-                            PROMO_PALETTES.find((p) => p.id === config.palette_id)?.accent ||
-                            '#c8ff20'
-                          }
-                          onChange={(event) => patchConfig({ accent_color: event.target.value })}
-                        />
-                      </label>
-                      <div className="promo-accent-dots" aria-label="Colores de acento sugeridos">
-                        {PROMO_ACCENT_PRESETS.map((hex) => (
+                      {/* Tipografía */}
+                      <div className="promo-control-group">
+                        <span className="promo-group-label">Tipografía</span>
+                        <div className="promo-font-grid" role="radiogroup" aria-label="Combinación tipográfica">
+                          {PROMO_FONT_PAIRS.map((font) => {
+                            const active = config.font_pair === font.id
+                            return (
+                              <button
+                                key={font.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                className={`promo-font-btn${active ? ' is-active' : ''}`}
+                                onClick={() => patchConfig({ font_pair: font.id })}
+                              >
+                                <strong
+                                  style={{
+                                    fontFamily: font.display,
+                                    textTransform: font.uppercaseDisplay ? 'uppercase' : 'none',
+                                  }}
+                                >
+                                  Aa
+                                </strong>
+                                <span>{font.label}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {styleSubTab === 'media' && (
+                    <>
+                      {/* Fotografía */}
+                      <div className="promo-control-group">
+                        <span className="promo-group-label">Fotografía</span>
+                        <div className="promo-photo-actions">
                           <button
-                            key={hex}
                             type="button"
-                            className={`promo-accent-dot${config.accent_color === hex ? ' is-active' : ''}`}
-                            style={{ background: hex }}
-                            aria-label={`Usar acento ${hex}`}
-                            onClick={() => patchConfig({ accent_color: hex })}
+                            aria-pressed={config.photo_source === 'avatar'}
+                            className={`promo-chip${config.photo_source === 'avatar' ? ' is-active' : ''}`}
+                            onClick={() => patchConfig({ photo_source: 'avatar' })}
+                          >
+                            <UserRound size={13} aria-hidden="true" />
+                            <span>Avatar</span>
+                          </button>
+
+                          {selectedService?.cover_url && (
+                            <button
+                              type="button"
+                              aria-pressed={config.photo_source === 'service_cover'}
+                              className={`promo-chip${config.photo_source === 'service_cover' ? ' is-active' : ''}`}
+                              onClick={() => patchConfig({ photo_source: 'service_cover' })}
+                            >
+                              <ImageIcon size={13} aria-hidden="true" />
+                              <span>Portada</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            aria-pressed={config.photo_source === 'custom' && Boolean(customPhotoUrl)}
+                            className={`promo-chip${config.photo_source === 'custom' && customPhotoUrl ? ' is-active' : ''}`}
+                            disabled={uploadingPhoto}
+                            onClick={() => {
+                              if (customPhotoUrl && config.photo_source !== 'custom') {
+                                patchConfig({ photo_source: 'custom' })
+                              } else {
+                                fileInputRef.current?.click()
+                              }
+                            }}
+                          >
+                            {uploadingPhoto ? (
+                              <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                            ) : (
+                              <Upload size={13} aria-hidden="true" />
+                            )}
+                            <span>{customPhotoUrl ? 'Foto propia' : 'Subir foto'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-pressed={config.photo_source === 'none'}
+                            className={`promo-chip${config.photo_source === 'none' ? ' is-active' : ''}`}
+                            onClick={() => patchConfig({ photo_source: 'none' })}
+                          >
+                            <span>Sin foto</span>
+                          </button>
+
+                          {customPhotoUrl && (
+                            <>
+                              <button
+                                type="button"
+                                className="promo-icon-btn"
+                                aria-label="Cambiar foto propia"
+                                title="Cambiar foto propia"
+                                disabled={uploadingPhoto}
+                                onClick={() => fileInputRef.current?.click()}
+                              >
+                                <Upload size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className="promo-icon-btn"
+                                aria-label="Quitar foto propia"
+                                title="Quitar foto propia"
+                                disabled={uploadingPhoto}
+                                onClick={() => void handleRemoveCustomPhoto()}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
+
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            aria-label="Subir foto para la pieza"
+                            onChange={(event) => void handleUploadPhoto(event)}
                           />
-                        ))}
-                      </div>
-                      {config.accent_color && (
-                        <button
-                          type="button"
-                          className="promo-icon-btn"
-                          aria-label="Restablecer color de acento"
-                          title="Restablecer color"
-                          onClick={() => patchConfig({ accent_color: null })}
-                        >
-                          <RotateCcw size={14} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                        </div>
 
-                  {/* Tipografía */}
-                  <div className="promo-control-group">
-                    <span className="promo-group-label">Tipografía</span>
-                    <div className="promo-font-grid" role="radiogroup" aria-label="Combinación tipográfica">
-                      {PROMO_FONT_PAIRS.map((font) => {
-                        const active = config.font_pair === font.id
-                        return (
-                          <button
-                            key={font.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            className={`promo-font-btn${active ? ' is-active' : ''}`}
-                            onClick={() => patchConfig({ font_pair: font.id })}
-                          >
-                            <strong
-                              style={{
-                                fontFamily: font.display,
-                                textTransform: font.uppercaseDisplay ? 'uppercase' : 'none',
-                              }}
-                            >
-                              Aa
-                            </strong>
-                            <span>{font.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
+                        {resolvedPhotoUrl && (
+                          <>
+                            <div className="promo-photo-frame-block">
+                              <span className="promo-sub-label">Proporción de la foto</span>
+                              <div className="promo-chip-list" role="radiogroup" aria-label="Proporción de la foto">
+                                {PHOTO_FRAME_OPTIONS.map((opt) => {
+                                  const active = (config.photo_frame || 'auto') === opt.id
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={active}
+                                      className={`promo-chip${active ? ' is-active' : ''}`}
+                                      onClick={() => patchConfig({ photo_frame: opt.id })}
+                                    >
+                                      <span>{opt.label}</span>
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </div>
 
-                  {/* Fotografía */}
-                  <div className="promo-control-group">
-                    <span className="promo-group-label">Fotografía</span>
-                    <div className="promo-photo-actions">
-                      <button
-                        type="button"
-                        aria-pressed={config.photo_source === 'avatar'}
-                        className={`promo-chip${config.photo_source === 'avatar' ? ' is-active' : ''}`}
-                        onClick={() => patchConfig({ photo_source: 'avatar' })}
-                      >
-                        <UserRound size={13} aria-hidden="true" />
-                        <span>Avatar</span>
-                      </button>
+                            <div className="promo-slider-grid">
+                              <label className="promo-slider-field" htmlFor="promo-photo-focus-x">
+                                <span>Encuadre horizontal</span>
+                                <input
+                                  id="promo-photo-focus-x"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={config.photo_focus_x ?? 50}
+                                  onChange={(event) =>
+                                    patchConfig({ photo_focus_x: Number(event.target.value) })
+                                  }
+                                />
+                              </label>
 
-                      {selectedService?.cover_url && (
-                        <button
-                          type="button"
-                          aria-pressed={config.photo_source === 'service_cover'}
-                          className={`promo-chip${config.photo_source === 'service_cover' ? ' is-active' : ''}`}
-                          onClick={() => patchConfig({ photo_source: 'service_cover' })}
-                        >
-                          <ImageIcon size={13} aria-hidden="true" />
-                          <span>Portada</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        aria-pressed={config.photo_source === 'custom' && Boolean(customPhotoUrl)}
-                        className={`promo-chip${config.photo_source === 'custom' && customPhotoUrl ? ' is-active' : ''}`}
-                        disabled={uploadingPhoto}
-                        onClick={() => {
-                          if (customPhotoUrl && config.photo_source !== 'custom') {
-                            patchConfig({ photo_source: 'custom' })
-                          } else {
-                            fileInputRef.current?.click()
-                          }
-                        }}
-                      >
-                        {uploadingPhoto ? (
-                          <LoaderCircle size={13} className="spin" aria-hidden="true" />
-                        ) : (
-                          <Upload size={13} aria-hidden="true" />
+                              <label className="promo-slider-field" htmlFor="promo-photo-focus">
+                                <span>Encuadre vertical</span>
+                                <input
+                                  id="promo-photo-focus"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  value={config.photo_focus_y}
+                                  onChange={(event) =>
+                                    patchConfig({ photo_focus_y: Number(event.target.value) })
+                                  }
+                                />
+                              </label>
+                            </div>
+                          </>
                         )}
-                        <span>{customPhotoUrl ? 'Foto propia' : 'Subir foto'}</span>
-                      </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        aria-pressed={config.photo_source === 'none'}
-                        className={`promo-chip${config.photo_source === 'none' ? ' is-active' : ''}`}
-                        onClick={() => patchConfig({ photo_source: 'none' })}
-                      >
-                        <span>Sin foto</span>
-                      </button>
-
-                      {customPhotoUrl && (
-                        <>
+                      {/* Datos visibles + énfasis entrenamiento */}
+                      <div className="promo-control-group">
+                        <span className="promo-group-label">Datos visibles</span>
+                        <div className="promo-chip-list" role="group" aria-label="Visibilidad de datos en la pieza">
                           <button
                             type="button"
-                            className="promo-icon-btn"
-                            aria-label="Cambiar foto propia"
-                            title="Cambiar foto propia"
-                            disabled={uploadingPhoto}
-                            onClick={() => fileInputRef.current?.click()}
+                            aria-pressed={config.show_location}
+                            className={`promo-chip${config.show_location ? ' is-active' : ''}`}
+                            onClick={() => patchConfig({ show_location: !config.show_location })}
                           >
-                            <Upload size={14} aria-hidden="true" />
+                            {config.show_location ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                            <span>Ubicación</span>
                           </button>
                           <button
                             type="button"
-                            className="promo-icon-btn"
-                            aria-label="Quitar foto propia"
-                            title="Quitar foto propia"
-                            disabled={uploadingPhoto}
-                            onClick={() => void handleRemoveCustomPhoto()}
+                            aria-pressed={config.show_rating}
+                            className={`promo-chip${config.show_rating ? ' is-active' : ''}`}
+                            onClick={() => patchConfig({ show_rating: !config.show_rating })}
                           >
-                            <Trash2 size={14} aria-hidden="true" />
+                            {config.show_rating ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                            <span>Valoración</span>
                           </button>
-                        </>
-                      )}
+                          <button
+                            type="button"
+                            aria-pressed={config.show_modality}
+                            className={`promo-chip${config.show_modality ? ' is-active' : ''}`}
+                            onClick={() => patchConfig({ show_modality: !config.show_modality })}
+                          >
+                            {config.show_modality ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                            <span>Modalidad</span>
+                          </button>
+                        </div>
 
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        className="sr-only"
-                        aria-label="Subir foto para la pieza"
-                        onChange={(event) => void handleUploadPhoto(event)}
-                      />
-                    </div>
-
-                    {resolvedPhotoUrl && (
-                      <label className="promo-slider-field" htmlFor="promo-photo-focus">
-                        <span>Encuadre vertical</span>
-                        <input
-                          id="promo-photo-focus"
-                          type="range"
-                          min={0}
-                          max={100}
-                          value={config.photo_focus_y}
-                          onChange={(event) =>
-                            patchConfig({ photo_focus_y: Number(event.target.value) })
-                          }
-                        />
-                      </label>
-                    )}
-                  </div>
+                        {config.content_mode === 'training' && (
+                          <div className="promo-switch-row">
+                            <div className="promo-switch-copy">
+                              <span id="promo-emphasis-label">Destacar precio y detalles</span>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={config.emphasize_training_specs}
+                              aria-labelledby="promo-emphasis-label"
+                              className={`promo-switch${config.emphasize_training_specs ? ' is-on' : ''}`}
+                              onClick={() =>
+                                patchConfig({ emphasize_training_specs: !config.emphasize_training_specs })
+                              }
+                            >
+                              <span className="promo-switch-thumb" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
 
                   {isCustomizedFromOriginal && (
                     <button

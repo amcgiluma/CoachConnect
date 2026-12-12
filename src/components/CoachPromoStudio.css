@@ -45,13 +45,13 @@
   line-height: 1.55;
 }
 
-/* Header — stable single-row toolbar on desktop so format switches never shift layout */
+/* Header — compact single-row toolbar that never overflows its container */
 .promo-studio-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex-wrap: nowrap;
+  gap: 10px 14px;
+  flex-wrap: wrap;
 }
 
 .promo-studio-head h2 {
@@ -62,9 +62,17 @@
 .promo-studio-head-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-  flex: none;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.promo-studio-head-actions .button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .promo-studio-head-actions .button.is-dirty {
@@ -75,6 +83,7 @@
 .promo-reset-btn {
   width: 36px;
   height: 36px;
+  flex: none;
 }
 
 /* Share Menu Popover */
@@ -925,6 +934,65 @@
   border-color: var(--ink);
   background: var(--surface-muted);
   color: var(--ink);
+}
+
+/* Sub-navigation inside Diseño tab (Estilo vs Foto y datos) */
+.promo-subtab-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+}
+
+.promo-subtab-btn {
+  min-height: 36px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.promo-subtab-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.promo-subtab-btn:hover {
+  color: var(--ink);
+}
+
+.promo-subtab-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(17, 18, 15, 0.14);
+}
+
+.promo-slider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.promo-photo-frame-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
 }
 
 .promo-slider-field {

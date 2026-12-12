@@ -188,6 +188,9 @@ describe('CoachPromoStudio', () => {
     fireEvent.click(await screen.findByRole('tab', { name: /Diseño/i }))
     fireEvent.click(screen.getByRole('radio', { name: 'QR arriba' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Papel y tinta' }))
+
+    // Switch to the second Diseño submenu ("Foto y datos") for visibility toggles & photo framing
+    fireEvent.click(screen.getByRole('tab', { name: /Foto y datos/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Ubicación' }))
 
     // Dedicated Textos tab puts text editing right beside the preview without scrolling

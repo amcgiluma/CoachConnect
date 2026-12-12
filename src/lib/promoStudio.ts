@@ -9,6 +9,7 @@ export type PromoFontPair = 'technical' | 'editorial' | 'athletic'
 export type PromoLayoutVariant = 'hero-top' | 'qr-top' | 'split'
 export type PromoQrAlignment = 'left' | 'center' | 'right'
 export type PromoPhotoSource = 'avatar' | 'service_cover' | 'custom' | 'none'
+export type PromoPhotoFrame = 'auto' | 'square' | 'landscape' | 'portrait'
 
 export type PromoExportKind = 'png' | 'pdf'
 
@@ -239,6 +240,8 @@ export type PromoStudioConfig = {
   layout_variant: PromoLayoutVariant
   qr_alignment: PromoQrAlignment
   photo_source: PromoPhotoSource
+  photo_frame: PromoPhotoFrame
+  photo_focus_x: number
   photo_focus_y: number
   show_location: boolean
   show_rating: boolean
@@ -264,6 +267,8 @@ export const DEFAULT_PROMO_STUDIO_CONFIG: PromoStudioConfig = {
   layout_variant: 'hero-top',
   qr_alignment: 'right',
   photo_source: 'avatar',
+  photo_frame: 'auto',
+  photo_focus_x: 50,
   photo_focus_y: 32,
   show_location: true,
   show_rating: true,
@@ -445,6 +450,28 @@ export function buildPromoTargetUrl(
 ): string {
   const path = buildPromoTargetPath(coachId, contentMode, selectedService)
   return buildShareUrl(path, referralCode, origin, 'coach')
+}
+
+export function resolveEffectivePhotoFrame(
+  config: PromoStudioConfig,
+  image?: { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | null,
+): 'square' | 'landscape' | 'portrait' {
+  if (config.photo_frame && config.photo_frame !== 'auto') {
+    return config.photo_frame
+  }
+  if (config.content_mode === 'training' && config.photo_source === 'service_cover') {
+    return 'landscape'
+  }
+  const w = image?.naturalWidth || image?.width || 0
+  const h = image?.naturalHeight || image?.height || 0
+  if (w > 0 && h > 0) {
+    const ratio = w / h
+    if (ratio >= 0.84 && ratio <= 1.2) return 'square'
+    if (ratio > 1.2) return 'landscape'
+    return 'portrait'
+  }
+  if (config.photo_source === 'avatar') return 'square'
+  return config.content_mode === 'training' ? 'landscape' : 'square'
 }
 
 export function resolvePromoPhotoUrl(

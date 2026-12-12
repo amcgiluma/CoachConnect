@@ -7,6 +7,7 @@ import {
   DEFAULT_PROMO_STUDIO_CONFIG,
   formatSocialHandle,
   getPromoFormatSpec,
+  resolveEffectivePhotoFrame,
   resolvePromoCopy,
   resolvePromoPalette,
   type PromoCoachContext,
@@ -141,5 +142,26 @@ describe('Promo Studio QR scan & referral attribution', () => {
     )
     expect(withoutSocials.socialHandles).toHaveLength(0)
     expect(buildExportFilename('Ana Martín', 'poster', 'pdf')).toBe('coachconnect-ana-martin-cartel-a4.pdf')
+  })
+
+  it('auto-selects square framing for square avatars, landscape for training covers, and respects explicit overrides', () => {
+    expect(
+      resolveEffectivePhotoFrame(
+        { ...DEFAULT_PROMO_STUDIO_CONFIG, content_mode: 'profile', photo_source: 'avatar', photo_frame: 'auto' },
+        { naturalWidth: 600, naturalHeight: 600 },
+      ),
+    ).toBe('square')
+    expect(
+      resolveEffectivePhotoFrame(
+        { ...DEFAULT_PROMO_STUDIO_CONFIG, content_mode: 'training', photo_source: 'service_cover', photo_frame: 'auto' },
+        { naturalWidth: 1200, naturalHeight: 800 },
+      ),
+    ).toBe('landscape')
+    expect(
+      resolveEffectivePhotoFrame(
+        { ...DEFAULT_PROMO_STUDIO_CONFIG, content_mode: 'profile', photo_source: 'avatar', photo_frame: 'portrait' },
+        { naturalWidth: 1200, naturalHeight: 800 },
+      ),
+    ).toBe('portrait')
   })
 })

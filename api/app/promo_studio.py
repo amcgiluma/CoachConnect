@@ -39,6 +39,7 @@ PromoFontPair = Literal["technical", "editorial", "athletic"]
 PromoLayoutVariant = Literal["hero-top", "qr-top", "split"]
 PromoQrAlignment = Literal["left", "center", "right"]
 PromoPhotoSource = Literal["avatar", "service_cover", "custom", "none"]
+PromoPhotoFrame = Literal["auto", "square", "landscape", "portrait"]
 SocialPlatformKey = Literal["instagram", "tiktok", "youtube", "linkedin", "website"]
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -66,6 +67,8 @@ DEFAULT_PROMO_CONFIG: dict[str, Any] = {
     "layout_variant": "hero-top",
     "qr_alignment": "right",
     "photo_source": "avatar",
+    "photo_frame": "auto",
+    "photo_focus_x": 50,
     "photo_focus_y": 32,
     "show_location": True,
     "show_rating": True,
@@ -83,6 +86,8 @@ ADVANCED_FIELDS: tuple[str, ...] = (
     "layout_variant",
     "qr_alignment",
     "photo_source",
+    "photo_frame",
+    "photo_focus_x",
     "photo_focus_y",
     "show_location",
     "show_rating",
@@ -112,6 +117,8 @@ class PromoStudioConfigRequest(BaseModel):
     layout_variant: PromoLayoutVariant = "hero-top"
     qr_alignment: PromoQrAlignment = "right"
     photo_source: PromoPhotoSource = "avatar"
+    photo_frame: PromoPhotoFrame = "auto"
+    photo_focus_x: int = Field(default=50, ge=0, le=100)
     photo_focus_y: int = Field(default=32, ge=0, le=100)
     show_location: bool = True
     show_rating: bool = True
