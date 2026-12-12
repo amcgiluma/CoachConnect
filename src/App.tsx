@@ -23,11 +23,12 @@ import {
   ClientProgressHub,
   prefetchMyFeedback,
   prefetchMyIncidents,
+  type ProgressSubTab,
 } from './components/ClientAccountPanels'
-import { clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
-import { clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
+import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
+import { ClientStatsPanel, clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
 import { CoachStatsPanel } from './components/CoachStatsPanel'
-import { clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
+import { CommunityVotingPanel, clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
 import { AdminVoting } from './components/AdminVoting'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
@@ -44,6 +45,7 @@ import { CoachPromoStudio } from './components/CoachPromoStudio'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { CoachReferralsPanel } from './components/CoachReferralsPanel'
 import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
+import { ReferralCodeCard } from './components/ReferralCodeCard'
 import { ReferralWelcomeModal } from './components/ReferralWelcomeModal'
 import { ShareReferralButton } from './components/ShareReferralButton'
 import { FeedbackInbox } from './components/FeedbackInbox'
@@ -775,12 +777,14 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
             <Route element={<AccountLayout />}>
               <Route path="/cuenta" element={<Account onAuth={openSignIn} onOpenHelp={() => setHelpOpen(true)} />} />
               <Route path="/cuenta/ajustes" element={<Account onAuth={openSignIn} onOpenHelp={() => setHelpOpen(true)} />} />
-              <Route path="/cuenta/progreso" element={<Navigate to="/cuenta/recompensas" replace />} />
-              <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
-              <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
-              <Route path="/cuenta/invitaciones" element={<ReferralsPage onAuth={openSignIn} />} />
+              <Route element={<ProgressLayout onAuth={openSignIn} />}>
+                <Route path="/cuenta/progreso" element={<Navigate to="/cuenta/recompensas" replace />} />
+                <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
+                <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
+                <Route path="/cuenta/invitaciones" element={<ReferralsPage onAuth={openSignIn} />} />
+                <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
+              </Route>
               <Route path="/cuenta/together" element={<TogetherPage onAuth={openSignIn} />} />
-              <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
               <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
               <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
@@ -824,16 +828,25 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
 
 function FeedbackReminderBanner() {
   const { user } = useAuth()
+  const location = useLocation()
+  const isProRoute = location.pathname.startsWith('/profesional')
+  const isClientRoute =
+    location.pathname === '/cuenta' ||
+    location.pathname.startsWith('/cuenta/') ||
+    location.pathname.startsWith('/reservas') ||
+    location.pathname.startsWith('/mensajes') ||
+    location.pathname.startsWith('/notificaciones')
+  const perspective = isProRoute ? 'coach' : isClientRoute ? 'consumer' : null
   const [items, setItems] = useState<PendingFeedbackItem[]>([])
   const load = useCallback(() => {
-    if (!user?.id) {
+    if (!user?.id || !perspective) {
       setItems([])
       return
     }
-    api<PendingFeedbackResponse>('/api/v1/feedback/pending')
-      .then((data) => setItems(data.items))
+    api<PendingFeedbackResponse>(`/api/v1/feedback/pending?perspective=${perspective}`)
+      .then((data) => setItems(Array.isArray(data?.items) ? data.items : []))
       .catch(() => undefined)
-  }, [user?.id])
+  }, [user?.id, perspective])
   useEffect(() => {
     load()
   }, [load])
@@ -841,7 +854,7 @@ function FeedbackReminderBanner() {
     window.addEventListener('coachconnect:feedback-updated', load)
     return () => window.removeEventListener('coachconnect:feedback-updated', load)
   }, [load])
-  if (!user || !items.length) return null
+  if (!user || !perspective || !items.length) return null
   const item = items[0]
   const pendingActions = Number(item.needs_outcome) + Number(item.needs_review)
   const pendingDate = new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })
@@ -849,7 +862,7 @@ function FeedbackReminderBanner() {
     <BadgeCheck aria-hidden="true" />
     <span>
       <strong>{items.length === 1 ? '1 sesión pendiente de cerrar' : `${items.length} sesiones pendientes de cerrar`}</strong>
-      <small><time dateTime={item.booking.starts_at}>{pendingDate}</time>, {pendingActions === 2 ? 'confirma el resultado y valora la sesión.' : item.needs_outcome ? 'confirma el resultado.' : 'deja tu valoración.'}</small>
+      <small><time dateTime={item.booking.starts_at}>{pendingDate}</time> · {pendingActions === 2 ? 'confirma el resultado y valora la sesión.' : item.needs_outcome ? 'confirma el resultado.' : 'deja tu valoración.'}</small>
     </span>
     <Link to={item.action_url}>{pendingActions === 2 ? 'Confirmar y valorar' : item.needs_outcome ? 'Confirmar resultado' : 'Valorar sesión'} <ArrowRight aria-hidden="true" /></Link>
   </aside>
@@ -4074,25 +4087,50 @@ export function Account({ onAuth, onOpenHelp }: { onAuth: () => void; onOpenHelp
   )
 }
 
+function progressTabForPath(pathname: string): ProgressSubTab {
+  if (pathname.startsWith('/cuenta/estadisticas')) return 'stats'
+  if (pathname.startsWith('/cuenta/invitaciones')) return 'referrals'
+  if (pathname.startsWith('/cuenta/votaciones')) return 'voting'
+  return 'rewards'
+}
+
+function ProgressLayout({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  const location = useLocation()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tu progreso" />
+  return (
+    <ClientProgressHub userId={user.id} activeTab={progressTabForPath(location.pathname)}>
+      <Outlet />
+    </ClientProgressHub>
+  )
+}
+
 function Rewards({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="rewards" />
+  return <ClientRewards key={`rewards-${user.id}`} userId={user.id} />
 }
 
 function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus estadísticas" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="stats" />
+  return <ClientStatsPanel key={`stats-${user.id}`} userId={user.id} />
 }
 
 function ReferralsPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
+  const workspace = useContext(AccountWorkspaceContext)
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus invitaciones" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="referrals" />
+  const hasCoachProfile = Boolean(workspace?.profile?.role === 'coach' || workspace?.proOverview?.coachProfile?.user_id)
+  return (
+    <div className="account-referrals-stage">
+      <ReferralCodeCard key={`ref-${user.id}`} userId={user.id} hasCoachProfile={hasCoachProfile} />
+    </div>
+  )
 }
 
 function TogetherPage({ onAuth }: { onAuth: () => void }) {
@@ -4112,7 +4150,7 @@ function CommunityVotingPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver las votaciones de la comunidad" />
-  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="voting" />
+  return <CommunityVotingPanel key={`voting-${user.id}`} userId={user.id} />
 }
 
 export function Trainings({ onAuth }: { onAuth: () => void }) {

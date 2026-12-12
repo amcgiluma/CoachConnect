@@ -17,7 +17,7 @@ afterEach(() => {
   clearReferralCache()
 })
 
-it('shows referral code, allows customization and applying a manual code within 24h', async () => {
+it('shows Invita y gana, hides coach cross-link for regular clients, and allows customization and manual code entry', async () => {
   mockApi
     .mockResolvedValueOnce({
       code: 'CLI-ELENA-4K8P',
@@ -38,7 +38,7 @@ it('shows referral code, allows customization and applying a manual code within 
         attribution_source: 'manual',
         referrer_program: 'client',
         invited_role: 'client',
-        landing_path: '/cuenta/recompensas',
+        landing_path: '/cuenta/invitaciones',
         landing_kind: 'generic',
         status: 'attributed',
         created_at: new Date().toISOString(),
@@ -47,10 +47,16 @@ it('shows referral code, allows customization and applying a manual code within 
 
   render(<ReferralCodeCard userId="u1" />)
 
-  expect(await screen.findByText('CLI-ELENA-4K8P')).toBeInTheDocument()
-  expect(screen.getByText('1 invitación completada')).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Invita y gana' })).toBeInTheDocument()
+  expect(screen.getByText('CLI-ELENA-4K8P')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /compartir invitación/i })).toBeInTheDocument()
+  expect(screen.queryByText(/invitaciones profesionales/i)).not.toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Personalizar código' }))
+  const summary = screen.getByLabelText('Resumen de tus invitaciones')
+  expect(within(summary).getByText('Completadas')).toBeInTheDocument()
+  expect(within(summary).getByText('Pendientes')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /personalizar código/i }))
   fireEvent.change(screen.getByLabelText('Nuevo código de invitación'), { target: { value: 'elena-fit' } })
   fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
@@ -61,6 +67,21 @@ it('shows referral code, allows customization and applying a manual code within 
   fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }))
 
   await waitFor(() => expect(screen.getByText(/ANA-2026/)).toBeInTheDocument())
+})
+
+it('shows the professional invitations link only when the user has a coach profile', async () => {
+  mockApi.mockResolvedValueOnce({
+    code: 'CLI-COACH-1',
+    is_custom: false,
+    attribution: null,
+    can_apply_manual_code: false,
+    summary: { total_invited: 0, qualified_count: 0, pending_count: 0, blocked_or_revoked_count: 0 },
+  })
+
+  render(<ReferralCodeCard userId="u-coach" hasCoachProfile />)
+
+  expect(await screen.findByText(/si eres entrenador, tienes otro código en/i)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Invitaciones profesionales' })).toHaveAttribute('href', '/profesional?tab=referrals')
 })
 
 it('displays explicit notice when referral reward is blocked due to shared payment card', async () => {
@@ -106,7 +127,7 @@ it('renders immediately from prefetched cache without delay or loading flicker',
   expect(screen.queryByLabelText('Cargando tu código de invitación')).not.toBeInTheDocument()
 })
 
-it('renders client referral milestones (1 to 50), reward offers, and invitations list', async () => {
+it('shows big bonus figures, next milestone with collapsible 6-level rail, and invitations list', async () => {
   mockApi.mockResolvedValueOnce({
     code: 'ANA-2026',
     is_custom: true,
@@ -154,18 +175,21 @@ it('renders client referral milestones (1 to 50), reward offers, and invitations
 
   render(<ReferralCodeCard userId="u-client-milestones" />)
 
-  expect(await screen.findByText(/Invita a un amigo: \+5\s*€ de saldo para cada uno/)).toBeInTheDocument()
-  expect(screen.getByText('Cuando verifique su perfil y complete su primera sesión pagada.')).toBeInTheDocument()
-  expect(screen.getByText('Niveles por invitaciones')).toBeInTheDocument()
+  expect(await screen.findByText('Por cada amigo')).toBeInTheDocument()
+  expect(screen.getByText('Por cada entrenador')).toBeInTheDocument()
+  expect(screen.getByText('Próximo hito')).toBeInTheDocument()
+  expect(screen.getByText('Compañero')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Niveles por invitaciones' })).not.toBeInTheDocument()
   expect(screen.getByText('Marta R.')).toBeInTheDocument()
   expect(screen.getByText('Pedro L.')).toBeInTheDocument()
 
+  fireEvent.click(screen.getByRole('button', { name: /ver los 6 niveles/i }))
   const rail = within(screen.getByRole('region', { name: 'Niveles por invitaciones' }))
   fireEvent.click(rail.getByRole('button', { name: /promotor, 5 invitaciones/i }))
   expect(rail.getByText(/\+10\s*€ de saldo/)).toBeInTheDocument()
 })
 
-it('paginates sent invitations to at most 5 per page with page tabs', async () => {
+it('shows only the latest 3 invitations by default and expands to the paginated full history', async () => {
   const invitations = Array.from({ length: 7 }, (_, i) => ({
     id: `inv-${i + 1}`,
     label: `Persona ${i + 1}`,
@@ -202,6 +226,10 @@ it('paginates sent invitations to at most 5 per page with page tabs', async () =
   render(<ReferralCodeCard userId="u-paged" />)
 
   expect(await screen.findByText('Persona 1')).toBeInTheDocument()
+  expect(screen.getByText('Persona 3')).toBeInTheDocument()
+  expect(screen.queryByText('Persona 4')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: /ver historial completo \(7\)/i }))
   expect(screen.getByText('Persona 5')).toBeInTheDocument()
   expect(screen.queryByText('Persona 6')).not.toBeInTheDocument()
 

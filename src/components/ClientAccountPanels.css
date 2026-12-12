@@ -95,20 +95,18 @@
   background: var(--surface);
   border-color: var(--line);
   color: var(--ink);
-  font-weight: 700;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-color) 8%, transparent);
+}
+
+.account-subtab:focus-visible {
+  outline-offset: -2px;
+  box-shadow: none;
 }
 
 .account-subtab > svg {
   width: 15px;
   height: 15px;
   flex: none;
-}
-
-.account-subtab-lock {
-  width: 13px !important;
-  height: 13px !important;
-  color: var(--muted);
-  opacity: .8;
 }
 
 .account-hub-body {

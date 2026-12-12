@@ -100,7 +100,8 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Camino de estadísticas')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Mis estadísticas' })).toBeInTheDocument()
+    expect(screen.queryByText('Camino de estadísticas')).not.toBeInTheDocument()
     expect(screen.getByText('18.5 h')).toBeInTheDocument()
     expect(screen.getByText('Días que más entrenas')).toBeInTheDocument()
 
@@ -288,6 +289,55 @@ describe('ClientStatsPanel, CoachStatsPanel, CommunityVotingPanel, AdminVoting',
 
     fireEvent.click(screen.getByRole('tab', { name: /propuestas/i }))
     expect(screen.getByText(/Embajador de élite · 75 reseñas verificadas/i)).toBeInTheDocument()
+  })
+
+  it('shows polls in read-only mode with a clear locked voting card under 5 reviews and no progression rail', async () => {
+    mockApi.mockResolvedValueOnce({
+      eligibility: {
+        qualifying_review_count: 0,
+        review_milestone: 0,
+        can_vote: false,
+        vote_weight: 0,
+        can_propose: false,
+        rank_label: 'Sin rango',
+        next_threshold: 5,
+        remaining_reviews: 5,
+        ladder: [],
+      },
+      polls: [
+        {
+          id: 'p-locked',
+          title: '¿Añadimos avisos por WhatsApp?',
+          description: 'Recordatorios 2h antes.',
+          poll_type: 'yes_no',
+          status: 'open',
+          category_tag: 'Notificaciones',
+          total_weighted_votes: 10,
+          total_voters: 6,
+          my_vote_option_id: null,
+          my_vote_weight: null,
+          options: [
+            { id: 'o1', label: 'Sí, quiero implementarla', description: '', sort_order: 1, weighted_votes: 8, raw_votes: 5, share_percent: 80, is_user_choice: false },
+            { id: 'o2', label: 'No es prioritaria ahora', description: '', sort_order: 2, weighted_votes: 2, raw_votes: 1, share_percent: 20, is_user_choice: false },
+          ],
+        },
+      ],
+      proposals: [],
+    })
+
+    render(
+      <MemoryRouter>
+        <CommunityVotingPanel userId="client-0" />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Votaciones de la comunidad' })).toBeInTheDocument()
+    expect(screen.getAllByText('¿Añadimos avisos por WhatsApp?').length).toBeGreaterThan(0)
+    expect(screen.getByText('Votación bloqueada')).toBeInTheDocument()
+    expect(screen.getByText('5 reseñas verificadas')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sí, quiero implementarla/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Tu peso en la comunidad')).not.toBeInTheDocument()
+    expect(screen.queryByText(/modo lectura/i)).not.toBeInTheDocument()
   })
 
   it('renders AdminVoting composer and lets admins switch between multi-choice and yes/no', async () => {

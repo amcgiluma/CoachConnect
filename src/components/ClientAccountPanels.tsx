@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -7,18 +7,15 @@ import {
   CheckCircle2,
   Flag,
   Gift,
-  Lock,
   MessageSquarePlus,
   Star,
   Vote,
 } from 'lucide-react'
-import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { prefetchMyReferralState } from '../lib/referrals'
-import { ClientRewards, clientTierLabels, prefetchClientRewards, type ClientTier } from './ClientRewards'
-import { ClientStatsPanel, prefetchClientStats } from './ClientStatsPanel'
-import { CommunityVotingPanel, prefetchCommunityVoting } from './CommunityVotingPanel'
-import { ReferralCodeCard } from './ReferralCodeCard'
+import { prefetchClientRewards } from './ClientRewards'
+import { prefetchClientStats } from './ClientStatsPanel'
+import { prefetchCommunityVoting } from './CommunityVotingPanel'
 import { Button } from './ui/button'
 import './ClientAccountPanels.css'
 
@@ -129,29 +126,17 @@ function formatDate(iso?: string | null, withTime = false) {
 export function ClientProgressHub({
   userId,
   activeTab,
+  children,
 }: {
   userId: string
   activeTab: ProgressSubTab
+  children: ReactNode
 }) {
-  const [summary, setSummary] = useState<{
-    tier: ClientTier
-    balance_cents: number
-    review_milestone: number
-  } | null>(null)
-
   useEffect(() => {
-    let active = true
-    prefetchClientRewards(userId)
-      .then((data) => {
-        if (!active) return
-        setSummary({
-          tier: data.tier,
-          balance_cents: data.balance_cents,
-          review_milestone: data.review_milestone,
-        })
-      })
-      .catch(() => undefined)
-    return () => { active = false }
+    void prefetchClientRewards(userId).catch(() => undefined)
+    void prefetchClientStats(userId).catch(() => undefined)
+    void prefetchMyReferralState(userId).catch(() => undefined)
+    void prefetchCommunityVoting(userId).catch(() => undefined)
   }, [userId])
 
   const prefetchTab = (key: ProgressSubTab) => {
@@ -161,35 +146,16 @@ export function ClientProgressHub({
     else if (key === 'voting') void prefetchCommunityVoting(userId).catch(() => undefined)
   }
 
-  const statsLocked = summary !== null && summary.review_milestone < 1
-  const votingLocked = summary !== null && summary.review_milestone < 5
-
   const tabs: Array<{
     key: ProgressSubTab
     label: string
     to: string
     icon: typeof Award
-    locked?: boolean
-    hint?: string
   }> = [
     { key: 'rewards', label: 'Recompensas', to: '/cuenta/recompensas', icon: Award },
-    {
-      key: 'stats',
-      label: 'Estadísticas',
-      to: '/cuenta/estadisticas',
-      icon: BarChart3,
-      locked: statsLocked,
-      hint: statsLocked ? 'Nivel base · 1 reseña para avanzadas' : undefined,
-    },
+    { key: 'stats', label: 'Estadísticas', to: '/cuenta/estadisticas', icon: BarChart3 },
     { key: 'referrals', label: 'Invitaciones', to: '/cuenta/invitaciones', icon: Gift },
-    {
-      key: 'voting',
-      label: 'Votaciones',
-      to: '/cuenta/votaciones',
-      icon: Vote,
-      locked: votingLocked,
-      hint: votingLocked ? 'Modo lectura · 5 reseñas para votar' : undefined,
-    },
+    { key: 'voting', label: 'Votaciones', to: '/cuenta/votaciones', icon: Vote },
   ]
 
   return (
@@ -197,16 +163,7 @@ export function ClientProgressHub({
       <header className="account-hub-head">
         <div className="account-hub-title">
           <h1>Mi progreso</h1>
-          <p>Consulta tu nivel, estadísticas personales, invitaciones y votaciones de la comunidad.</p>
         </div>
-        {summary && (
-          <div className="account-hub-summary" aria-label="Resumen de fidelización">
-            <span className="account-hub-pill">Nivel {clientTierLabels[summary.tier]}</span>
-            {summary.balance_cents > 0 && (
-              <span className="account-hub-pill is-accent">{euroPrice.format(summary.balance_cents / 100)} saldo</span>
-            )}
-          </div>
-        )}
       </header>
       <nav className="account-subtabs" aria-label="Secciones de mi progreso">
         {tabs.map((item) => {
@@ -216,29 +173,18 @@ export function ClientProgressHub({
             <Link
               key={item.key}
               to={item.to}
-              className={`account-subtab${current ? ' active' : ''}${item.locked ? ' is-locked' : ''}`}
+              className={`account-subtab${current ? ' active' : ''}`}
               aria-current={current ? 'page' : undefined}
-              title={item.hint}
               onMouseEnter={() => prefetchTab(item.key)}
               onFocus={() => prefetchTab(item.key)}
             >
               <Icon aria-hidden="true" />
               <span>{item.label}</span>
-              {item.locked && <Lock className="account-subtab-lock" aria-label="Con ventajas por desbloquear" />}
             </Link>
           )
         })}
       </nav>
-      <div className="account-hub-body" key={activeTab}>
-        {activeTab === 'rewards' && <ClientRewards key={`rewards-${userId}`} userId={userId} />}
-        {activeTab === 'stats' && <ClientStatsPanel key={`stats-${userId}`} userId={userId} />}
-        {activeTab === 'referrals' && (
-          <div className="account-referrals-stage">
-            <ReferralCodeCard key={`ref-${userId}`} userId={userId} />
-          </div>
-        )}
-        {activeTab === 'voting' && <CommunityVotingPanel key={`voting-${userId}`} userId={userId} />}
-      </div>
+      <div className="account-hub-body">{children}</div>
     </div>
   )
 }

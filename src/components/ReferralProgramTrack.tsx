@@ -30,12 +30,14 @@ export function ReferralMilestoneRail({
   clientsInvited,
   coachesInvited,
   milestones,
+  hideHeaderCounter = false,
 }: {
   program: ReferralProgram
   totalQualified: number
   clientsInvited: number
   coachesInvited: number
   milestones: ReferralMilestoneItem[]
+  hideHeaderCounter?: boolean
 }) {
   const [picked, setPicked] = useState<number | null>(null)
   const detailRef = useRef<HTMLDivElement>(null)
@@ -65,21 +67,23 @@ export function ReferralMilestoneRail({
     >
       <header className="reward-track-heading">
         <h3 id={`referral-${program}-rail-title`}>Niveles por invitaciones</h3>
-        <div className="ref-counters-bar" aria-label="Invitaciones completadas">
-          <span className="reward-track-pill">
-            {totalQualified} {totalQualified === 1 ? 'completada' : 'completadas'}
-          </span>
-          {(clientsInvited > 0 || coachesInvited > 0) && (
-            <span className="ref-counter-split">
-              <span title="Clientes invitados">
-                <UserRound size={13} aria-hidden="true" /> {clientsInvited}
-              </span>
-              <span title="Entrenadores invitados">
-                <Briefcase size={13} aria-hidden="true" /> {coachesInvited}
-              </span>
+        {!hideHeaderCounter && (
+          <div className="ref-counters-bar" aria-label="Invitaciones completadas">
+            <span className="reward-track-pill">
+              {totalQualified} {totalQualified === 1 ? 'completada' : 'completadas'}
             </span>
-          )}
-        </div>
+            {(clientsInvited > 0 || coachesInvited > 0) && (
+              <span className="ref-counter-split">
+                <span title="Clientes invitados">
+                  <UserRound size={13} aria-hidden="true" /> {clientsInvited}
+                </span>
+                <span title="Entrenadores invitados">
+                  <Briefcase size={13} aria-hidden="true" /> {coachesInvited}
+                </span>
+              </span>
+            )}
+          </div>
+        )}
       </header>
 
       <div className="rec-timeline-track-wrap">
@@ -157,11 +161,15 @@ const INVITATIONS_PAGE_SIZE = 5
 export function ReferralInvitationsList({
   invitations,
   program,
+  previewLimit,
 }: {
   invitations: ReferralInvitationItem[]
   program: ReferralProgram
+  previewLimit?: number
 }) {
   const [page, setPage] = useState(1)
+  const [showFullHistory, setShowFullHistory] = useState(false)
+  const isCompactPreview = Boolean(previewLimit && !showFullHistory && invitations.length > previewLimit)
   const totalPages = Math.max(1, Math.ceil(invitations.length / INVITATIONS_PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
 
@@ -172,13 +180,29 @@ export function ReferralInvitationsList({
   if (!invitations.length) return null
   const creditLabel = program === 'coach' ? 'comisiones' : 'saldo'
   const start = (safePage - 1) * INVITATIONS_PAGE_SIZE
-  const visible = invitations.slice(start, start + INVITATIONS_PAGE_SIZE)
+  const visible = isCompactPreview
+    ? invitations.slice(0, previewLimit)
+    : invitations.slice(start, start + INVITATIONS_PAGE_SIZE)
 
   return (
     <div className="ref-history-wrap">
       <div className="ref-history-head">
-        <h4>Invitaciones enviadas</h4>
-        <span>{invitations.length}</span>
+        <h4>{isCompactPreview ? 'Últimas invitaciones' : 'Historial de invitaciones'}</h4>
+        {previewLimit && invitations.length > previewLimit ? (
+          <button
+            type="button"
+            className="ref-history-toggle"
+            aria-expanded={!isCompactPreview}
+            onClick={() => {
+              setShowFullHistory((prev) => !prev)
+              setPage(1)
+            }}
+          >
+            {isCompactPreview ? `Ver historial completo (${invitations.length})` : `Ver solo últimas ${previewLimit}`}
+          </button>
+        ) : (
+          <span>{invitations.length}</span>
+        )}
       </div>
       <ul className="ref-history-list" aria-label="Invitaciones enviadas">
         {visible.map((item) => {
@@ -229,7 +253,7 @@ export function ReferralInvitationsList({
           )
         })}
       </ul>
-      {totalPages > 1 && (
+      {!isCompactPreview && totalPages > 1 && (
         <nav className="ref-history-pagination" aria-label="Páginas de invitaciones enviadas">
           <button
             type="button"

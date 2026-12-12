@@ -2,10 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
-  Award,
-  Crown,
-  Gem,
-  Handshake,
+  ArrowRight,
   Lightbulb,
   LoaderCircle,
   Lock,
@@ -14,7 +11,7 @@ import {
   Vote,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import { AnimatedVoteBar, LockedFeaturePreview, ProgressionRail } from './StatsVisualKit'
+import { AnimatedVoteBar, LockedFeaturePreview } from './StatsVisualKit'
 import './CommunityVotingPanel.css'
 
 export type PollOption = {
@@ -327,7 +324,6 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
     filteredPolls[0] ??
     null
 
-  const ladderIcons = [Handshake, Award, Crown, Gem]
   const openPollsCount = polls.filter((p) => p.status === 'open').length
 
   return (
@@ -335,50 +331,16 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
       <header className="stats-head">
         <h2 id="voting-panel-title" className="form-title">Votaciones de la comunidad</h2>
         <div className="stats-head-actions">
-          <span className={`voting-power-pill${eligibility.can_vote ? ' is-active' : ''}`}>
-            {eligibility.can_vote ? (
-              <><Vote aria-hidden="true" /> {eligibility.rank_label} · Voto {formatWeight(eligibility.vote_weight)}</>
-            ) : (
-              <><Lock aria-hidden="true" /> Modo lectura · {eligibility.qualifying_review_count}/5 reseñas</>
-            )}
-          </span>
+          {eligibility.can_vote && (
+            <span className="voting-power-pill is-active">
+              <Vote aria-hidden="true" /> {eligibility.rank_label} · Voto {formatWeight(eligibility.vote_weight)}
+            </span>
+          )}
           <button type="button" className="rec-refresh-btn" aria-label="Actualizar votaciones" onClick={refresh}>
             <RefreshCw aria-hidden="true" />
           </button>
         </div>
       </header>
-
-      <ProgressionRail
-        title="Tu peso en la comunidad"
-        counterLabel={eligibility.can_vote ? `Peso ${formatWeight(eligibility.vote_weight)}` : `${eligibility.qualifying_review_count} reseñas`}
-        currentValue={Math.max(eligibility.qualifying_review_count, eligibility.review_milestone)}
-        unitSingular="reseña verificada"
-        unitPlural="reseñas verificadas"
-        stops={eligibility.ladder.map((step, idx) => ({
-          key: step.threshold,
-          threshold: step.threshold,
-          shortLabel: `${step.threshold} reseñas`,
-          title: step.rank,
-          subtitle: step.benefit,
-          reached: step.reached,
-          icon: ladderIcons[idx] ?? Award,
-          actionTo: !step.reached ? '/cuenta/recompensas' : undefined,
-          actionLabel: !step.reached ? 'Ver mis recompensas' : undefined,
-        }))}
-      />
-
-      {!eligibility.can_vote && (
-        <aside className="voting-readonly-banner" role="note">
-          <Lock aria-hidden="true" />
-          <div>
-            <strong>Modo lectura.</strong>{' '}
-            <span>
-              Te {eligibility.remaining_reviews === 1 ? 'falta 1 reseña verificada' : `faltan ${eligibility.remaining_reviews} reseñas verificadas`} para votar (×1).
-            </span>
-          </div>
-          <Link to="/reservas">Ir a entrenamientos</Link>
-        </aside>
-      )}
 
       <nav className="rec-subtabs" role="tablist" aria-label="Secciones de votaciones">
         <button
@@ -397,7 +359,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
           className={activeTab === 'proposals' ? 'is-active' : ''}
           onClick={() => setActiveTab('proposals')}
         >
-          Propuestas <span className="rec-tab-count">{proposals.length}</span>
+          Propuestas {eligibility.can_propose ? <span className="rec-tab-count">{proposals.length}</span> : <span className="rec-tab-count">75 reseñas</span>}
         </button>
       </nav>
 
@@ -484,7 +446,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
                     {selectedPoll.description && <p>{selectedPoll.description}</p>}
                   </header>
 
-                  <div className="voting-options-stack">
+                  <div className={`voting-options-stack${!eligibility.can_vote && selectedPoll.status === 'open' ? ' is-locked' : ''}`}>
                     {(() => {
                       const maxWeighted = selectedPoll.options.reduce(
                         (max, o) => Math.max(max, o.weighted_votes),
@@ -510,6 +472,27 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
                       })
                     })()}
                   </div>
+
+                  {!eligibility.can_vote && selectedPoll.status === 'open' && (
+                    <div className="voting-lock-callout" role="note">
+                      <div className="voting-lock-copy">
+                        <span className="voting-lock-pill">
+                          <Lock aria-hidden="true" /> 5 reseñas verificadas
+                        </span>
+                        <strong>Votación bloqueada</strong>
+                        <p>
+                          Puedes consultar las opciones y los resultados, pero te{' '}
+                          {eligibility.remaining_reviews === 1
+                            ? 'falta 1 reseña verificada'
+                            : `faltan ${eligibility.remaining_reviews} reseñas verificadas`}{' '}
+                          para votar.
+                        </p>
+                      </div>
+                      <Link className="voting-lock-cta" to="/reservas">
+                        Ir a entrenamientos <ArrowRight aria-hidden="true" />
+                      </Link>
+                    </div>
+                  )}
 
                   <footer className="voting-detail-foot">
                     <span>
@@ -594,7 +577,7 @@ export function CommunityVotingPanel({ userId }: { userId: string }) {
               title="Proponer funcionalidades"
               requirement="Embajador de élite · 75 reseñas verificadas"
               remainingLabel={`Te ${Math.max(1, 75 - Math.max(eligibility.qualifying_review_count, eligibility.review_milestone)) === 1 ? 'falta 1 reseña verificada' : `faltan ${Math.max(1, 75 - Math.max(eligibility.qualifying_review_count, eligibility.review_milestone))} reseñas verificadas`}.`}
-              highlights={['Envío directo a Administración', 'Paso a votación', 'Voto ×2']}
+              highlights={['Envío directo a Administración', 'Paso a votación comunitaria', 'Seguimiento del estado']}
               actionTo="/cuenta/recompensas"
               actionLabel="Ver recompensas"
             />
