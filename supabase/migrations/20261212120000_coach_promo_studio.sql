@@ -58,4 +58,6 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
+grant select, insert, update, delete on table public.coach_promo_studio_configs to authenticated, service_role;
+
 notify pgrst, 'reload schema';
