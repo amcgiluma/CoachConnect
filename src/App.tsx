@@ -6,7 +6,7 @@ import { Toaster, toast } from 'sonner'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Gift, Globe2, Images, Inbox, Languages,
-  LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, Search, Send,
+  LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, QrCode, Search, Send,
   ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Users, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
@@ -31,6 +31,7 @@ import { AuthModal, type AuthNoticeKind } from './components/AuthModal'
 import { AvailabilityCalendar } from './components/AvailabilityCalendar'
 import { CategorySelector } from './components/CategorySelector'
 import { CoachAvatar } from './components/CoachAvatar'
+import { CoachPromoStudio } from './components/CoachPromoStudio'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { CoachReferralsPanel } from './components/CoachReferralsPanel'
 import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
@@ -4905,6 +4906,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
     { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
     { key: 'referrals', label: 'Invitaciones', icon: Gift },
+    { key: 'promo', label: 'Promoción', icon: QrCode },
     { key: 'stats', label: 'Estadísticas', icon: BarChart3 },
     { key: 'profile', label: 'Perfil', icon: UserRound },
     { key: 'availability', label: 'Agenda', icon: CalendarDays },
@@ -4916,6 +4918,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const profilePrerequisites: Partial<Record<ProTabKey, string>> = {
     recognition: 'Guarda tu perfil para consultar tus niveles e hitos.',
     referrals: 'Guarda tu perfil para consultar tu crédito en comisiones e invitaciones.',
+    promo: 'Guarda tu perfil para crear materiales promocionales con tu código QR.',
     stats: 'Guarda tu perfil para consultar tus estadísticas orientativas de actividad.',
     validation: 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.',
     availability: 'Guarda tu perfil para configurar tu disponibilidad.',
@@ -4999,6 +5002,33 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
           )}
           {tab === 'recognition' && hasCoachProfile && <CoachRecognitionPanel store={proTabs} />}
           {tab === 'referrals' && hasCoachProfile && <CoachReferralsPanel userId={user.id} />}
+          {tab === 'promo' && hasCoachProfile && overviewData?.coachProfile && (
+            <CoachPromoStudio
+              coach={{
+                userId: user.id,
+                displayName:
+                  overviewData.coachProfile.profiles?.display_name
+                  || profile?.display_name
+                  || user.email
+                  || 'Entrenador',
+                headline: overviewData.coachProfile.headline || '',
+                bio: overviewData.coachProfile.bio || '',
+                city: overviewData.coachProfile.city || profile?.city || '',
+                mode: overviewData.coachProfile.mode || 'both',
+                avatarUrl: overviewData.coachProfile.profiles?.avatar_url || profile?.avatar_url || null,
+                rating: overviewData.coachProfile.rating,
+                reviewCount: overviewData.coachProfile.review_count,
+                yearsExperience: overviewData.coachProfile.years_experience,
+                socialLinks: overviewData.coachProfile.social_links || null,
+              }}
+              services={overviewData.services || []}
+              isVerified={
+                overviewData.coachProfile.verification_status === 'verified'
+                || proTabs.credentials?.verification_status === 'verified'
+              }
+              onOpenTab={setTab}
+            />
+          )}
           {tab === 'stats' && hasCoachProfile && <CoachStatsPanel userId={user.id} />}
           {tab === 'profile' && (
             <CoachOnboarding

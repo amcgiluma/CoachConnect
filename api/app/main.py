@@ -122,6 +122,14 @@ from .group_sessions import (
     update_group_session_settings,
     validate_coach_group_cutoffs,
 )
+from .promo_studio import (
+    PromoStudioConfigRequest,
+    PromoStudioPhotoRequest,
+    delete_coach_promo_photo,
+    get_coach_promo_studio,
+    save_coach_promo_studio_config,
+    upload_coach_promo_photo,
+)
 from .recognition import (
     evaluate_and_persist_coach,
     evaluate_due_coaches,
@@ -1100,6 +1108,32 @@ async def my_coach_profile(user: AuthUser = Depends(current_user)) -> dict[str, 
 @app.get("/api/v1/coach/recognition", tags=["coach"])
 async def coach_recognition(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     return await get_coach_recognition_dashboard(user.id)
+
+
+@app.get("/api/v1/coach/promo-studio", tags=["coach"])
+async def coach_promo_studio(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await get_coach_promo_studio(user.id)
+
+
+@app.put("/api/v1/coach/promo-studio/config", tags=["coach"])
+async def coach_promo_studio_save_config(
+    payload: PromoStudioConfigRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await save_coach_promo_studio_config(user.id, payload)
+
+
+@app.put("/api/v1/coach/promo-studio/photo", tags=["coach"])
+async def coach_promo_studio_upload_photo(
+    payload: PromoStudioPhotoRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    return await upload_coach_promo_photo(user.id, payload)
+
+
+@app.delete("/api/v1/coach/promo-studio/photo", tags=["coach"])
+async def coach_promo_studio_delete_photo(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    return await delete_coach_promo_photo(user.id)
 
 
 @app.post("/api/v1/coach/services", tags=["coach"])
