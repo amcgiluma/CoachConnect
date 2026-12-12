@@ -826,16 +826,25 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
 
 function FeedbackReminderBanner() {
   const { user } = useAuth()
+  const location = useLocation()
+  const isProRoute = location.pathname.startsWith('/profesional')
+  const isClientRoute =
+    location.pathname === '/cuenta' ||
+    location.pathname.startsWith('/cuenta/') ||
+    location.pathname.startsWith('/reservas') ||
+    location.pathname.startsWith('/mensajes') ||
+    location.pathname.startsWith('/notificaciones')
+  const perspective = isProRoute ? 'coach' : isClientRoute ? 'consumer' : null
   const [items, setItems] = useState<PendingFeedbackItem[]>([])
   const load = useCallback(() => {
-    if (!user?.id) {
+    if (!user?.id || !perspective) {
       setItems([])
       return
     }
-    api<PendingFeedbackResponse>('/api/v1/feedback/pending')
-      .then((data) => setItems(data.items))
+    api<PendingFeedbackResponse>(`/api/v1/feedback/pending?perspective=${perspective}`)
+      .then((data) => setItems(Array.isArray(data?.items) ? data.items : []))
       .catch(() => undefined)
-  }, [user?.id])
+  }, [user?.id, perspective])
   useEffect(() => {
     load()
   }, [load])
@@ -843,7 +852,7 @@ function FeedbackReminderBanner() {
     window.addEventListener('coachconnect:feedback-updated', load)
     return () => window.removeEventListener('coachconnect:feedback-updated', load)
   }, [load])
-  if (!user || !items.length) return null
+  if (!user || !perspective || !items.length) return null
   const item = items[0]
   const pendingActions = Number(item.needs_outcome) + Number(item.needs_review)
   const pendingDate = new Date(item.booking.starts_at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })
@@ -851,7 +860,7 @@ function FeedbackReminderBanner() {
     <BadgeCheck aria-hidden="true" />
     <span>
       <strong>{items.length === 1 ? '1 sesión pendiente de cerrar' : `${items.length} sesiones pendientes de cerrar`}</strong>
-      <small><time dateTime={item.booking.starts_at}>{pendingDate}</time>, {pendingActions === 2 ? 'confirma el resultado y valora la sesión.' : item.needs_outcome ? 'confirma el resultado.' : 'deja tu valoración.'}</small>
+      <small><time dateTime={item.booking.starts_at}>{pendingDate}</time> · {pendingActions === 2 ? 'confirma el resultado y valora la sesión.' : item.needs_outcome ? 'confirma el resultado.' : 'deja tu valoración.'}</small>
     </span>
     <Link to={item.action_url}>{pendingActions === 2 ? 'Confirmar y valorar' : item.needs_outcome ? 'Confirmar resultado' : 'Valorar sesión'} <ArrowRight aria-hidden="true" /></Link>
   </aside>

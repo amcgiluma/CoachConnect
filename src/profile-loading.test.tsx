@@ -451,4 +451,55 @@ describe('profile loading transitions', () => {
     fireEvent.click(within(proNav).getByRole('button', { name: /pagos y vídeo/i }))
     expect(screen.getByText('Stripe Connect')).toBeInTheDocument()
   })
+
+  it('hides the pending feedback reminder banner on home and shows it inside client and professional areas', async () => {
+    window.history.replaceState(null, '', '/')
+    const pendingItem = {
+      booking: {
+        id: 'booking-banner-1',
+        status: 'completed',
+        starts_at: '2026-12-08T11:00:00Z',
+        ends_at: '2026-12-08T12:00:00Z',
+        amount_cents: 3500,
+      },
+      perspective: 'consumer',
+      needs_outcome: false,
+      needs_review: true,
+      review_deadline: '2026-12-22T12:00:00Z',
+      action_url: '/reservas?booking=booking-banner-1&feedback=1',
+    }
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', email: 'correo@example.com', city: 'Madrid' }
+      if (path === '/api/v1/feedback/pending?perspective=consumer') return { items: [pendingItem] }
+      if (path === '/api/v1/feedback/pending?perspective=coach') return { items: [{ ...pendingItem, perspective: 'coach', action_url: '/profesional?tab=reviews' }] }
+      if (path === '/api/v1/categories') return [{ id: 'fitness', name: 'Fitness y fuerza', name_en: 'Fitness & strength', subcategories: ['Musculación'] }]
+      if (path === '/api/v1/bookings?perspective=consumer') return []
+      if (path === '/api/v1/packages') return []
+      if (path === '/api/v1/conversations') return []
+      if (path === '/api/v1/blocks') return []
+      if (path === '/api/v1/notifications') return []
+      if (path === '/api/v1/notification-preferences') return []
+      if (path === '/api/v1/integrations') return { providers: [] }
+      if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', headline: 'Fuerza', bio: 'Bio', city: 'Madrid', mode: 'hibrido', verification_status: 'verified', availability_rules: [{}] }
+      if (path === '/api/v1/coach/services') return []
+      if (path === '/api/v1/bookings?perspective=coach') return []
+      return []
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
+    expect(screen.queryByText(/sesión pendiente de cerrar/i)).not.toBeInTheDocument()
+
+    // Entering client space shows the consumer pending feedback banner
+    const mainNavigation = screen.getByRole('navigation', { name: 'Navegación principal' })
+    fireEvent.click(within(mainNavigation).getByRole('link', { name: 'Marta Entrenadora' }))
+    expect(await screen.findByRole('heading', { name: 'Mi entrenamiento' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /valorar sesión/i })).toHaveAttribute('href', '/reservas?booking=booking-banner-1&feedback=1')
+
+    // Entering professional space shows the coach pending feedback banner
+    fireEvent.click(screen.getByRole('link', { name: 'Área profesional' }))
+    expect(await screen.findByRole('heading', { name: /panel profesional/i })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /valorar sesión/i })).toHaveAttribute('href', '/profesional?tab=reviews')
+  })
 })
