@@ -42,7 +42,7 @@ async function resolveRequest(path: string, value: unknown) {
 }
 
 describe('profile loading transitions', () => {
-  it('never renders the email alias while the account profile is loading and keeps profile separate from trainings', async () => {
+  it('never renders the email alias while the account profile is loading and keeps settings separate from trainings', async () => {
     render(<MemoryRouter><Account onAuth={vi.fn()} /></MemoryRouter>)
 
     expect(screen.getByText('Cargando…')).toBeInTheDocument()
@@ -50,13 +50,21 @@ describe('profile loading transitions', () => {
 
     await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', admin_enabled: true, email: 'correo@example.com', city: 'Madrid' })
 
-    expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Ajustes de cuenta' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Administración' })).toHaveAttribute('href', '/admin')
-    expect(screen.getByRole('link', { name: 'Recompensas' })).toHaveAttribute('href', '/cuenta/recompensas')
-    expect(screen.getByRole('link', { name: 'Mis entrenamientos' })).toHaveAttribute('href', '/reservas')
-    expect(screen.getByRole('link', { name: 'Notificaciones' })).toHaveAttribute('href', '/notificaciones')
-    expect(screen.getByRole('link', { name: 'Perfil profesional' })).toHaveAttribute('href', '/profesional')
+    expect(screen.getByRole('link', { name: 'Mi progreso' })).toHaveAttribute('href', '/cuenta/recompensas')
+    expect(screen.getByRole('link', { name: 'Mi entrenamiento' })).toHaveAttribute('href', '/reservas')
+    expect(screen.getByRole('link', { name: 'Mis mensajes' })).toHaveAttribute('href', '/mensajes')
+    expect(screen.getByRole('link', { name: 'Together' })).toHaveAttribute('href', '/cuenta/together')
+    expect(screen.getByRole('link', { name: 'Ajustes de cuenta' })).toHaveAttribute('href', '/cuenta')
+    expect(screen.getByRole('link', { name: 'Área profesional' })).toHaveAttribute('href', '/profesional')
+    expect(screen.getByRole('button', { name: 'Perfil' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Notificaciones' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Privacidad' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Seguridad' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Feedback' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Denuncias e incidencias' })).toBeInTheDocument()
     expect(screen.queryByText(/hola, correo/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Sesiones' })).not.toBeInTheDocument()
 
@@ -73,7 +81,7 @@ describe('profile loading transitions', () => {
     await resolveRequest('/api/v1/bookings?perspective=consumer', [])
     await resolveRequest('/api/v1/packages', [])
 
-    expect(await screen.findByRole('heading', { name: 'Mis entrenamientos' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Mi entrenamiento' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Sesiones' })).toBeInTheDocument()
 
     await resolveRequest('/api/v1/feedback/pending?perspective=consumer', {
@@ -94,7 +102,7 @@ describe('profile loading transitions', () => {
     expect(screen.getByRole('button', { name: /valorar entrenador/i })).toBeInTheDocument()
   })
 
-  it('keeps the account navigation mounted across all tabs and redirects old rewards links', async () => {
+  it('keeps the vertical client sidebar mounted across sections, separates professional workspace, and redirects old rewards links', async () => {
     window.history.replaceState(null, '', '/cuenta#cliente-rewards')
     apiMock.mockImplementation(async (path: string) => {
       if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta Entrenadora', role: 'coach', admin_enabled: true, email: 'correo@example.com', city: 'Madrid' }
@@ -115,6 +123,14 @@ describe('profile loading transitions', () => {
       if (path === '/api/v1/notifications') return []
       if (path === '/api/v1/notification-preferences') return []
       if (path === '/api/v1/integrations') return { providers: [] }
+      if (path === '/api/v1/me/feedback') return {
+        reviews: [{ id: 'rev-1', rating: 5, comment: 'Gran técnica', revealed_at: '2026-12-10T10:00:00Z', created_at: '2026-12-09T10:00:00Z', subject_name: 'Carlos', service_name: 'Boxeo', reply: null }],
+        product_feedback: [{ id: 1, kind: 'suggestion', message: 'Más filtros', status: 'reviewing', linked_poll_id: null, created_at: '2026-12-08T10:00:00Z' }],
+      }
+      if (path === '/api/v1/me/incidents') return {
+        reports: [{ id: 'rep-1', reason: 'Contenido inapropiado', details: 'Aviso de prueba', status: 'open', created_at: '2026-12-10T10:00:00Z', reported_user_name: 'Usuario X' }],
+        session_incidents: [],
+      }
       if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', headline: 'Fuerza', bio: 'Entrenamiento funcional', city: 'Madrid', mode: 'hibrido', verification_status: 'verified', responds_now: true, rating: 5, review_count: 1, availability_rules: [{}] }
       if (path === '/api/v1/coach/services') return [{ id: 'service-1' }]
       if (path === '/api/v1/bookings?perspective=coach') return []
@@ -124,49 +140,67 @@ describe('profile loading transitions', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Mi progreso' })).toBeInTheDocument()
     const language = screen.getByRole('combobox', { name: 'Idioma' })
     const mainNavigation = screen.getByRole('navigation', { name: 'Navegación principal' })
-    expect(within(mainNavigation).getByRole('link', { name: 'Mi cuenta' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mainNavigation).getByRole('link', { name: 'Marta Entrenadora' })).toHaveAttribute('aria-current', 'page')
+    expect(within(mainNavigation).getByRole('link', { name: 'Marta Entrenadora' })).toHaveAttribute('href', '/reservas')
+
     const navBar = screen.getByRole('navigation', { name: /secciones de tu cuenta/i })
     expect(await screen.findByRole('heading', { name: 'Recompensas' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/cuenta/recompensas')
-    expect(within(navBar).getByRole('link', { name: 'Recompensas' })).toHaveAttribute('aria-current', 'page')
+    expect(within(navBar).getByRole('link', { name: 'Mi progreso' })).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByText('Saldo promocional')).toBeInTheDocument()
 
-    fireEvent.click(within(navBar).getByRole('link', { name: 'Mis entrenamientos' }))
-    expect(await screen.findByRole('heading', { name: 'Mis entrenamientos' })).toBeInTheDocument()
+    const progressNav = screen.getByRole('navigation', { name: /secciones de mi progreso/i })
+    expect(within(progressNav).getByRole('link', { name: /recompensas/i })).toHaveAttribute('aria-current', 'page')
+    expect(within(progressNav).getByRole('link', { name: /estadísticas/i })).toHaveAttribute('href', '/cuenta/estadisticas')
+    expect(within(progressNav).getByRole('link', { name: /invitaciones/i })).toHaveAttribute('href', '/cuenta/invitaciones')
+    expect(within(progressNav).getByRole('link', { name: /votaciones/i })).toHaveAttribute('href', '/cuenta/votaciones')
+
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Mi entrenamiento' }))
+    expect(await screen.findByRole('heading', { name: 'Mi entrenamiento' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
     expect(screen.queryByText('Cargando…')).not.toBeInTheDocument()
-    expect(within(navBar).getByRole('link', { name: 'Mis entrenamientos' })).toHaveAttribute('aria-current', 'page')
+    expect(within(navBar).getByRole('link', { name: 'Mi entrenamiento' })).toHaveAttribute('aria-current', 'page')
 
-    fireEvent.click(within(navBar).getByRole('link', { name: 'Mensajes' }))
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Mis mensajes' }))
     expect(await screen.findByRole('heading', { name: 'Tus conversaciones' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
     expect(screen.queryByText('Cargando…')).not.toBeInTheDocument()
 
-    fireEvent.click(within(navBar).getByRole('link', { name: 'Notificaciones' }))
+    // Header bell opens the notification inbox directly without going through settings
+    fireEvent.click(within(mainNavigation).getByRole('link', { name: 'Notificaciones' }))
     expect(await screen.findByRole('heading', { name: 'Notificaciones' })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
-    expect(screen.queryByText('Cargando…')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /preferencias de avisos/i })).toHaveAttribute('href', '/cuenta?tab=notificaciones')
 
-    fireEvent.click(within(navBar).getByRole('link', { name: 'Perfil profesional' }))
+    // Settings hub with Feedback and Denuncias e incidencias subtabs
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Ajustes de cuenta' }))
+    expect(await screen.findByRole('heading', { name: 'Ajustes de cuenta' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
+
+    const settingsNav = screen.getByRole('navigation', { name: /secciones de ajustes de cuenta/i })
+    fireEvent.click(within(settingsNav).getByRole('button', { name: 'Feedback' }))
+    expect(await screen.findByText('Gran técnica')).toBeInTheDocument()
+    expect(screen.getByText('Más filtros')).toBeInTheDocument()
+
+    fireEvent.click(within(settingsNav).getByRole('button', { name: 'Denuncias e incidencias' }))
+    expect(await screen.findByText('Contenido inapropiado')).toBeInTheDocument()
+
+    // Professional area is a sibling workspace without double left sidebar
+    fireEvent.click(within(navBar).getByRole('link', { name: 'Área profesional' }))
     expect(await screen.findByRole('heading', { name: /panel profesional/i })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
-    expect(screen.queryByText('Cargando…')).not.toBeInTheDocument()
-
-    fireEvent.click(within(navBar).getByRole('link', { name: 'Mi perfil' }))
-    expect(await screen.findByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: /secciones de tu cuenta/i })).toBe(navBar)
+    expect(screen.queryByRole('navigation', { name: /secciones de tu cuenta/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Modo cliente' })).toHaveAttribute('href', '/reservas')
 
     fireEvent.click(screen.getByRole('link', { name: /volver a coachconnect/i }))
     expect(await screen.findByRole('heading', { name: '¿Qué quieres entrenar?' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
     expect(screen.getByRole('combobox', { name: 'Idioma' })).toBe(language)
 
-    // Re-entering "Mi cuenta" from home opens immediately from cache without full-page loading
-    fireEvent.click(screen.getByRole('link', { name: /mi cuenta/i }))
-    expect(screen.getByRole('heading', { name: 'Hola, Marta Entrenadora.' })).toBeInTheDocument()
+    // Re-entering client space from header avatar pill opens Mi entrenamiento immediately from cache
+    fireEvent.click(within(mainNavigation).getByRole('link', { name: 'Marta Entrenadora' }))
+    expect(screen.getByRole('heading', { name: 'Mi entrenamiento' })).toBeInTheDocument()
     expect(screen.queryByText('Cargando…')).not.toBeInTheDocument()
   })
 

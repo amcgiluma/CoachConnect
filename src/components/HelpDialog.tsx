@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError } from '../lib/api'
 import { useAuth } from '../auth'
+import { clearMyFeedbackCache } from './ClientAccountPanels'
 import { Button } from './ui/button'
 
 export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignIn: () => void }) {
@@ -48,14 +49,15 @@ export function HelpDialog({ onClose, onSignIn }: { onClose: () => void; onSignI
       submissionId.current ??= crypto.randomUUID()
       await api('/api/v1/product-feedback', {
         method: 'POST',
-        authenticated: kind === 'suggestion',
+        authenticated: Boolean(user && !user.is_anonymous),
         body: JSON.stringify({
           submission_id: submissionId.current,
           kind,
           message,
-          contact_email: email || null,
+          contact_email: email || (user && !user.is_anonymous ? user.email || null : null),
         }),
       })
+      clearMyFeedbackCache()
       setSent(true)
     } catch (cause) {
       setError(kind === 'suggestion' && cause instanceof ApiError && cause.status === 401

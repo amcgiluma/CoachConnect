@@ -80,15 +80,16 @@ describe('CoachConnect', () => {
     expect(screen.getAllByText('Sin sesiones')).toHaveLength(7)
   })
 
-  it('provides real navigation across all five user area tabs', () => {
+  it('provides vertical client navigation with grouped settings and workspace switcher', () => {
     render(<MemoryRouter><AccountNavigation active="messages" /></MemoryRouter>)
 
-    expect(screen.getByRole('link', { name: /mi perfil/i })).toHaveAttribute('href', '/cuenta')
-    expect(screen.getByRole('link', { name: /mis entrenamientos/i })).toHaveAttribute('href', '/reservas')
-    expect(screen.getByRole('link', { name: /^mensajes$/i })).toHaveAttribute('href', '/mensajes')
-    expect(screen.getByRole('link', { name: /notificaciones/i })).toHaveAttribute('href', '/notificaciones')
-    expect(screen.getByRole('link', { name: /perfil profesional/i })).toHaveAttribute('href', '/profesional')
-    expect(screen.getByRole('link', { name: /^mensajes$/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: /mi entrenamiento/i })).toHaveAttribute('href', '/reservas')
+    expect(screen.getByRole('link', { name: /mis mensajes/i })).toHaveAttribute('href', '/mensajes')
+    expect(screen.getByRole('link', { name: /mi progreso/i })).toHaveAttribute('href', '/cuenta/recompensas')
+    expect(screen.getByRole('link', { name: /together/i })).toHaveAttribute('href', '/cuenta/together')
+    expect(screen.getByRole('link', { name: /ajustes de cuenta/i })).toHaveAttribute('href', '/cuenta')
+    expect(screen.getByRole('link', { name: /área profesional/i })).toHaveAttribute('href', '/profesional')
+    expect(screen.getByRole('link', { name: /mis mensajes/i })).toHaveAttribute('aria-current', 'page')
   })
 
   it('always returns to the initial home screen when clicking the CoachConnect brand icon', () => {

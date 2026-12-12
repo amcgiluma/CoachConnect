@@ -338,18 +338,201 @@ async def submit_product_feedback(
     payload: ProductFeedbackCreateRequest,
     authorization: str | None = Header(default=None),
 ) -> dict[str, bool]:
+    body = payload.model_dump(mode="json")
     if payload.kind == "suggestion":
         user = await current_user(authorization)
         if user.is_anonymous:
             raise HTTPException(401, "Inicia sesión con una cuenta para enviar sugerencias")
+        if not body.get("contact_email") and user.email:
+            body["contact_email"] = user.email
+    elif authorization and not body.get("contact_email"):
+        try:
+            user = await current_user(authorization)
+            if not user.is_anonymous and user.email:
+                body["contact_email"] = user.email
+        except HTTPException:
+            pass
     await db.request(
         "POST",
         "product_feedback",
         params={"on_conflict": "submission_id"},
-        json=payload.model_dump(mode="json"),
+        json=body,
         prefer="resolution=ignore-duplicates,return=minimal",
     )
     return {"received": True}
+
+
+@app.get("/api/v1/me/feedback", tags=["account"])
+async def my_feedback(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    reviews_rows = await db.select(
+        "reviews",
+        select="id,booking_id,subject_id,target_role,rating,comment,punctuality,communication,respect,quality,personalization,safety,commitment,revealed_at,created_at,review_replies(id,body,created_at)",
+        author_id=f"eq.{user.id}",
+        order="created_at.desc",
+        limit="60",
+    )
+    product_feedback_rows: list[dict[str, Any]] = []
+    if user.email:
+        product_feedback_rows = await db.select(
+            "product_feedback",
+            select="id,kind,message,status,linked_poll_id,created_at",
+            contact_email=f"ilike.{user.email}",
+            order="created_at.desc",
+            limit="60",
+        )
+    subject_ids = sorted({row["subject_id"] for row in reviews_rows if row.get("subject_id")})
+    booking_ids = sorted({row["booking_id"] for row in reviews_rows if row.get("booking_id")})
+    subjects, bookings_rows = await asyncio.gather(
+        db.select("profiles", select="id,display_name,avatar_url", id=f"in.({','.join(subject_ids)})") if subject_ids else asyncio.sleep(0, result=[]),
+        db.select("bookings", select="id,starts_at,coach_services(name)", id=f"in.({','.join(booking_ids)})") if booking_ids else asyncio.sleep(0, result=[]),
+    )
+    subjects_by_id = {row["id"]: row for row in subjects}
+    bookings_by_id = {row["id"]: row for row in bookings_rows}
+    formatted_reviews: list[dict[str, Any]] = []
+    for row in reviews_rows:
+        replies = row.get("review_replies")
+        if isinstance(replies, dict):
+            replies = [replies]
+        first_reply = replies[0] if isinstance(replies, list) and replies else None
+        booking_info = bookings_by_id.get(row.get("booking_id"), {})
+        service_info = booking_info.get("coach_services") if isinstance(booking_info.get("coach_services"), dict) else {}
+        subject_info = subjects_by_id.get(row.get("subject_id"), {})
+        formatted_reviews.append({
+            "id": row["id"],
+            "booking_id": row.get("booking_id"),
+            "target_role": row.get("target_role"),
+            "rating": row.get("rating"),
+            "comment": row.get("comment") or "",
+            "revealed_at": row.get("revealed_at"),
+            "created_at": row.get("created_at"),
+            "subject_name": subject_info.get("display_name") or "Entrenador",
+            "service_name": service_info.get("name") or "Sesión de entrenamiento",
+            "session_starts_at": booking_info.get("starts_at"),
+            "reply": first_reply,
+        })
+    return {
+        "reviews": formatted_reviews,
+        "product_feedback": product_feedback_rows,
+    }
+
+
+@app.get("/api/v1/me/incidents", tags=["account"])
+async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    reports_rows, session_report_rows, disputed_bookings = await asyncio.gather(
+        db.select(
+            "reports",
+            select="id,reported_user_id,conversation_id,reason,details,status,created_at",
+            reporter_id=f"eq.{user.id}",
+            order="created_at.desc",
+            limit="60",
+        ),
+        db.select(
+            "session_reports",
+            select="id,booking_id,outcome,circumstances,note,created_at",
+            author_id=f"eq.{user.id}",
+            outcome="neq.attended",
+            order="created_at.desc",
+            limit="60",
+        ),
+        db.select(
+            "bookings",
+            select="id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)",
+            or_=f"(consumer_id.eq.{user.id},coach_id.eq.{user.id})",
+            status="eq.disputed",
+            order="starts_at.desc",
+            limit="40",
+        ),
+    )
+    reported_booking_ids = sorted({
+        row["booking_id"] for row in session_report_rows if row.get("booking_id")
+    } - {row["id"] for row in disputed_bookings})
+    extra_bookings = (
+        await db.select(
+            "bookings",
+            select="id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)",
+            id=f"in.({','.join(reported_booking_ids)})",
+        )
+        if reported_booking_ids
+        else []
+    )
+    bookings_by_id = {row["id"]: row for row in [*disputed_bookings, *extra_bookings]}
+    profile_ids = sorted({
+        *(row["reported_user_id"] for row in reports_rows if row.get("reported_user_id")),
+        *(
+            booking["coach_id"] if booking.get("consumer_id") == user.id else booking["consumer_id"]
+            for booking in bookings_by_id.values()
+            if booking.get("coach_id") and booking.get("consumer_id")
+        ),
+    })
+    profiles = (
+        await db.select("profiles", select="id,display_name", id=f"in.({','.join(profile_ids)})")
+        if profile_ids
+        else []
+    )
+    profiles_by_id = {row["id"]: row.get("display_name") for row in profiles}
+
+    formatted_reports = [
+        {
+            "id": row["id"],
+            "reason": row.get("reason") or "",
+            "details": row.get("details") or "",
+            "status": row.get("status") or "open",
+            "created_at": row.get("created_at"),
+            "conversation_id": row.get("conversation_id"),
+            "reported_user_name": profiles_by_id.get(row.get("reported_user_id")),
+        }
+        for row in reports_rows
+    ]
+
+    seen_booking_ids: set[str] = set()
+    formatted_incidents: list[dict[str, Any]] = []
+    for row in session_report_rows:
+        booking_id = row.get("booking_id")
+        if booking_id:
+            seen_booking_ids.add(booking_id)
+        booking = bookings_by_id.get(booking_id, {})
+        service_info = booking.get("coach_services") if isinstance(booking.get("coach_services"), dict) else {}
+        counterparty_id = (
+            booking.get("coach_id") if booking.get("consumer_id") == user.id else booking.get("consumer_id")
+        )
+        formatted_incidents.append({
+            "id": row["id"],
+            "booking_id": booking_id,
+            "outcome": row.get("outcome") or "attended_with_issues",
+            "circumstances": row.get("circumstances") or [],
+            "note": row.get("note") or "",
+            "created_at": row.get("created_at"),
+            "booking_status": booking.get("status") or "completed",
+            "outcome_status": booking.get("outcome_status"),
+            "service_name": service_info.get("name") or "Sesión de entrenamiento",
+            "counterparty_name": profiles_by_id.get(counterparty_id) or "Participante",
+            "session_starts_at": booking.get("starts_at"),
+        })
+    for booking in disputed_bookings:
+        if booking["id"] in seen_booking_ids:
+            continue
+        service_info = booking.get("coach_services") if isinstance(booking.get("coach_services"), dict) else {}
+        counterparty_id = (
+            booking.get("coach_id") if booking.get("consumer_id") == user.id else booking.get("consumer_id")
+        )
+        formatted_incidents.append({
+            "id": f"dispute-{booking['id']}",
+            "booking_id": booking["id"],
+            "outcome": booking.get("outcome_status") or "disputed",
+            "circumstances": [],
+            "note": "",
+            "created_at": booking.get("starts_at"),
+            "booking_status": booking.get("status") or "disputed",
+            "outcome_status": booking.get("outcome_status"),
+            "service_name": service_info.get("name") or "Sesión de entrenamiento",
+            "counterparty_name": profiles_by_id.get(counterparty_id) or "Participante",
+            "session_starts_at": booking.get("starts_at"),
+        })
+
+    return {
+        "reports": formatted_reports,
+        "session_incidents": formatted_incidents,
+    }
 
 
 CATEGORY_IMAGE_BUCKET = "category-images"

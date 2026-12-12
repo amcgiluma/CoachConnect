@@ -1,0 +1,369 @@
+.account-hub {
+  display: grid;
+  gap: 20px;
+}
+
+.account-hub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.account-hub-title h1 {
+  font: 700 clamp(26px, 2.8vw, 34px)/1.06 var(--display);
+  letter-spacing: -.055em;
+  margin: 0;
+  color: var(--ink);
+}
+
+.account-hub-title p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.account-hub-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.account-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-hub-pill.is-accent {
+  background: var(--success-surface);
+  border-color: var(--success-line);
+  color: var(--success-ink);
+}
+
+.account-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+
+.account-subtabs::-webkit-scrollbar {
+  display: none;
+}
+
+.account-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.account-subtab:hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+
+.account-subtab.active,
+.account-subtab[aria-current="page"] {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.account-subtab > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.account-subtab-lock {
+  width: 13px !important;
+  height: 13px !important;
+  color: var(--muted);
+  opacity: .8;
+}
+
+.account-hub-body {
+  min-width: 0;
+}
+
+.account-referrals-stage {
+  max-width: 780px;
+}
+
+.account-records-stack {
+  display: grid;
+  gap: 28px;
+}
+
+.account-record-section {
+  display: grid;
+  gap: 14px;
+}
+
+.account-record-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+
+.account-record-section-head h3 {
+  margin: 0;
+  font: 700 18px/1.2 var(--display);
+  letter-spacing: -.03em;
+  color: var(--ink);
+}
+
+.account-record-section-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.account-record-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.account-record-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid var(--danger-line);
+  border-radius: 14px;
+  background: var(--danger-surface);
+  color: var(--danger-ink);
+  font-size: 13px;
+}
+
+.account-record-error p {
+  margin: 0;
+}
+
+.account-record-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px dashed var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.account-record-empty > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+  flex: none;
+  margin-top: 2px;
+}
+
+.account-record-empty strong {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.account-record-empty p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.account-record-list {
+  display: grid;
+  gap: 12px;
+}
+
+.account-record-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.account-record-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.account-record-top strong {
+  display: block;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.account-record-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.account-record-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.account-rating-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--warning-surface);
+  color: var(--warning-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.account-rating-pill svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+
+.account-state-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.account-state-pill.tone-success {
+  background: var(--success-surface);
+  border-color: var(--success-line);
+  color: var(--success-ink);
+}
+
+.account-state-pill.tone-info {
+  background: var(--info-surface);
+  border-color: var(--info-line);
+  color: var(--info-ink);
+}
+
+.account-state-pill.tone-warning {
+  background: var(--warning-surface);
+  border-color: var(--warning-line);
+  color: var(--warning-ink);
+}
+
+.account-state-pill.tone-danger {
+  background: var(--danger-surface);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.account-state-pill.tone-muted {
+  background: var(--surface-muted);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.account-record-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.account-record-body.is-muted {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.account-record-reply {
+  padding: 10px 12px;
+  border-left: 3px solid var(--line);
+  background: var(--surface-muted);
+  border-radius: 0 10px 10px 0;
+}
+
+.account-record-reply span {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.account-record-reply p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.account-record-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.account-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.account-inline-link svg {
+  width: 14px;
+  height: 14px;
+}

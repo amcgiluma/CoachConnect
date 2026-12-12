@@ -1220,3 +1220,98 @@ def test_product_feedback_requires_a_registered_user_only_for_suggestions(monkey
     assert client.post(endpoint, json=suggestion, headers={"Authorization": "Bearer anonymous"}).status_code == 401
     assert client.post(endpoint, json=suggestion, headers={"Authorization": "Bearer registered"}).status_code == 200
     assert [row["kind"] for row in submissions] == ["problem", "suggestion"]
+
+
+def test_my_feedback_and_incidents_return_user_scoped_records(monkeypatch) -> None:
+    class AccountRecordsDatabase:
+        async def select(self, table, **params):
+            if table == "reviews":
+                assert params["author_id"] == "eq.user-1"
+                return [{
+                    "id": "rev-1",
+                    "booking_id": "book-1",
+                    "subject_id": "coach-1",
+                    "target_role": "coach",
+                    "rating": 5,
+                    "comment": "Sesión muy clara",
+                    "revealed_at": "2026-12-10T10:00:00Z",
+                    "created_at": "2026-12-09T10:00:00Z",
+                    "review_replies": [{"id": "rep-1", "body": "Gracias por venir", "created_at": "2026-12-10T12:00:00Z"}],
+                }]
+            if table == "product_feedback":
+                assert params["contact_email"] == "ilike.ana@example.com"
+                return [{
+                    "id": 42,
+                    "kind": "suggestion",
+                    "message": "Añadir filtro de horario",
+                    "status": "reviewing",
+                    "linked_poll_id": "poll-9",
+                    "created_at": "2026-12-08T10:00:00Z",
+                }]
+            if table == "profiles":
+                return [{"id": "coach-1", "display_name": "Carlos Entrenador"}]
+            if table == "bookings":
+                if params.get("status") == "eq.disputed":
+                    return [{
+                        "id": "book-2",
+                        "consumer_id": "user-1",
+                        "coach_id": "coach-1",
+                        "status": "disputed",
+                        "outcome_status": "coach_no_show",
+                        "starts_at": "2026-12-11T18:00:00Z",
+                        "coach_services": {"name": "Boxeo individual"},
+                    }]
+                return [{
+                    "id": "book-1",
+                    "consumer_id": "user-1",
+                    "coach_id": "coach-1",
+                    "status": "completed",
+                    "outcome_status": "attended",
+                    "starts_at": "2026-12-08T18:00:00Z",
+                    "coach_services": {"name": "Fuerza funcional"},
+                }]
+            if table == "reports":
+                assert params["reporter_id"] == "eq.user-1"
+                return [{
+                    "id": "rep-mod-1",
+                    "reported_user_id": "coach-1",
+                    "conversation_id": "conv-1",
+                    "reason": "Contenido inapropiado",
+                    "details": "Mensaje fuera de lugar",
+                    "status": "reviewing",
+                    "created_at": "2026-12-11T11:00:00Z",
+                }]
+            if table == "session_reports":
+                assert params["author_id"] == "eq.user-1"
+                return [{
+                    "id": "srep-1",
+                    "booking_id": "book-2",
+                    "outcome": "coach_no_show",
+                    "circumstances": ["late"],
+                    "note": "No se conectó a la videollamada",
+                    "created_at": "2026-12-11T19:00:00Z",
+                }]
+            return []
+
+    monkeypatch.setattr(main_module, "db", AccountRecordsDatabase())
+    main_module.app.dependency_overrides[main_module.current_user] = lambda: AuthUser(id="user-1", email="ana@example.com")
+    try:
+        feedback_resp = client.get("/api/v1/me/feedback")
+        assert feedback_resp.status_code == 200
+        feedback_data = feedback_resp.json()
+        assert len(feedback_data["reviews"]) == 1
+        assert feedback_data["reviews"][0]["subject_name"] == "Carlos Entrenador"
+        assert feedback_data["reviews"][0]["service_name"] == "Fuerza funcional"
+        assert feedback_data["reviews"][0]["reply"]["body"] == "Gracias por venir"
+        assert feedback_data["product_feedback"][0]["linked_poll_id"] == "poll-9"
+
+        incidents_resp = client.get("/api/v1/me/incidents")
+        assert incidents_resp.status_code == 200
+        incidents_data = incidents_resp.json()
+        assert len(incidents_data["reports"]) == 1
+        assert incidents_data["reports"][0]["reported_user_name"] == "Carlos Entrenador"
+        assert len(incidents_data["session_incidents"]) == 1
+        assert incidents_data["session_incidents"][0]["outcome"] == "coach_no_show"
+        assert incidents_data["session_incidents"][0]["service_name"] == "Boxeo individual"
+    finally:
+        main_module.app.dependency_overrides.pop(main_module.current_user, None)

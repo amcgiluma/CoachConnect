@@ -6,8 +6,8 @@ import { Toaster, toast } from 'sonner'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Gift, Globe2, Images, Inbox, Languages,
-  LayoutGrid, LoaderCircle, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, QrCode, Search, Send,
-  ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Users, Video, X, Zap,
+  LayoutGrid, LoaderCircle, Lock, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, QrCode, Search, Send,
+  Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Users, Video, X, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
@@ -15,10 +15,17 @@ import { AdminCatalog, type AdminCategory } from './components/AdminCatalog'
 import { AdminGroupSettings } from './components/AdminGroupSettings'
 import { AdminMatching } from './components/AdminMatching'
 import { AdminWorkspace, getAdminSection } from './components/AdminWorkspace'
-import { ClientRewards, clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
-import { ClientStatsPanel, clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
+import {
+  AccountFeedbackPanel,
+  AccountIncidentsPanel,
+  ClientProgressHub,
+  prefetchMyFeedback,
+  prefetchMyIncidents,
+} from './components/ClientAccountPanels'
+import { clearClientRewardsCache, clientTierLabels, prefetchClientRewards, type ClientTier } from './components/ClientRewards'
+import { clearClientStatsCache, prefetchClientStats } from './components/ClientStatsPanel'
 import { CoachStatsPanel } from './components/CoachStatsPanel'
-import { CommunityVotingPanel, clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
+import { clearCommunityVotingCache, prefetchCommunityVoting } from './components/CommunityVotingPanel'
 import { AdminVoting } from './components/AdminVoting'
 import { rememberShowcaseContext } from './components/HomeShowcases'
 import { AdminPilotSettings } from './components/AdminPilotSettings'
@@ -35,7 +42,6 @@ import { CoachPromoStudio } from './components/CoachPromoStudio'
 import { CoachRecognitionPanel, type CoachRecognitionDashboard } from './components/CoachRecognitionPanel'
 import { CoachReferralsPanel } from './components/CoachReferralsPanel'
 import { CoachSocialLinksBar, SOCIAL_PLATFORM_ICONS } from './components/CoachSocialLinks'
-import { ReferralCodeCard } from './components/ReferralCodeCard'
 import { ReferralWelcomeModal } from './components/ReferralWelcomeModal'
 import { ShareReferralButton } from './components/ShareReferralButton'
 import { FeedbackInbox } from './components/FeedbackInbox'
@@ -769,16 +775,19 @@ function CoachConnect({ theme, onThemeChange }: { theme: ThemePreference; onThem
             <Route path="/buscar" element={<Results />} />
             <Route path="/entrenadores/:coachId" element={<CoachProfile onAuth={openSignIn} />} />
             <Route element={<AccountLayout />}>
-              <Route path="/cuenta" element={<Account onAuth={openSignIn} />} />
+              <Route path="/cuenta" element={<Account onAuth={openSignIn} onOpenHelp={() => setHelpOpen(true)} />} />
+              <Route path="/cuenta/ajustes" element={<Account onAuth={openSignIn} onOpenHelp={() => setHelpOpen(true)} />} />
+              <Route path="/cuenta/progreso" element={<Navigate to="/cuenta/recompensas" replace />} />
               <Route path="/cuenta/recompensas" element={<Rewards onAuth={openSignIn} />} />
               <Route path="/cuenta/estadisticas" element={<ClientStatsPage onAuth={openSignIn} />} />
+              <Route path="/cuenta/invitaciones" element={<ReferralsPage onAuth={openSignIn} />} />
               <Route path="/cuenta/together" element={<TogetherPage onAuth={openSignIn} />} />
               <Route path="/cuenta/votaciones" element={<CommunityVotingPage onAuth={openSignIn} />} />
               <Route path="/reservas" element={<Trainings onAuth={openSignIn} />} />
               <Route path="/mensajes" element={<Messages onAuth={openSignIn} />} />
               <Route path="/notificaciones" element={<Notifications onAuth={openSignIn} />} />
-              <Route path="/profesional" element={<ProPortal onAuth={openSignIn} />} />
             </Route>
+            <Route path="/profesional" element={<ProPortal onAuth={openSignIn} />} />
             <Route path="/together/unirse/:code" element={<TogetherJoinRedirect />} />
             <Route path="/admin" element={<AdminRoute onAuth={openSignIn} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -856,11 +865,20 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
   onThemeChange: (theme: ThemePreference) => void
 }) {
   const { user, signOut } = useAuth()
+  const location = useLocation()
   const workspace = useContext(AccountWorkspaceContext)
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [logoutBusy, setLogoutBusy] = useState(false)
   const { t, i18n } = useTranslation()
   const currentLanguage = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'es'
+  const profile = workspace?.profile ?? null
+  const userDisplayName = profile?.display_name?.trim() || t('nav.account')
+  const isClientWorkspace =
+    location.pathname === '/cuenta' ||
+    location.pathname.startsWith('/cuenta/') ||
+    location.pathname.startsWith('/reservas') ||
+    location.pathname.startsWith('/mensajes') ||
+    location.pathname.startsWith('/notificaciones')
   const confirmLogout = async () => {
     setLogoutBusy(true)
     try {
@@ -949,14 +967,23 @@ function Header({ onAuth, onHelp, onHome, theme, onThemeChange }: {
           )}
           {user ? (
             <div className="user-actions">
-              <NavLink
-                className="login-button"
-                to="/cuenta"
-                onMouseEnter={() => workspace?.prefetchSection('profile')}
-                onFocus={() => workspace?.prefetchSection('profile')}
+              <Link
+                className={`login-button header-user-pill${isClientWorkspace ? ' active' : ''}`}
+                to="/reservas"
+                aria-current={isClientWorkspace ? 'page' : undefined}
+                aria-label={userDisplayName}
+                onMouseEnter={() => workspace?.prefetchSection('trainings')}
+                onFocus={() => workspace?.prefetchSection('trainings')}
               >
-                <UserRound aria-hidden="true" /> {t('nav.account')}
-              </NavLink>
+                {profile ? (
+                  <ProfileAvatar profile={profile} className="header-user-avatar" />
+                ) : (
+                  <span className="account-avatar header-user-avatar" aria-hidden="true">
+                    <UserRound aria-hidden="true" />
+                  </span>
+                )}
+                <span className="header-user-name">{userDisplayName}</span>
+              </Link>
               <button type="button" className="icon-button logout-button" onClick={() => setLogoutOpen(true)} aria-label={t('nav.logout')}>
                 <LogOut aria-hidden="true" />
               </button>
@@ -3237,42 +3264,128 @@ export function SessionCalendar({ bookings, perspective, onSelect }: { bookings:
 }
 
 function ProfileAvatar({ profile, className = '' }: { profile: Pick<Profile, 'display_name' | 'avatar_url'>; className?: string }) {
-  return <span className={`account-avatar ${className}`}>{profile.avatar_url ? <img src={profile.avatar_url} alt={`Foto de ${profile.display_name}`} /> : profile.display_name.slice(0, 2).toUpperCase()}</span>
+  const safeName = (profile.display_name || '').trim()
+  const initials = (safeName || 'CC').slice(0, 2).toUpperCase()
+  return <span className={`account-avatar ${className}`}>{profile.avatar_url ? <img src={profile.avatar_url} alt={safeName ? `Foto de ${safeName}` : 'Avatar de usuario'} /> : initials}</span>
 }
 
 function ReadonlyAccountEmail({ email }: { email?: string | null }) {
   return <div className="profile-readonly-field"><span>Correo de la cuenta</span><strong>{email || 'Correo no disponible'}</strong><small>El correo de acceso no se puede editar desde aquí.</small></div>
 }
 
-export type AccountSection = 'profile' | 'rewards' | 'stats' | 'together' | 'voting' | 'trainings' | 'messages' | 'notifications' | 'professional'
+export type AccountSection =
+  | 'profile'
+  | 'settings'
+  | 'progress'
+  | 'rewards'
+  | 'stats'
+  | 'referrals'
+  | 'together'
+  | 'voting'
+  | 'trainings'
+  | 'messages'
+  | 'notifications'
+  | 'professional'
 
-export function AccountNavigation({ active, onPrefetch }: { active: AccountSection; onPrefetch?: (section: AccountSection) => void }) {
-  const links = [
-    { key: 'profile', label: 'Mi perfil', to: '/cuenta' },
-    { key: 'rewards', label: 'Recompensas', to: '/cuenta/recompensas' },
-    { key: 'stats', label: 'Estadísticas', to: '/cuenta/estadisticas' },
-    { key: 'together', label: 'Together', to: '/cuenta/together' },
-    { key: 'voting', label: 'Votaciones', to: '/cuenta/votaciones' },
-    { key: 'trainings', label: 'Mis entrenamientos', to: '/reservas' },
-    { key: 'messages', label: 'Mensajes', to: '/mensajes' },
-    { key: 'notifications', label: 'Notificaciones', to: '/notificaciones' },
-    { key: 'professional', label: 'Perfil profesional', to: '/profesional' },
+export type AccountSettingsTab = 'perfil' | 'notificaciones' | 'privacidad' | 'seguridad' | 'feedback' | 'incidencias'
+
+function normalizeAccountSection(active: AccountSection): 'trainings' | 'messages' | 'progress' | 'together' | 'settings' | 'notifications' | 'professional' {
+  if (active === 'rewards' || active === 'stats' || active === 'referrals' || active === 'voting') return 'progress'
+  if (active === 'profile') return 'settings'
+  return active
+}
+
+export function AccountNavigation({
+  active,
+  profile,
+  pendingFeedbackCount = 0,
+  onPrefetch,
+}: {
+  active: AccountSection
+  profile?: Profile | null
+  pendingFeedbackCount?: number
+  onPrefetch?: (section: AccountSection) => void
+}) {
+  const normalized = normalizeAccountSection(active)
+  const mainLinks = [
+    { key: 'trainings', label: 'Mi entrenamiento', to: '/reservas', icon: Dumbbell, badge: pendingFeedbackCount > 0 ? pendingFeedbackCount : undefined },
+    { key: 'messages', label: 'Mis mensajes', to: '/mensajes', icon: MessageCircle },
+    { key: 'progress', label: 'Mi progreso', to: '/cuenta/recompensas', icon: Award },
+    { key: 'together', label: 'Together', to: '/cuenta/together', icon: Users },
   ] as const
+
   return (
-    <nav className={`account-tabs account-tabs-${active}`} aria-label="Secciones de tu cuenta">
-      {links.map((link) => (
-        <Link
-          key={link.key}
-          className={active === link.key ? 'active' : undefined}
-          aria-current={active === link.key ? 'page' : undefined}
-          to={link.to}
-          onMouseEnter={() => onPrefetch?.(link.key)}
-          onFocus={() => onPrefetch?.(link.key)}
-        >
-          {link.label}
-        </Link>
-      ))}
-    </nav>
+    <aside className="account-sidebar">
+      {profile && (
+        <div className="account-sidebar-user">
+          <ProfileAvatar profile={profile} className="account-sidebar-avatar" />
+          <div>
+            <strong>{profile.display_name}</strong>
+            <span>{profile.city || 'Espacio personal'}</span>
+          </div>
+        </div>
+      )}
+      <nav className={`account-sidebar-nav account-tabs-${normalized}`} aria-label="Secciones de tu cuenta">
+        <div className="account-sidebar-group">
+          {mainLinks.map((link) => {
+            const Icon = link.icon
+            const isCurrent = normalized === link.key
+            return (
+              <Link
+                key={link.key}
+                className={isCurrent ? 'active' : undefined}
+                aria-current={isCurrent ? 'page' : undefined}
+                to={link.to}
+                onMouseEnter={() => onPrefetch?.(link.key)}
+                onFocus={() => onPrefetch?.(link.key)}
+              >
+                <Icon aria-hidden="true" />
+                <span className="account-sidebar-label">{link.label}</span>
+                {'badge' in link && link.badge !== undefined && (
+                  <small className="account-sidebar-badge is-attention" aria-label={`${link.badge} pendientes`}>
+                    {link.badge}
+                  </small>
+                )}
+              </Link>
+            )
+          })}
+        </div>
+
+        <div className="account-sidebar-group account-sidebar-group-separated">
+          <p className="account-sidebar-group-label" aria-hidden="true">Cuenta</p>
+          <Link
+            className={normalized === 'settings' ? 'active' : undefined}
+            aria-current={normalized === 'settings' ? 'page' : undefined}
+            to="/cuenta"
+            onMouseEnter={() => onPrefetch?.('settings')}
+            onFocus={() => onPrefetch?.('settings')}
+          >
+            <Settings aria-hidden="true" />
+            <span className="account-sidebar-label">Ajustes de cuenta</span>
+          </Link>
+        </div>
+
+        <div className="account-sidebar-group account-sidebar-group-separated account-sidebar-switcher">
+          <Link
+            className="workspace-switch-link"
+            to="/profesional"
+            onMouseEnter={() => onPrefetch?.('professional')}
+            onFocus={() => onPrefetch?.('professional')}
+          >
+            <Zap aria-hidden="true" />
+            <span className="account-sidebar-label">Área profesional</span>
+            <ArrowRight className="workspace-switch-arrow" aria-hidden="true" />
+          </Link>
+          {profile?.admin_enabled && (
+            <Link className="workspace-switch-link" to="/admin">
+              <ShieldCheck aria-hidden="true" />
+              <span className="account-sidebar-label">Administración</span>
+              <ArrowRight className="workspace-switch-arrow" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+      </nav>
+    </aside>
   )
 }
 
@@ -3324,13 +3437,15 @@ const AccountWorkspaceContext = createContext<AccountWorkspaceContextValue | nul
 function accountSectionForPath(pathname: string): AccountSection {
   if (pathname.startsWith('/cuenta/recompensas')) return 'rewards'
   if (pathname.startsWith('/cuenta/estadisticas')) return 'stats'
-  if (pathname.startsWith('/cuenta/together')) return 'together'
+  if (pathname.startsWith('/cuenta/invitaciones')) return 'referrals'
   if (pathname.startsWith('/cuenta/votaciones')) return 'voting'
+  if (pathname.startsWith('/cuenta/progreso')) return 'progress'
+  if (pathname.startsWith('/cuenta/together')) return 'together'
   if (pathname.startsWith('/reservas')) return 'trainings'
   if (pathname.startsWith('/mensajes')) return 'messages'
   if (pathname.startsWith('/notificaciones')) return 'notifications'
   if (pathname.startsWith('/profesional')) return 'professional'
-  return 'profile'
+  return 'settings'
 }
 
 function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
@@ -3561,11 +3676,14 @@ function AccountWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const prefetchSection = useCallback((section: AccountSection) => {
     if (!userId) return
-    if (section === 'profile') {
+    if (section === 'profile' || section === 'settings') {
       void prefetchSelfSocialPreview(userId).catch(() => undefined)
       void prefetchOwnOperationalPreview(userId).catch(() => undefined)
+      void loadCommunicationSettings()
+      void prefetchMyFeedback(userId).catch(() => undefined)
+      void prefetchMyIncidents(userId).catch(() => undefined)
     }
-    else if (section === 'rewards') {
+    else if (section === 'progress' || section === 'rewards' || section === 'referrals') {
       void prefetchClientRewards(userId).catch(() => undefined)
       void prefetchMyReferralState(userId).catch(() => undefined)
     }
@@ -3678,23 +3796,15 @@ export function AccountLayout() {
 
   const activeSection = accountSectionForPath(location.pathname)
   return (
-    <section className="account-shell">
-      <header className="account-shell-head">
-        <div className="account-shell-identity">
-          {profile && <ProfileAvatar profile={profile} className="account-shell-avatar" />}
-          <h1>Hola, {profile?.display_name || 'bienvenido'}.</h1>
-        </div>
-        {profile?.admin_enabled && (
-          <div className="account-panel-actions">
-            <Link className="login-button" to="/admin">
-              <ShieldCheck aria-hidden="true" /> Administración
-            </Link>
-          </div>
-        )}
-      </header>
-      <AccountNavigation active={activeSection} onPrefetch={workspace?.prefetchSection} />
+    <section className="account-shell account-layout">
+      <AccountNavigation
+        active={activeSection}
+        profile={profile}
+        pendingFeedbackCount={workspace?.pendingFeedback.length ?? 0}
+        onPrefetch={workspace?.prefetchSection}
+      />
       <div className="account-shell-panel">
-        <div className="account-panel-stage" key={activeSection}>
+        <div className="account-panel-stage" key={normalizeAccountSection(activeSection)}>
           <Outlet />
         </div>
       </div>
@@ -3789,10 +3899,27 @@ export function AccountIdentity({ profile, userId, onSaved }: { profile: Profile
   return <section className="account-identity"><div className="account-identity-summary"><ProfileAvatar profile={{ ...profile, avatar_url: avatarUrl }} /><div><h2>{profile.display_name}</h2><span><MapPin aria-hidden="true" /> {profile.city || 'Ubicación pendiente'}</span><span><Globe2 aria-hidden="true" /> {profile.email || 'Correo no disponible'}</span></div><button type="button" className="login-button" disabled={busy || avatarBusy} onClick={editing ? () => void discardChanges() : startEditing}><Pencil aria-hidden="true" /> {editing ? 'Descartar cambios' : 'Editar datos'}</button></div>{editing && <form className="pro-form account-identity-form" onSubmit={submit}><div className="form-grid"><div className="avatar-editor"><ProfileAvatar profile={{ ...profile, avatar_url: avatarUrl }} /><label className="login-button"><Camera aria-hidden="true" /> {avatarBusy ? 'Subiendo…' : 'Cambiar foto'}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={uploadAvatar} disabled={avatarBusy} /></label><small>JPG, PNG, WebP o AVIF, máximo 5 MB</small></div><label>Nombre visible<input ref={nameInputRef} name="display_name" required minLength={2} defaultValue={profile.display_name} /></label><ReadonlyAccountEmail email={profile.email} /><CityAutocompleteField initialValue={profile.city || ''} /></div><div className="form-actions"><Button type="submit" disabled={busy || avatarBusy}>{busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar cambios</Button><button type="button" className="text-button visible-text-button" disabled={busy || avatarBusy} onClick={() => void discardChanges()}>Descartar cambios</button></div></form>}</section>
 }
 
-export function Account({ onAuth }: { onAuth: () => void }) {
+const ACCOUNT_SETTINGS_TABS: Array<{
+  key: AccountSettingsTab
+  label: string
+  icon: typeof UserRound
+}> = [
+  { key: 'perfil', label: 'Perfil', icon: UserRound },
+  { key: 'notificaciones', label: 'Notificaciones', icon: Bell },
+  { key: 'privacidad', label: 'Privacidad', icon: Eye },
+  { key: 'seguridad', label: 'Seguridad', icon: Lock },
+  { key: 'feedback', label: 'Feedback', icon: Star },
+  { key: 'incidencias', label: 'Denuncias e incidencias', icon: Flag },
+]
+
+function parseAccountSettingsTab(value: string | null): AccountSettingsTab {
+  return ACCOUNT_SETTINGS_TABS.find((item) => item.key === value)?.key ?? 'perfil'
+}
+
+export function Account({ onAuth, onOpenHelp }: { onAuth: () => void; onOpenHelp?: () => void }) {
   const { user, loading } = useAuth()
   const location = useLocation()
-  const [accountSearch] = useSearchParams()
+  const [accountSearch, setAccountSearch] = useSearchParams()
   const workspace = useContext(AccountWorkspaceContext)
   const [localProfile, setLocalProfile] = useState<Profile | null>(null)
   const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
@@ -3823,33 +3950,127 @@ export function Account({ onAuth }: { onAuth: () => void }) {
   if (!inShell && (loading || (user && localLoadedUserId !== user.id))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tu perfil" />
 
+  const activeTab = parseAccountSettingsTab(accountSearch.get('tab'))
+  const selectTab = (nextTab: AccountSettingsTab) => {
+    const next = new URLSearchParams(accountSearch)
+    if (nextTab === 'perfil') next.delete('tab')
+    else next.set('tab', nextTab)
+    setAccountSearch(next, { replace: false })
+  }
+  const prefetchSettingsTab = (tabKey: AccountSettingsTab) => {
+    if (!userId) return
+    if (tabKey === 'privacidad') {
+      void prefetchSelfSocialPreview(userId).catch(() => undefined)
+      void prefetchOwnOperationalPreview(userId).catch(() => undefined)
+    } else if (tabKey === 'notificaciones') {
+      void workspace?.loadCommunicationSettings()
+    } else if (tabKey === 'feedback') {
+      void prefetchMyFeedback(userId).catch(() => undefined)
+    } else if (tabKey === 'incidencias') {
+      void prefetchMyIncidents(userId).catch(() => undefined)
+    }
+  }
+
   const content = (
-    <>
-      <div className="account-section-bar">
-        <div className="account-section-copy">
-          <h2>Mi perfil</h2>
+    <div className="account-hub">
+      <header className="account-hub-head">
+        <div className="account-hub-title">
+          <h1>Ajustes de cuenta</h1>
+          <p>Gestiona tus datos personales, avisos, privacidad, seguridad e historial de actividad.</p>
         </div>
+      </header>
+      <nav className="account-subtabs" aria-label="Secciones de ajustes de cuenta">
+        {ACCOUNT_SETTINGS_TABS.map((item) => {
+          const Icon = item.icon
+          const isCurrent = activeTab === item.key
+          return (
+            <button
+              key={item.key}
+              type="button"
+              className={`account-subtab${isCurrent ? ' active' : ''}`}
+              aria-current={isCurrent ? 'page' : undefined}
+              onMouseEnter={() => prefetchSettingsTab(item.key)}
+              onFocus={() => prefetchSettingsTab(item.key)}
+              onClick={() => selectTab(item.key)}
+            >
+              <Icon aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </nav>
+      <div className="account-hub-body" key={activeTab}>
+        {activeTab === 'perfil' && (
+          <>
+            <div className="account-section-bar">
+              <div className="account-section-copy">
+                <h2>Mi perfil</h2>
+              </div>
+            </div>
+            {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
+          </>
+        )}
+        {activeTab === 'notificaciones' && (
+          <>
+            <div className="account-section-bar">
+              <div className="account-section-copy">
+                <h2>Preferencias de notificaciones</h2>
+              </div>
+              <Link className="account-inline-link" to="/notificaciones">Ver bandeja de avisos</Link>
+            </div>
+            <CommunicationSettings />
+          </>
+        )}
+        {activeTab === 'privacidad' && (
+          <>
+            <div className="account-section-bar">
+              <div className="account-section-copy">
+                <h2>Privacidad y visibilidad</h2>
+              </div>
+            </div>
+            {profile && <AccountProfileVisibilityCard userId={user.id} />}
+          </>
+        )}
+        {activeTab === 'seguridad' && (
+          <>
+            <div className="account-section-bar">
+              <div className="account-section-copy">
+                <h2>Seguridad de la cuenta</h2>
+              </div>
+            </div>
+            {profile && <MfaSettings />}
+          </>
+        )}
+        {activeTab === 'feedback' && (
+          <>
+            <div className="account-section-bar">
+              <div className="account-section-copy">
+                <h2>Feedback enviado</h2>
+              </div>
+            </div>
+            <AccountFeedbackPanel userId={user.id} onOpenHelp={onOpenHelp} />
+          </>
+        )}
+        {activeTab === 'incidencias' && (
+          <>
+            <div className="account-section-bar">
+              <div className="account-section-copy">
+                <h2>Denuncias e incidencias</h2>
+              </div>
+            </div>
+            <AccountIncidentsPanel userId={user.id} />
+          </>
+        )}
       </div>
-      {profile && <AccountIdentity profile={profile} userId={user.id} onSaved={setProfile} />}
-      {profile && <MfaSettings />}
-      {profile && <AccountProfileVisibilityCard userId={user.id} />}
-    </>
+    </div>
   )
 
   if (inShell) return content
 
   return (
-    <section className="account-screen">
-      <div className="account-head">
-        <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
-        {profile?.admin_enabled && <div className="account-panel-actions">
-          <Link className="login-button" to="/admin">
-            <ShieldCheck aria-hidden="true" /> Administración
-          </Link>
-        </div>}
-      </div>
-      <AccountNavigation active="profile" />
-      {content}
+    <section className="account-shell account-layout">
+      <AccountNavigation active="settings" profile={profile} />
+      <div className="account-shell-panel">{content}</div>
     </section>
   )
 }
@@ -3858,22 +4079,21 @@ function Rewards({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus recompensas" />
-  return (
-    <div className="rewards-page-stack">
-      <ClientRewards
-        key={user.id}
-        userId={user.id}
-        referralSection={<ReferralCodeCard key={`ref-${user.id}`} userId={user.id} />}
-      />
-    </div>
-  )
+  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="rewards" />
 }
 
 function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus estadísticas" />
-  return <ClientStatsPanel key={user.id} userId={user.id} />
+  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="stats" />
+}
+
+function ReferralsPage({ onAuth }: { onAuth: () => void }) {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingPage />
+  if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus invitaciones" />
+  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="referrals" />
 }
 
 function TogetherPage({ onAuth }: { onAuth: () => void }) {
@@ -3893,7 +4113,7 @@ function CommunityVotingPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver las votaciones de la comunidad" />
-  return <CommunityVotingPanel key={user.id} userId={user.id} />
+  return <ClientProgressHub key={`progress-${user.id}`} userId={user.id} activeTab="voting" />
 }
 
 export function Trainings({ onAuth }: { onAuth: () => void }) {
@@ -4053,7 +4273,7 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
     <>
       <div className="account-section-bar">
         <div className="account-section-copy">
-          <h2>Mis entrenamientos</h2>
+          <h2>Mi entrenamiento</h2>
         </div>
       </div>
       {!trainingsReady ? (
@@ -4280,17 +4500,9 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
   if (inShell) return content
 
   return (
-    <section className="account-screen">
-      <div className="account-head">
-        <h1>Hola, {profile?.display_name || user.email?.split('@')[0]}.</h1>
-        {profile?.admin_enabled && <div className="account-panel-actions">
-          <Link className="login-button" to="/admin">
-            <ShieldCheck aria-hidden="true" /> Administración
-          </Link>
-        </div>}
-      </div>
-      <AccountNavigation active="trainings" />
-      {content}
+    <section className="account-shell account-layout">
+      <AccountNavigation active="trainings" profile={profile} pendingFeedbackCount={pendingFeedback.length} />
+      <div className="account-shell-panel">{content}</div>
     </section>
   )
 }
@@ -4659,9 +4871,9 @@ function Messages({ onAuth }: { onAuth: () => void }) {
   )
   if (inShell) return content
   return (
-    <section className="messages-screen">
+    <section className="account-shell account-layout">
       <AccountNavigation active="messages" />
-      {content}
+      <div className="account-shell-panel">{content}</div>
     </section>
   )
 }
@@ -4819,8 +5031,10 @@ function Notifications({ onAuth }: { onAuth: () => void }) {
         <div className="account-section-copy">
           <h2>Notificaciones</h2>
         </div>
+        <Link className="account-inline-link" to="/cuenta?tab=notificaciones">
+          <Settings aria-hidden="true" /> Preferencias de avisos
+        </Link>
       </div>
-      <CommunicationSettings />
       <div className="notification-list">
         {itemsLoading ? <LoadingBlock label="Cargando notificaciones" /> : items.map((item) => (
           <button key={item.id} className={item.read_at ? 'read' : 'unread'} onClick={() => open(item)}>
@@ -4839,12 +5053,9 @@ function Notifications({ onAuth }: { onAuth: () => void }) {
   )
   if (inShell) return content
   return (
-    <section className="account-screen">
-      <div className="account-head">
-        <h1>Notificaciones.</h1>
-      </div>
+    <section className="account-shell account-layout">
       <AccountNavigation active="notifications" />
-      {content}
+      <div className="account-shell-panel">{content}</div>
     </section>
   )
 }
@@ -4926,7 +5137,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
     proTabs.warmAllTabs(hasCoachProfile)
   }, [userId, proReady, proTabs, hasCoachProfile])
 
-  if (!inShell && (loading || (user && !proReady))) return <LoadingPage />
+  if (loading || (user && (inShell ? !workspace!.profileReady : !proReady))) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Gestiona tu perfil profesional" coach />
 
   const pendingRequestsCount = proTabs.requests.filter((item) => item.status === 'awaiting_coach').length
@@ -5009,6 +5220,19 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             )
           })}
         </nav>
+        <div className="pro-sidebar-footer">
+          <Link className="workspace-switch-link" to="/reservas">
+            <ArrowLeft aria-hidden="true" />
+            <span className="pro-sidebar-label">Modo cliente</span>
+          </Link>
+          {profile?.admin_enabled && (
+            <Link className="workspace-switch-link" to="/admin">
+              <ShieldCheck aria-hidden="true" />
+              <span className="pro-sidebar-label">Administración</span>
+              <ArrowRight className="workspace-switch-arrow" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
       </aside>
       <div className="pro-content">
         <div className="pro-tab-stage" key={tab}>
@@ -5117,36 +5341,17 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
       </div>
     </div>
   )
-  if (inShell) {
-    return (
-      <>
-        <div className="account-section-bar">
-          <div className="account-section-copy">
-            <h2>Panel profesional</h2>
-          </div>
-          {profile?.role === 'coach' && (
-            <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}>
-              <Eye aria-hidden="true" /> Ver como cliente
-            </Link>
-          )}
-        </div>
-        {shellBody}
-      </>
-    )
-  }
   return (
     <section className="pro-screen">
       <div className="pro-header">
         <div className="pro-header-profile">
-          {profile && <ProfileAvatar profile={profile} />}
           <h1>Panel profesional</h1>
         </div>
         <div className="pro-header-actions">
           {profile?.role === 'coach' && <Link className="preview-link" to={`/entrenadores/${user.id}?preview=1`}><Eye aria-hidden="true" /> Ver como cliente</Link>}
-          <Link className="back-link" to="/"><ArrowLeft aria-hidden="true" /> Volver a la web</Link>
+          <Link className="back-link" to="/reservas"><ArrowLeft aria-hidden="true" /> Volver a modo cliente</Link>
         </div>
       </div>
-      <AccountNavigation active="professional" />
       {shellBody}
     </section>
   )
