@@ -4123,11 +4123,13 @@ function ClientStatsPage({ onAuth }: { onAuth: () => void }) {
 
 function ReferralsPage({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
+  const workspace = useContext(AccountWorkspaceContext)
   if (loading) return <LoadingPage />
   if (!user) return <AuthRequired onAuth={onAuth} title="Inicia sesión para ver tus invitaciones" />
+  const hasCoachProfile = Boolean(workspace?.profile?.role === 'coach' || workspace?.proOverview?.coachProfile?.user_id)
   return (
     <div className="account-referrals-stage">
-      <ReferralCodeCard key={`ref-${user.id}`} userId={user.id} />
+      <ReferralCodeCard key={`ref-${user.id}`} userId={user.id} hasCoachProfile={hasCoachProfile} />
     </div>
   )
 }

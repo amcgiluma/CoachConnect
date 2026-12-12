@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
-import { AlertTriangle, Briefcase, Check, Copy, LoaderCircle, Pencil, Users, X } from 'lucide-react'
+import { AlertTriangle, Award, Check, ChevronDown, Copy, LoaderCircle, Pencil, X } from 'lucide-react'
 import { IconGift, IconShare2 } from '@tabler/icons-react'
 import { toast } from 'sonner'
 import { euroPrice } from '../data'
@@ -8,7 +8,6 @@ import {
   buildShareUrl,
   claimReferralCode,
   emitReferralClaimed,
-  formatCoachQualificationCopy,
   getCachedReferralState,
   normalizeReferralCodeForProgram,
   normalizeReferralCodeInput,
@@ -18,10 +17,17 @@ import {
   updateMyReferralCode,
   type MyReferralState,
 } from '../lib/referrals'
+import { getCatalogIcon } from './icons/iconCatalog'
 import { ReferralInvitationsList, ReferralMilestoneRail } from './ReferralProgramTrack'
 import './ReferralCodeCard.css'
 
-export function ReferralCodeCard({ userId }: { userId: string }) {
+export function ReferralCodeCard({
+  userId,
+  hasCoachProfile = false,
+}: {
+  userId: string
+  hasCoachProfile?: boolean
+}) {
   const inRouter = useInRouterContext()
   const initialCached = getCachedReferralState(userId)
   const [state, setState] = useState<MyReferralState | null>(() => initialCached)
@@ -33,6 +39,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
   const [savingCode, setSavingCode] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [levelsExpanded, setLevelsExpanded] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
   const [manualCode, setManualCode] = useState('')
   const [applyingManual, setApplyingManual] = useState(false)
@@ -62,7 +69,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
               <IconGift size={18} stroke={1.9} />
             </span>
             <div>
-              <h3>Tu código de invitación</h3>
+              <h3>Invita y gana</h3>
             </div>
           </div>
           <div className="referral-code-controls" aria-hidden="true">
@@ -76,9 +83,14 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   const clientProgram = state.client_program
   const activeClientCode = clientProgram?.code ?? state.code
-  const totalInvited = clientProgram ? clientProgram.total_invited : (state.summary?.total_invited ?? 0)
   const qualifiedCount = clientProgram ? clientProgram.total_qualified : (state.summary?.qualified_count ?? 0)
+  const pendingCount = clientProgram ? clientProgram.pending_count : (state.summary?.pending_count ?? 0)
+  const earnedCents = clientProgram?.earned_cents ?? 0
   const config = state.config
+  const milestones = clientProgram?.milestones ?? []
+  const nextMilestone = milestones.find((step) => !step.reached) ?? milestones.at(-1) ?? null
+  const allMilestonesReached = milestones.length > 0 && milestones.every((step) => step.reached)
+  const NextMilestoneIcon = nextMilestone ? getCatalogIcon(nextMilestone.icon_key, Award) : Award
 
   const copyCode = async () => {
     try {
@@ -91,9 +103,21 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
     }
   }
 
-  const copyInviteLink = async () => {
+  const shareInviteLink = async () => {
+    const link = buildShareUrl('/', activeClientCode)
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Entrena en CoachConnect',
+          text: `Usa mi código ${activeClientCode} en CoachConnect`,
+          url: link,
+        })
+        return
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+      }
+    }
     try {
-      const link = buildShareUrl('/', activeClientCode)
       await navigator.clipboard.writeText(link)
       setCopiedLink(true)
       toast.success('Enlace de invitación copiado')
@@ -141,7 +165,7 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
           code: normalized,
           source: 'manual',
           capturedAt: new Date().toISOString(),
-          landingPath: '/cuenta/recompensas',
+          landingPath: '/cuenta/invitaciones',
           landingKind: 'generic',
         },
         { postSignupManual: true },
@@ -163,64 +187,66 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
 
   return (
     <section className="referral-card" aria-labelledby="referral-card-title">
-      <div className="referral-card-main">
+      <div className="referral-card-hero">
         <div className="referral-card-title">
           <span className="referral-card-icon" aria-hidden="true">
             <IconGift size={18} stroke={1.9} />
           </span>
           <div>
-            <h3 id="referral-card-title">Código de cliente</h3>
-            <p className="referral-card-explain">
-              Acumula saldo promocional para tus reservas. Si eres entrenador, tienes otro código en{' '}
-              {inRouter ? (
-                <Link className="referral-cross-link" to="/profesional?tab=referrals">
-                  Invitaciones profesionales
-                </Link>
-              ) : (
-                <a className="referral-cross-link" href="/profesional?tab=referrals">
-                  Invitaciones profesionales
-                </a>
-              )}
-              .
-            </p>
-            {totalInvited > 0 && (
-              <span className="referral-card-count">
-                {qualifiedCount} {qualifiedCount === 1 ? 'invitación completada' : 'invitaciones completadas'}
-              </span>
+            <h3 id="referral-card-title">Invita y gana</h3>
+            {hasCoachProfile && (
+              <p className="referral-card-explain">
+                Si eres entrenador, tienes otro código en{' '}
+                {inRouter ? (
+                  <Link className="referral-cross-link" to="/profesional?tab=referrals">
+                    Invitaciones profesionales
+                  </Link>
+                ) : (
+                  <a className="referral-cross-link" href="/profesional?tab=referrals">
+                    Invitaciones profesionales
+                  </a>
+                )}
+                .
+              </p>
             )}
           </div>
         </div>
 
+        <button
+          type="button"
+          className="referral-primary-share"
+          onClick={shareInviteLink}
+        >
+          {copiedLink ? <Check size={16} aria-hidden="true" /> : <IconShare2 size={16} stroke={1.9} aria-hidden="true" />}
+          <span>{copiedLink ? 'Enlace copiado' : 'Compartir invitación'}</span>
+        </button>
+      </div>
+
+      <div className="referral-code-bar">
         {!editing ? (
-          <div className="referral-code-controls">
-            <code className="referral-code-pill">{activeClientCode}</code>
+          <>
+            <div className="referral-code-group">
+              <span className="referral-code-label">Tu código</span>
+              <code className="referral-code-pill">{activeClientCode}</code>
+              <button
+                type="button"
+                className="referral-icon-btn"
+                onClick={copyCode}
+                aria-label="Copiar código"
+                title="Copiar código"
+              >
+                {copiedCode ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              </button>
+            </div>
             <button
               type="button"
-              className="referral-icon-btn"
-              onClick={copyCode}
-              aria-label="Copiar código"
-              title="Copiar código"
-            >
-              {copiedCode ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              className="referral-icon-btn"
+              className="referral-secondary-edit"
               onClick={() => { setCodeDraft(stripReferralPrefix(activeClientCode, 'client')); setEditing(true) }}
-              aria-label="Personalizar código"
-              title="Personalizar código"
             >
-              <Pencil size={15} aria-hidden="true" />
+              <Pencil size={13} aria-hidden="true" />
+              <span>Personalizar código</span>
             </button>
-            <button
-              type="button"
-              className="referral-share-cta"
-              onClick={copyInviteLink}
-            >
-              {copiedLink ? <Check size={15} aria-hidden="true" /> : <IconShare2 size={15} stroke={1.9} aria-hidden="true" />}
-              <span>{copiedLink ? 'Copiado' : 'Compartir enlace'}</span>
-            </button>
-          </div>
+          </>
         ) : (
           <form className="referral-edit-form" onSubmit={saveCustomCode}>
             <span className="referral-prefix-field">
@@ -251,37 +277,40 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
       </div>
 
       {config && (
-        <div className="ref-offers-strip" aria-label="Recompensas por invitación">
-          <div className="ref-offer-chip">
-            <span className="ref-offer-icon" aria-hidden="true">
-              <Users size={15} />
-            </span>
-            <div className="ref-offer-copy">
-              <strong>
-                Invita a un amigo:{' '}
-                {config.client_to_client_referrer_cents === config.client_to_client_invited_cents
-                  ? `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} de saldo para cada uno`
-                  : `+${euroPrice.format(config.client_to_client_referrer_cents / 100)} para ti y +${euroPrice.format(config.client_to_client_invited_cents / 100)} para él`}
-              </strong>
-              <span>Cuando complete su primera sesión pagada.</span>
-            </div>
+        <div className="ref-figures-grid" aria-label="Recompensas por invitación">
+          <div className="ref-figure-card">
+            <strong className="ref-figure-value">+{euroPrice.format(config.client_to_client_referrer_cents / 100)}</strong>
+            <span className="ref-figure-title">Por cada amigo</span>
+            <p className="ref-figure-copy">
+              {config.client_to_client_referrer_cents === config.client_to_client_invited_cents
+                ? 'Saldo para ambos tras su primera sesión.'
+                : `Saldo para ti y +${euroPrice.format(config.client_to_client_invited_cents / 100)} para él tras su primera sesión.`}
+            </p>
           </div>
-
-          <div className="ref-offer-chip">
-            <span className="ref-offer-icon" aria-hidden="true">
-              <Briefcase size={15} />
-            </span>
-            <div className="ref-offer-copy">
-              <strong>
-                Invita a un entrenador: +{euroPrice.format(config.client_to_coach_referrer_cents / 100)} de saldo para ti y +{euroPrice.format(config.client_to_coach_invited_cents / 100)} en comisiones para él
-              </strong>
-              <span>
-                {formatCoachQualificationCopy(config.coach_qualifying_min_sessions, config.coach_qualifying_min_clients)}
-              </span>
-            </div>
+          <div className="ref-figure-card">
+            <strong className="ref-figure-value">+{euroPrice.format(config.client_to_coach_referrer_cents / 100)}</strong>
+            <span className="ref-figure-title">Por cada entrenador</span>
+            <p className="ref-figure-copy">
+              Saldo para ti y +{euroPrice.format(config.client_to_coach_invited_cents / 100)} en comisiones para él.
+            </p>
           </div>
         </div>
       )}
+
+      <dl className="ref-stats-summary" aria-label="Resumen de tus invitaciones">
+        <div>
+          <dt>Completadas</dt>
+          <dd>{qualifiedCount}</dd>
+        </div>
+        <div>
+          <dt>Pendientes</dt>
+          <dd>{pendingCount}</dd>
+        </div>
+        <div>
+          <dt>Saldo ganado</dt>
+          <dd>{euroPrice.format(earnedCents / 100)}</dd>
+        </div>
+      </dl>
 
       {state.attribution?.blocked_notice && (
         <div className="referral-notice is-warning" role="status">
@@ -328,18 +357,69 @@ export function ReferralCodeCard({ userId }: { userId: string }) {
         </div>
       )}
 
-      {clientProgram && clientProgram.milestones.length > 0 && (
-        <ReferralMilestoneRail
-          program="client"
-          totalQualified={clientProgram.total_qualified}
-          clientsInvited={clientProgram.clients_invited}
-          coachesInvited={clientProgram.coaches_invited}
-          milestones={clientProgram.milestones}
-        />
+      {clientProgram && nextMilestone && (
+        <div className="ref-next-milestone-wrap">
+          <div className="ref-next-milestone">
+            <div className="ref-next-milestone-info">
+              <span className="ref-next-milestone-icon" aria-hidden="true">
+                <NextMilestoneIcon size={18} />
+              </span>
+              <div className="ref-next-milestone-copy">
+                <span className="ref-next-milestone-kicker">
+                  {allMilestonesReached ? 'Nivel máximo alcanzado' : 'Próximo hito'}
+                </span>
+                <strong>
+                  {nextMilestone.label}
+                  {nextMilestone.credit_cents > 0 && ` · +${euroPrice.format(nextMilestone.credit_cents / 100)} de saldo`}
+                </strong>
+                {nextMilestone.benefit && <p>{nextMilestone.benefit}</p>}
+              </div>
+            </div>
+
+            <div className="ref-next-milestone-right">
+              {!allMilestonesReached && (
+                <span className="ref-next-milestone-progress">
+                  {Math.min(qualifiedCount, nextMilestone.threshold)} / {nextMilestone.threshold}{' '}
+                  {nextMilestone.threshold === 1 ? 'invitación' : 'invitaciones'}
+                </span>
+              )}
+              <button
+                type="button"
+                className="ref-levels-toggle"
+                aria-expanded={levelsExpanded}
+                onClick={() => setLevelsExpanded((prev) => !prev)}
+              >
+                <span>{levelsExpanded ? 'Ocultar niveles' : `Ver los ${milestones.length} niveles`}</span>
+                <ChevronDown className={levelsExpanded ? 'is-open' : undefined} size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {!allMilestonesReached && (
+            <div className="ref-next-bar" aria-hidden="true">
+              <span style={{ width: `${Math.min(100, Math.round((qualifiedCount / Math.max(1, nextMilestone.threshold)) * 100))}%` }} />
+            </div>
+          )}
+
+          {levelsExpanded && (
+            <ReferralMilestoneRail
+              program="client"
+              totalQualified={clientProgram.total_qualified}
+              clientsInvited={clientProgram.clients_invited}
+              coachesInvited={clientProgram.coaches_invited}
+              milestones={clientProgram.milestones}
+              hideHeaderCounter
+            />
+          )}
+        </div>
       )}
 
       {clientProgram && (
-        <ReferralInvitationsList invitations={clientProgram.invitations} program="client" />
+        <ReferralInvitationsList
+          invitations={clientProgram.invitations}
+          program="client"
+          previewLimit={3}
+        />
       )}
     </section>
   )

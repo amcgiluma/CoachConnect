@@ -11,10 +11,9 @@ import {
   Star,
   Vote,
 } from 'lucide-react'
-import { euroPrice } from '../data'
 import { api } from '../lib/api'
 import { prefetchMyReferralState } from '../lib/referrals'
-import { clientTierLabels, prefetchClientRewards, type ClientTier } from './ClientRewards'
+import { prefetchClientRewards } from './ClientRewards'
 import { prefetchClientStats } from './ClientStatsPanel'
 import { prefetchCommunityVoting } from './CommunityVotingPanel'
 import { Button } from './ui/button'
@@ -131,26 +130,11 @@ export function ClientProgressHub({
   activeTab: ProgressSubTab
   children: ReactNode
 }) {
-  const [summary, setSummary] = useState<{
-    tier: ClientTier
-    balance_cents: number
-  } | null>(null)
-
   useEffect(() => {
-    let active = true
-    prefetchClientRewards(userId)
-      .then((data) => {
-        if (!active) return
-        setSummary({
-          tier: data.tier,
-          balance_cents: data.balance_cents,
-        })
-      })
-      .catch(() => undefined)
+    void prefetchClientRewards(userId).catch(() => undefined)
     void prefetchClientStats(userId).catch(() => undefined)
     void prefetchMyReferralState(userId).catch(() => undefined)
     void prefetchCommunityVoting(userId).catch(() => undefined)
-    return () => { active = false }
   }, [userId])
 
   const prefetchTab = (key: ProgressSubTab) => {
@@ -177,16 +161,7 @@ export function ClientProgressHub({
       <header className="account-hub-head">
         <div className="account-hub-title">
           <h1>Mi progreso</h1>
-          <p>Consulta tu nivel, estadísticas personales, invitaciones y votaciones de la comunidad.</p>
         </div>
-        {summary && (
-          <div className="account-hub-summary" aria-label="Resumen de fidelización">
-            <span className="account-hub-pill">Nivel {clientTierLabels[summary.tier]}</span>
-            {summary.balance_cents > 0 && (
-              <span className="account-hub-pill is-accent">{euroPrice.format(summary.balance_cents / 100)} saldo</span>
-            )}
-          </div>
-        )}
       </header>
       <nav className="account-subtabs" aria-label="Secciones de mi progreso">
         {tabs.map((item) => {
