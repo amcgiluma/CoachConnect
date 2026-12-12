@@ -6,11 +6,14 @@ import {
   AlignRight,
   Award,
   Check,
+  ChevronDown,
   Copy,
   CreditCard,
   Download,
   Dumbbell,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Image as ImageIcon,
   LoaderCircle,
@@ -40,7 +43,9 @@ import {
   DEFAULT_PROMO_STUDIO_CONFIG,
   deletePromoStudioPhoto,
   fetchPromoStudioState,
+  getCachedPromoStudioState,
   getPromoFormatSpec,
+  patchCachedPromoStudioState,
   preparePromoPhotoBase64,
   PROMO_ACCENT_PRESETS,
   PROMO_FONT_PAIRS,
@@ -79,7 +84,7 @@ const CONTENT_MODE_OPTIONS: ReadonlyArray<{
 }> = [
   { id: 'profile', label: 'Perfil', icon: UserRound },
   { id: 'training', label: 'Entrenamiento', icon: Dumbbell },
-  { id: 'recognition', label: 'Reconocimiento', icon: Award },
+  { id: 'recognition', label: 'Logros', icon: Award },
 ]
 
 const LAYOUT_OPTIONS: ReadonlyArray<{
@@ -146,21 +151,32 @@ export function CoachPromoStudio({
   isVerified,
   onOpenTab,
 }: CoachPromoStudioProps) {
-  const [studio, setStudio] = useState<PromoStudioState | null>(null)
-  const [loading, setLoading] = useState(true)
+  const initialCached = getCachedPromoStudioState(coach.userId)
+  const [studio, setStudio] = useState<PromoStudioState | null>(initialCached)
+  const [loading, setLoading] = useState(!initialCached)
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
 
-  const [config, setConfig] = useState<PromoStudioConfig>(DEFAULT_PROMO_STUDIO_CONFIG)
-  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(DEFAULT_PROMO_STUDIO_CONFIG))
-  const [customPhotoUrl, setCustomPhotoUrl] = useState<string | null>(null)
+  const [config, setConfig] = useState<PromoStudioConfig>(() =>
+    initialCached ? { ...DEFAULT_PROMO_STUDIO_CONFIG, ...initialCached.config } : DEFAULT_PROMO_STUDIO_CONFIG,
+  )
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() =>
+    JSON.stringify(
+      initialCached ? { ...DEFAULT_PROMO_STUDIO_CONFIG, ...initialCached.config } : DEFAULT_PROMO_STUDIO_CONFIG,
+    ),
+  )
+  const [customPhotoUrl, setCustomPhotoUrl] = useState<string | null>(
+    () => initialCached?.custom_photo_url || null,
+  )
 
   const [controlTab, setControlTab] = useState<ControlTab>('content')
+  const [textsOpen, setTextsOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null)
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [photoImage, setPhotoImage] = useState<HTMLImageElement | null>(null)
+  const [avatarImage, setAvatarImage] = useState<HTMLImageElement | null>(null)
   const [fontsReadyTick, setFontsReadyTick] = useState(0)
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -173,9 +189,25 @@ export function CoachPromoStudio({
 
   useEffect(() => {
     let active = true
+    const cached = attempt === 0 ? getCachedPromoStudioState(coach.userId) : null
+    if (cached) {
+      const nextConfig = { ...DEFAULT_PROMO_STUDIO_CONFIG, ...cached.config }
+      if (nextConfig.content_mode === 'training' && !nextConfig.service_id && activeServices[0]) {
+        nextConfig.service_id = activeServices[0].id
+      }
+      setStudio(cached)
+      setConfig(nextConfig)
+      setSavedSnapshot(JSON.stringify(nextConfig))
+      setCustomPhotoUrl(cached.custom_photo_url || null)
+      setLoading(false)
+      return () => {
+        active = false
+      }
+    }
+
     setLoading(true)
     setLoadError('')
-    void fetchPromoStudioState()
+    void fetchPromoStudioState(coach.userId, attempt > 0)
       .then((data) => {
         if (!active) return
         setStudio(data)
@@ -261,6 +293,20 @@ export function CoachPromoStudio({
   }, [resolvedPhotoUrl])
 
   useEffect(() => {
+    let active = true
+    if (!coach.avatarUrl) {
+      setAvatarImage(null)
+      return
+    }
+    void loadImageCorsSafe(coach.avatarUrl).then((img) => {
+      if (active) setAvatarImage(img)
+    })
+    return () => {
+      active = false
+    }
+  }, [coach.avatarUrl])
+
+  useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !studio || !effectiveVerified) return
     renderPromoPiece(canvas, {
@@ -272,6 +318,7 @@ export function CoachPromoStudio({
       targetUrl,
       referralCode: studio.referral_code,
       photoImage,
+      avatarImage,
     })
   }, [
     studio,
@@ -282,6 +329,7 @@ export function CoachPromoStudio({
     activeRecognitions,
     targetUrl,
     photoImage,
+    avatarImage,
     fontsReadyTick,
   ])
 
@@ -311,8 +359,48 @@ export function CoachPromoStudio({
     [config, savedSnapshot],
   )
 
+  const isCustomizedFromOriginal = useMemo(() => {
+    const def = DEFAULT_PROMO_STUDIO_CONFIG
+    return (
+      config.palette_id !== def.palette_id
+      || config.accent_color !== def.accent_color
+      || config.font_pair !== def.font_pair
+      || config.layout_variant !== def.layout_variant
+      || config.qr_alignment !== def.qr_alignment
+      || config.photo_focus_y !== def.photo_focus_y
+      || config.photo_source === 'none'
+      || config.photo_source === 'custom'
+      || !config.show_location
+      || !config.show_rating
+      || !config.show_modality
+      || !config.show_coach_avatar_on_training
+      || config.emphasize_training_specs
+      || config.include_internal_rank
+      || Boolean(config.custom_headline || config.custom_subtitle || config.custom_cta)
+    )
+  }, [config])
+
   const patchConfig = (patch: Partial<PromoStudioConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }))
+  }
+
+  const handleResetAll = () => {
+    const defaultRecs = studio?.recognitions.some((r) => r.id === 'verified')
+      ? ['verified']
+      : studio?.recognitions.slice(0, 1).map((r) => r.id) || []
+    const nextPhoto: PromoPhotoSource =
+      config.content_mode === 'training' && selectedService?.cover_url ? 'service_cover' : 'avatar'
+
+    setConfig((prev) => ({
+      ...DEFAULT_PROMO_STUDIO_CONFIG,
+      format: prev.format,
+      content_mode: prev.content_mode,
+      service_id: prev.service_id,
+      selected_recognitions: defaultRecs,
+      photo_source: nextPhoto,
+    }))
+    setTextsOpen(false)
+    toast.success('Diseño restablecido al original')
   }
 
   const handleSelectContentMode = (mode: PromoContentMode) => {
@@ -391,6 +479,12 @@ export function CoachPromoStudio({
       const persisted = { ...DEFAULT_PROMO_STUDIO_CONFIG, ...res.config }
       setConfig(persisted)
       setSavedSnapshot(JSON.stringify(persisted))
+      patchCachedPromoStudioState(coach.userId, (prev) => ({
+        ...prev,
+        config: persisted,
+        custom_photo_url: res.custom_photo_url ?? prev.custom_photo_url,
+        updated_at: res.updated_at,
+      }))
       toast.success('Configuración guardada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar la configuración.')
@@ -407,8 +501,15 @@ export function CoachPromoStudio({
     try {
       const prepared = await preparePromoPhotoBase64(file)
       const uploaded = await uploadPromoStudioPhoto(prepared.base64)
-      setCustomPhotoUrl(uploaded.custom_photo_url || prepared.previewUrl)
-      patchConfig({ photo_source: 'custom' })
+      const nextUrl = uploaded.custom_photo_url || prepared.previewUrl
+      setCustomPhotoUrl(nextUrl)
+      const nextConfig: PromoStudioConfig = { ...config, photo_source: 'custom' }
+      setConfig(nextConfig)
+      patchCachedPromoStudioState(coach.userId, (prev) => ({
+        ...prev,
+        custom_photo_url: nextUrl,
+        config: { ...prev.config, photo_source: 'custom' },
+      }))
       toast.success('Foto propia cargada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No pudimos subir esta imagen.')
@@ -420,11 +521,18 @@ export function CoachPromoStudio({
   const handleRemoveCustomPhoto = async () => {
     setUploadingPhoto(true)
     try {
-      await deletePromoStudioPhoto()
+      const res = await deletePromoStudioPhoto()
       setCustomPhotoUrl(null)
-      if (config.photo_source === 'custom') {
-        patchConfig({ photo_source: 'avatar' })
-      }
+      const nextPhoto: PromoPhotoSource =
+        config.photo_source === 'custom'
+          ? (config.content_mode === 'training' && selectedService?.cover_url ? 'service_cover' : 'avatar')
+          : config.photo_source
+      patchConfig({ photo_source: nextPhoto })
+      patchCachedPromoStudioState(coach.userId, (prev) => ({
+        ...prev,
+        custom_photo_url: null,
+        config: { ...DEFAULT_PROMO_STUDIO_CONFIG, ...res.config },
+      }))
       toast.success('Foto propia eliminada')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo quitar la foto.')
@@ -450,6 +558,7 @@ export function CoachPromoStudio({
         targetUrl,
         referralCode: studio?.referral_code,
         photoImage,
+        avatarImage,
       })
       const filename = buildExportFilename(coach.displayName, config.format, kind)
       if (kind === 'png') {
@@ -478,9 +587,7 @@ export function CoachPromoStudio({
   }
 
   const openSection = (tabKey: string) => {
-    if (onOpenTab) {
-      onOpenTab(tabKey)
-    }
+    if (onOpenTab) onOpenTab(tabKey)
   }
 
   if (loading) {
@@ -544,38 +651,48 @@ export function CoachPromoStudio({
   return (
     <section className="promo-studio" aria-labelledby="promo-studio-title">
       <header className="promo-studio-head">
-        <div className="promo-studio-head-title">
-          <h2 id="promo-studio-title" className="form-title">Estudio de promoción</h2>
-        </div>
+        <h2 id="promo-studio-title" className="form-title">Estudio de promoción</h2>
 
         <div className="promo-studio-head-actions">
+          {isCustomizedFromOriginal && (
+            <button
+              type="button"
+              className="promo-icon-btn promo-reset-btn"
+              onClick={handleResetAll}
+              aria-label="Restablecer diseño original"
+              title="Restablecer diseño original"
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+          )}
+
           <button
             type="button"
-            className={`button button-md ${hasUnsavedChanges ? 'button-outline is-dirty' : 'button-outline'}`}
+            className={`button button-sm ${hasUnsavedChanges ? 'button-outline is-dirty' : 'button-outline'}`}
             onClick={handleSaveConfig}
             disabled={saving || !hasUnsavedChanges}
           >
             {saving ? (
-              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+              <LoaderCircle size={15} className="spin" aria-hidden="true" />
             ) : hasUnsavedChanges ? (
-              <Save size={16} aria-hidden="true" />
+              <Save size={15} aria-hidden="true" />
             ) : (
-              <Check size={16} aria-hidden="true" />
+              <Check size={15} aria-hidden="true" />
             )}
-            <span>{saving ? 'Guardando…' : hasUnsavedChanges ? 'Guardar ajustes' : 'Guardado'}</span>
+            <span>{saving ? 'Guardando…' : hasUnsavedChanges ? 'Guardar' : 'Guardado'}</span>
           </button>
 
           {formatSpec.exports.includes('png') && (
             <button
               type="button"
-              className="button button-primary button-md"
+              className="button button-primary button-sm"
               onClick={() => void handleDownload('png')}
               disabled={exporting !== null}
             >
               {exporting === 'png' ? (
-                <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                <LoaderCircle size={15} className="spin" aria-hidden="true" />
               ) : (
-                <Download size={16} aria-hidden="true" />
+                <Download size={15} aria-hidden="true" />
               )}
               <span>Descargar PNG</span>
             </button>
@@ -584,23 +701,23 @@ export function CoachPromoStudio({
           {formatSpec.exports.includes('pdf') && (
             <button
               type="button"
-              className={`button button-md ${formatSpec.exports.includes('png') ? 'button-outline' : 'button-primary'}`}
+              className={`button button-sm ${formatSpec.exports.includes('png') ? 'button-outline' : 'button-primary'}`}
               onClick={() => void handleDownload('pdf')}
               disabled={exporting !== null}
             >
               {exporting === 'pdf' ? (
-                <LoaderCircle size={16} className="spin" aria-hidden="true" />
+                <LoaderCircle size={15} className="spin" aria-hidden="true" />
               ) : (
-                <Download size={16} aria-hidden="true" />
+                <Download size={15} aria-hidden="true" />
               )}
-              <span>Descargar PDF</span>
+              <span>{formatSpec.exports.includes('png') ? 'PDF' : 'Descargar PDF'}</span>
             </button>
           )}
         </div>
       </header>
 
       <div className="promo-studio-grid">
-        {/* Dominant Stage: Format selector + Live preview + QR link */}
+        {/* Dominant Stage */}
         <div className="promo-stage-column">
           <div className="promo-format-strip" role="radiogroup" aria-label="Formato de la pieza">
             {PROMO_FORMATS.map((fmt) => {
@@ -615,11 +732,11 @@ export function CoachPromoStudio({
                   className={`promo-format-btn${active ? ' is-active' : ''}`}
                   onClick={() => patchConfig({ format: fmt.id })}
                 >
-                  <Icon size={17} aria-hidden="true" />
-                  <span className="promo-format-text">
+                  <div className="promo-format-top">
+                    <Icon size={15} aria-hidden="true" />
                     <strong>{fmt.label}</strong>
-                    <small>{fmt.ratioLabel}</small>
-                  </span>
+                  </div>
+                  <small>{fmt.ratioLabel}</small>
                 </button>
               )
             })}
@@ -731,19 +848,45 @@ export function CoachPromoStudio({
                     Entrenamiento
                   </label>
                   {activeServices.length > 0 ? (
-                    <select
-                      id="promo-service-select"
-                      className="promo-select"
-                      value={selectedService?.id || ''}
-                      onChange={(event) => handleSelectService(event.target.value)}
-                    >
-                      {activeServices.map((svc) => (
-                        <option key={svc.id} value={svc.id}>
-                          {svc.name}
-                          {svc.service_format === 'group' ? ' (Grupal)' : ''}
-                        </option>
-                      ))}
-                    </select>
+                    <>
+                      <select
+                        id="promo-service-select"
+                        className="promo-select"
+                        value={selectedService?.id || ''}
+                        onChange={(event) => handleSelectService(event.target.value)}
+                      >
+                        {activeServices.map((svc) => (
+                          <option key={svc.id} value={svc.id}>
+                            {svc.name}
+                            {svc.service_format === 'group' ? ' (Grupal)' : ''}
+                          </option>
+                        ))}
+                      </select>
+
+                      {coach.avatarUrl && (
+                        <div className="promo-switch-row">
+                          <div className="promo-switch-copy">
+                            <span id="promo-training-avatar-label">
+                              Incluir también mi foto de perfil
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={config.show_coach_avatar_on_training}
+                            aria-labelledby="promo-training-avatar-label"
+                            className={`promo-switch${config.show_coach_avatar_on_training ? ' is-on' : ''}`}
+                            onClick={() =>
+                              patchConfig({
+                                show_coach_avatar_on_training: !config.show_coach_avatar_on_training,
+                              })
+                            }
+                          >
+                            <span className="promo-switch-thumb" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </>
                   ) : (
                     <p className="promo-inline-hint">
                       Aún no tienes entrenamientos activos.{' '}
@@ -948,7 +1091,7 @@ export function CoachPromoStudio({
                   <ul className="promo-lock-features">
                     <li>Paletas curadas y color de acento personalizado</li>
                     <li>Combinaciones tipográficas (Técnica, Editorial y Atlética)</li>
-                    <li>Textos editables y fotografía propia con ajuste de encuadre</li>
+                    <li>Textos editables, datos visibles y foto propia con encuadre</li>
                     <li>Composiciones alternativas y posición del bloque QR</li>
                   </ul>
 
@@ -1013,6 +1156,60 @@ export function CoachPromoStudio({
                         })}
                       </div>
                     </div>
+                  </div>
+
+                  {/* Datos visibles + énfasis entrenamiento */}
+                  <div className="promo-control-group">
+                    <span className="promo-group-label">Datos visibles</span>
+                    <div className="promo-chip-list" role="group" aria-label="Visibilidad de datos en la pieza">
+                      <button
+                        type="button"
+                        aria-pressed={config.show_location}
+                        className={`promo-chip${config.show_location ? ' is-active' : ''}`}
+                        onClick={() => patchConfig({ show_location: !config.show_location })}
+                      >
+                        {config.show_location ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                        <span>Ubicación</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={config.show_rating}
+                        className={`promo-chip${config.show_rating ? ' is-active' : ''}`}
+                        onClick={() => patchConfig({ show_rating: !config.show_rating })}
+                      >
+                        {config.show_rating ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                        <span>Valoración</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={config.show_modality}
+                        className={`promo-chip${config.show_modality ? ' is-active' : ''}`}
+                        onClick={() => patchConfig({ show_modality: !config.show_modality })}
+                      >
+                        {config.show_modality ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                        <span>Modalidad</span>
+                      </button>
+                    </div>
+
+                    {config.content_mode === 'training' && (
+                      <div className="promo-switch-row">
+                        <div className="promo-switch-copy">
+                          <span id="promo-emphasis-label">Destacar precio y detalles</span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={config.emphasize_training_specs}
+                          aria-labelledby="promo-emphasis-label"
+                          className={`promo-switch${config.emphasize_training_specs ? ' is-on' : ''}`}
+                          onClick={() =>
+                            patchConfig({ emphasize_training_specs: !config.emphasize_training_specs })
+                          }
+                        >
+                          <span className="promo-switch-thumb" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Color */}
@@ -1221,72 +1418,92 @@ export function CoachPromoStudio({
                     )}
                   </div>
 
-                  {/* Textos editables */}
-                  <details className="promo-text-details" open={hasCustomText}>
-                    <summary className="promo-text-summary">
-                      <span>Editar textos</span>
-                      {hasCustomText && (
-                        <button
-                          type="button"
-                          className="promo-text-link"
-                          onClick={(event) => {
-                            event.preventDefault()
-                            patchConfig({
-                              custom_headline: null,
-                              custom_subtitle: null,
-                              custom_cta: null,
-                            })
-                          }}
-                        >
-                          Restaurar
-                        </button>
-                      )}
-                    </summary>
+                  {/* Textos editables — acordeón limpio con chevron claro */}
+                  <div className="promo-accordion">
+                    <button
+                      type="button"
+                      className={`promo-accordion-trigger${textsOpen ? ' is-open' : ''}`}
+                      aria-expanded={textsOpen}
+                      aria-controls="promo-text-editor-body"
+                      onClick={() => setTextsOpen((prev) => !prev)}
+                    >
+                      <span>Editar textos{hasCustomText ? ' (personalizado)' : ''}</span>
+                      <ChevronDown size={16} className="promo-accordion-chevron" aria-hidden="true" />
+                    </button>
 
-                    <div className="promo-text-fields">
-                      <label className="promo-field" htmlFor="promo-headline-input">
-                        <span>Titular</span>
-                        <input
-                          id="promo-headline-input"
-                          type="text"
-                          maxLength={90}
-                          value={config.custom_headline ?? ''}
-                          placeholder={resolvedDefaults.headline}
-                          onChange={(event) =>
-                            patchConfig({ custom_headline: event.target.value || null })
-                          }
-                        />
-                      </label>
+                    {textsOpen && (
+                      <div id="promo-text-editor-body" className="promo-text-fields">
+                        <label className="promo-field" htmlFor="promo-headline-input">
+                          <span>Titular</span>
+                          <input
+                            id="promo-headline-input"
+                            type="text"
+                            maxLength={90}
+                            value={config.custom_headline ?? ''}
+                            placeholder={resolvedDefaults.headline}
+                            onChange={(event) =>
+                              patchConfig({ custom_headline: event.target.value || null })
+                            }
+                          />
+                        </label>
 
-                      <label className="promo-field" htmlFor="promo-subtitle-input">
-                        <span>Subtítulo</span>
-                        <input
-                          id="promo-subtitle-input"
-                          type="text"
-                          maxLength={150}
-                          value={config.custom_subtitle ?? ''}
-                          placeholder={resolvedDefaults.subtitle}
-                          onChange={(event) =>
-                            patchConfig({ custom_subtitle: event.target.value || null })
-                          }
-                        />
-                      </label>
+                        <label className="promo-field" htmlFor="promo-subtitle-input">
+                          <span>Subtítulo</span>
+                          <input
+                            id="promo-subtitle-input"
+                            type="text"
+                            maxLength={150}
+                            value={config.custom_subtitle ?? ''}
+                            placeholder={resolvedDefaults.subtitle}
+                            onChange={(event) =>
+                              patchConfig({ custom_subtitle: event.target.value || null })
+                            }
+                          />
+                        </label>
 
-                      <label className="promo-field" htmlFor="promo-cta-input">
-                        <span>Llamada a la acción</span>
-                        <input
-                          id="promo-cta-input"
-                          type="text"
-                          maxLength={56}
-                          value={config.custom_cta ?? ''}
-                          placeholder={resolvedDefaults.cta}
-                          onChange={(event) =>
-                            patchConfig({ custom_cta: event.target.value || null })
-                          }
-                        />
-                      </label>
-                    </div>
-                  </details>
+                        <label className="promo-field" htmlFor="promo-cta-input">
+                          <span>Llamada a la acción</span>
+                          <input
+                            id="promo-cta-input"
+                            type="text"
+                            maxLength={56}
+                            value={config.custom_cta ?? ''}
+                            placeholder={resolvedDefaults.cta}
+                            onChange={(event) =>
+                              patchConfig({ custom_cta: event.target.value || null })
+                            }
+                          />
+                        </label>
+
+                        {hasCustomText && (
+                          <button
+                            type="button"
+                            className="promo-text-link promo-restore-text-btn"
+                            onClick={() =>
+                              patchConfig({
+                                custom_headline: null,
+                                custom_subtitle: null,
+                                custom_cta: null,
+                              })
+                            }
+                          >
+                            Restaurar textos originales
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {isCustomizedFromOriginal && (
+                    <button
+                      type="button"
+                      className="button button-outline button-sm promo-full-reset-btn"
+                      onClick={handleResetAll}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>Restablecer todo al original</span>
+                    </button>
+                  )}
                 </>
               )}
             </div>

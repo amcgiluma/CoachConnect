@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 import logging
 import re
@@ -57,6 +58,7 @@ DEFAULT_PROMO_CONFIG: dict[str, Any] = {
     "include_internal_rank": False,
     "include_social_links": True,
     "selected_social_platforms": ["instagram", "tiktok", "youtube", "linkedin", "website"],
+    "show_coach_avatar_on_training": True,
     # Advanced kit defaults (Promotor profesional)
     "palette_id": "coachconnect",
     "accent_color": None,
@@ -65,6 +67,10 @@ DEFAULT_PROMO_CONFIG: dict[str, Any] = {
     "qr_alignment": "right",
     "photo_source": "avatar",
     "photo_focus_y": 32,
+    "show_location": True,
+    "show_rating": True,
+    "show_modality": True,
+    "emphasize_training_specs": False,
     "custom_headline": None,
     "custom_subtitle": None,
     "custom_cta": None,
@@ -78,6 +84,10 @@ ADVANCED_FIELDS: tuple[str, ...] = (
     "qr_alignment",
     "photo_source",
     "photo_focus_y",
+    "show_location",
+    "show_rating",
+    "show_modality",
+    "emphasize_training_specs",
     "custom_headline",
     "custom_subtitle",
     "custom_cta",
@@ -95,6 +105,7 @@ class PromoStudioConfigRequest(BaseModel):
         default_factory=lambda: ["instagram", "tiktok", "youtube", "linkedin", "website"],
         max_length=5,
     )
+    show_coach_avatar_on_training: bool = True
     palette_id: PromoPaletteId = "coachconnect"
     accent_color: str | None = None
     font_pair: PromoFontPair = "technical"
@@ -102,6 +113,10 @@ class PromoStudioConfigRequest(BaseModel):
     qr_alignment: PromoQrAlignment = "right"
     photo_source: PromoPhotoSource = "avatar"
     photo_focus_y: int = Field(default=32, ge=0, le=100)
+    show_location: bool = True
+    show_rating: bool = True
+    show_modality: bool = True
+    emphasize_training_specs: bool = False
     custom_headline: str | None = Field(default=None, max_length=90)
     custom_subtitle: str | None = Field(default=None, max_length=150)
     custom_cta: str | None = Field(default=None, max_length=56)
@@ -322,27 +337,33 @@ async def _load_coach_studio_context(
     database: Any | None = None,
 ) -> dict[str, Any]:
     db = database or default_db
-    profiles = await db.select(
-        "coach_profiles",
-        select="user_id,verification_status",
-        user_id=f"eq.{user_id}",
+
+    async def _safe_recognition() -> dict[str, Any] | None:
+        try:
+            return await get_coach_recognition_dashboard(user_id)
+        except HTTPException:
+            return None
+
+    profiles, referral_state, recognition_dashboard, stored_rows = await asyncio.gather(
+        db.select("coach_profiles", select="user_id,verification_status", user_id=f"eq.{user_id}"),
+        get_my_referral_state(user_id, database=db),
+        _safe_recognition(),
+        db.select(
+            "coach_promo_studio_configs",
+            select="coach_id,config,custom_photo_path,updated_at",
+            coach_id=f"eq.{user_id}",
+        ),
     )
+
     if not profiles:
         raise HTTPException(404, "Perfil profesional no encontrado.")
     coach_profile = profiles[0]
     verified = coach_profile.get("verification_status") == "verified"
 
-    referral_state = await get_my_referral_state(user_id, database=db)
     coach_program = referral_state.get("coach_program") or {}
     advanced_unlocked = bool(coach_program.get("advanced_promo_kit_unlocked"))
     qualified_invitations = int(coach_program.get("total_qualified") or 0)
     referral_code = coach_program.get("code") or referral_state.get("code")
-
-    recognition_dashboard: dict[str, Any] | None = None
-    try:
-        recognition_dashboard = await get_coach_recognition_dashboard(user_id)
-    except HTTPException:
-        recognition_dashboard = None
 
     recognitions, internal_rank = _build_earned_recognitions(
         verified=verified,
@@ -350,11 +371,6 @@ async def _load_coach_studio_context(
         coach_program=coach_program,
     )
 
-    stored_rows = await db.select(
-        "coach_promo_studio_configs",
-        select="coach_id,config,custom_photo_path,updated_at",
-        coach_id=f"eq.{user_id}",
-    )
     stored_row = stored_rows[0] if stored_rows else None
 
     return {

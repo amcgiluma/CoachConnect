@@ -45,24 +45,26 @@
   line-height: 1.55;
 }
 
-/* Header */
+/* Header — stable single-row toolbar on desktop so format switches never shift layout */
 .promo-studio-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 12px;
+  flex-wrap: nowrap;
 }
 
-.promo-studio-head-title h2 {
+.promo-studio-head h2 {
   margin: 0;
+  white-space: nowrap;
 }
 
 .promo-studio-head-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: none;
 }
 
 .promo-studio-head-actions .button.is-dirty {
@@ -70,11 +72,16 @@
   color: var(--ink);
 }
 
+.promo-reset-btn {
+  width: 36px;
+  height: 36px;
+}
+
 /* Main two-column workspace: preview dominant, controls secondary */
 .promo-studio-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.92fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1.42fr) minmax(292px, 0.88fr);
+  gap: 22px;
   align-items: start;
 }
 
@@ -85,19 +92,21 @@
   min-width: 0;
 }
 
-/* Format strip */
+/* Format strip — stacked two-line button so "Publicación" never truncates */
 .promo-format-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
+  gap: 8px;
 }
 
 .promo-format-btn {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 9px;
-  min-height: 50px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 11px;
+  min-height: 54px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -119,31 +128,32 @@
   color: var(--on-action);
 }
 
-.promo-format-btn svg {
+.promo-format-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.promo-format-top svg {
   flex: none;
   width: 15px;
   height: 15px;
 }
 
-.promo-format-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.22;
-}
-
-.promo-format-text strong {
+.promo-format-top strong {
   font-size: 12.5px;
   font-weight: 700;
+  line-height: 1.2;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.promo-format-text small {
+.promo-format-btn small {
   font-size: 10.5px;
   opacity: 0.78;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  line-height: 1.2;
 }
 
 /* Live Canvas Preview Stage */
@@ -798,31 +808,61 @@
   accent-color: var(--ink);
 }
 
-.promo-text-details {
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
+/* Clean Accordion for Text Editing */
+.promo-accordion {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
 }
 
-.promo-text-summary {
+.promo-accordion-trigger {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
+  gap: 8px;
   cursor: pointer;
-  list-style: none;
+  transition: background-color 0.15s ease;
 }
 
-.promo-text-summary::-webkit-details-marker {
-  display: none;
+.promo-accordion-trigger:hover {
+  background: var(--surface-hover);
+}
+
+.promo-accordion-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.18s ease;
+}
+
+.promo-accordion-trigger.is-open .promo-accordion-chevron {
+  transform: rotate(180deg);
 }
 
 .promo-text-fields {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 12px;
+  padding: 14px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.promo-restore-text-btn {
+  align-self: flex-start;
+  font-size: 12.5px;
+}
+
+.promo-full-reset-btn {
+  width: 100%;
+  justify-content: center;
 }
 
 .promo-field {
@@ -870,15 +910,19 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 780px) {
   .promo-studio-head {
+    flex-wrap: wrap;
     align-items: flex-start;
   }
 
   .promo-studio-head-actions {
     width: 100%;
+    flex-wrap: wrap;
   }
+}
 
+@media (max-width: 640px) {
   .promo-studio-head-actions .button {
     flex: 1 1 auto;
     justify-content: center;

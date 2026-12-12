@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
-import { DEFAULT_PROMO_STUDIO_CONFIG, type PromoStudioState } from '../lib/promoStudio'
+import { clearPromoStudioCache, DEFAULT_PROMO_STUDIO_CONFIG, type PromoStudioState } from '../lib/promoStudio'
 import { CoachPromoStudio } from './CoachPromoStudio'
 
 vi.mock('../lib/api', () => ({
@@ -75,6 +75,7 @@ function makeStudioState(overrides: Partial<PromoStudioState> = {}): PromoStudio
 describe('CoachPromoStudio', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearPromoStudioCache()
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   })
 
@@ -120,7 +121,7 @@ describe('CoachPromoStudio', () => {
     // Switch to Business Card -> both PNG and PDF + optional social links toggle
     fireEvent.click(screen.getByRole('radio', { name: /Tarjeta/i }))
     expect(screen.getByRole('button', { name: /Descargar PNG/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Descargar PDF/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /PDF/i })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: /Redes sociales en la tarjeta/i })).toBeInTheDocument()
 
     // Voluntary internal rank opt-in starts disabled
@@ -170,8 +171,19 @@ describe('CoachPromoStudio', () => {
     fireEvent.click(await screen.findByRole('tab', { name: /Personalizar/i }))
     fireEvent.click(screen.getByRole('radio', { name: 'QR arriba' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Papel y tinta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ubicación' }))
 
-    const saveBtn = screen.getByRole('button', { name: /Guardar ajustes/i })
+    // Text editing accordion opens and closes cleanly
+    const textToggle = screen.getByRole('button', { name: /Editar textos/i })
+    expect(textToggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(textToggle)
+    expect(textToggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Titular')).toBeInTheDocument()
+
+    // Reset button appears once customized
+    expect(screen.getByRole('button', { name: 'Restablecer diseño original' })).toBeInTheDocument()
+
+    const saveBtn = screen.getByRole('button', { name: /^Guardar$/i })
     expect(saveBtn).not.toBeDisabled()
     fireEvent.click(saveBtn)
 

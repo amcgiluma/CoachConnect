@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { categories as fallbackCategories } from '../data'
 import { api } from '../lib/api'
+import { prefetchPromoStudioState } from '../lib/promoStudio'
 import { prefetchMyReferralState } from '../lib/referrals'
 import { hasSupabase, supabase } from '../lib/supabase'
 import type { CoachRecognitionDashboard } from './CoachRecognitionPanel'
@@ -484,6 +485,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
       else if (tab === 'reviews') void loadReviews()
       else if (tab === 'recognition') void loadRecognition()
       else if (tab === 'referrals') void prefetchMyReferralState(userId).catch(() => undefined)
+      else if (tab === 'promo') void prefetchPromoStudioState(userId).catch(() => undefined)
       else if (tab === 'services') void loadCatalog()
       else if (tab === 'availability') {
         void loadAvailability()
@@ -516,6 +518,7 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
       void loadRecognition()
       void loadCredentials()
       void prefetchMyReferralState(userId).catch(() => undefined)
+      void prefetchPromoStudioState(userId).catch(() => undefined)
     }
     const week = currentWeekRange()
     void loadCalendarRange(week.key, week.fromISO, week.toISO).catch(() => undefined)

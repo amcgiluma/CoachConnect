@@ -232,6 +232,7 @@ export type PromoStudioConfig = {
   include_internal_rank: boolean
   include_social_links: boolean
   selected_social_platforms: SocialPlatform[]
+  show_coach_avatar_on_training: boolean
   palette_id: PromoPaletteId
   accent_color: string | null
   font_pair: PromoFontPair
@@ -239,6 +240,10 @@ export type PromoStudioConfig = {
   qr_alignment: PromoQrAlignment
   photo_source: PromoPhotoSource
   photo_focus_y: number
+  show_location: boolean
+  show_rating: boolean
+  show_modality: boolean
+  emphasize_training_specs: boolean
   custom_headline: string | null
   custom_subtitle: string | null
   custom_cta: string | null
@@ -252,6 +257,7 @@ export const DEFAULT_PROMO_STUDIO_CONFIG: PromoStudioConfig = {
   include_internal_rank: false,
   include_social_links: true,
   selected_social_platforms: ['instagram', 'tiktok', 'youtube', 'linkedin', 'website'],
+  show_coach_avatar_on_training: true,
   palette_id: 'coachconnect',
   accent_color: null,
   font_pair: 'technical',
@@ -259,6 +265,10 @@ export const DEFAULT_PROMO_STUDIO_CONFIG: PromoStudioConfig = {
   qr_alignment: 'right',
   photo_source: 'avatar',
   photo_focus_y: 32,
+  show_location: true,
+  show_rating: true,
+  show_modality: true,
+  emphasize_training_specs: false,
   custom_headline: null,
   custom_subtitle: null,
   custom_cta: null,
@@ -314,6 +324,14 @@ export type ResolvedPromoCopy = {
   headline: string
   subtitle: string
   cta: string
+  locationText: string | null
+  modalityText: string | null
+  ratingValue: number | null
+  reviewCount: number
+  trainingPrice: string | null
+  trainingDuration: string | null
+  trainingGroupLabel: string | null
+  isGroupTraining: boolean
   metaPills: string[]
   socialHandles: Array<{ platform: SocialPlatform; label: string; handle: string }>
 }
@@ -453,34 +471,51 @@ export function resolvePromoCopy(
   activeRecognitions: PromoRecognitionItem[],
   internalRank: PromoInternalRank | null,
 ): ResolvedPromoCopy {
-  const modeLabel = formatModeLabel(selectedService?.mode || coach.mode)
-  const locationLabel = selectedService?.public_area_label || coach.city || ''
+  const rawModeLabel = formatModeLabel(selectedService?.mode || coach.mode)
+  const rawLocationLabel = selectedService?.public_area_label || coach.city || ''
+  const locationText = config.show_location && rawLocationLabel ? rawLocationLabel : null
+  const modalityText = config.show_modality && rawModeLabel ? rawModeLabel : null
+  const hasRating = Boolean(config.show_rating && coach.rating && coach.reviewCount && coach.reviewCount > 0)
+  const ratingValue = hasRating ? Number(coach.rating) : null
+  const reviewCount = hasRating ? Number(coach.reviewCount) : 0
   const metaPills: string[] = []
 
-  let defaultEyebrow = locationLabel || modeLabel || 'Entrenamiento profesional'
+  let defaultEyebrow = 'Perfil profesional'
   let defaultHeadline = coach.displayName || 'Entrenador profesional'
   let defaultSubtitle = coach.headline || 'Reserva tu próxima sesión en CoachConnect.'
   let defaultCta = 'Escanea para reservar'
+  let trainingPrice: string | null = null
+  let trainingDuration: string | null = null
+  let trainingGroupLabel: string | null = null
+  let isGroupTraining = false
 
   if (config.content_mode === 'training' && selectedService) {
-    const isGroup = selectedService.service_format === 'group'
-    defaultEyebrow = isGroup ? 'Entrenamiento grupal' : (selectedService.categories?.name_es || 'Entrenamiento individual')
+    isGroupTraining = selectedService.service_format === 'group'
+    defaultEyebrow = isGroupTraining
+      ? 'Entrenamiento grupal'
+      : (selectedService.categories?.name_es || 'Entrenamiento 1 a 1')
     defaultHeadline = selectedService.name
-    defaultSubtitle = `${coach.displayName}${coach.headline ? ` · ${coach.headline}` : ''}`
-    defaultCta = isGroup ? 'Escanea y reserva plaza' : 'Escanea para reservar sesión'
+    defaultSubtitle = selectedService.description?.trim() || coach.headline || `Entrena con ${coach.displayName}`
+    defaultCta = isGroupTraining ? 'Escanea y reserva plaza' : 'Escanea para reservar sesión'
 
-    metaPills.push(formatEuroAmount(selectedService.price_cents))
+    trainingPrice = formatEuroAmount(selectedService.price_cents)
+    metaPills.push(trainingPrice)
     if (selectedService.duration_minutes) {
-      metaPills.push(`${selectedService.duration_minutes} min`)
+      trainingDuration = `${selectedService.duration_minutes} min`
+      metaPills.push(trainingDuration)
     }
-    if (isGroup && selectedService.max_participants) {
+    if (isGroupTraining && selectedService.max_participants) {
       const minP = selectedService.min_participants || 2
-      metaPills.push(`${minP}–${selectedService.max_participants} plazas`)
+      trainingGroupLabel = `${minP}–${selectedService.max_participants} plazas`
+      metaPills.push(trainingGroupLabel)
     } else if (selectedService.offer_type === 'flex_pack' && (selectedService.package_size || 0) > 1) {
-      metaPills.push(`Bono ${selectedService.package_size} sesiones`)
+      trainingGroupLabel = `Bono ${selectedService.package_size} sesiones`
+      metaPills.push(trainingGroupLabel)
+    } else {
+      trainingGroupLabel = 'Sesión individual'
     }
-    if (modeLabel) metaPills.push(modeLabel)
-    if (locationLabel && !metaPills.includes(locationLabel)) metaPills.push(locationLabel)
+    if (modalityText) metaPills.push(modalityText)
+    if (locationText && !metaPills.includes(locationText)) metaPills.push(locationText)
   } else if (config.content_mode === 'recognition') {
     const primaryRec = config.include_internal_rank && internalRank
       ? internalRank.label
@@ -490,16 +525,14 @@ export function resolvePromoCopy(
     defaultSubtitle = `${coach.displayName}${coach.headline ? ` · ${coach.headline}` : ''}`
     defaultCta = 'Ver perfil y reservar'
 
-    if (locationLabel) metaPills.push(locationLabel)
-    if (modeLabel) metaPills.push(modeLabel)
-    if (coach.rating && coach.reviewCount && coach.reviewCount > 0) {
-      metaPills.push(`${coach.rating.toFixed(1)} ★ (${coach.reviewCount})`)
-    }
+    if (locationText) metaPills.push(locationText)
+    if (modalityText) metaPills.push(modalityText)
+    if (ratingValue !== null) metaPills.push(`${ratingValue.toFixed(1)} ★ (${reviewCount})`)
   } else {
-    if (locationLabel) metaPills.push(locationLabel)
-    if (modeLabel) metaPills.push(modeLabel)
-    if (coach.rating && coach.reviewCount && coach.reviewCount > 0) {
-      metaPills.push(`${coach.rating.toFixed(1)} ★ (${coach.reviewCount})`)
+    if (locationText) metaPills.push(locationText)
+    if (modalityText) metaPills.push(modalityText)
+    if (ratingValue !== null) {
+      metaPills.push(`${ratingValue.toFixed(1)} ★ (${reviewCount})`)
     } else if (coach.yearsExperience && coach.yearsExperience > 0) {
       metaPills.push(`${coach.yearsExperience} años de experiencia`)
     }
@@ -524,12 +557,63 @@ export function resolvePromoCopy(
     headline: config.custom_headline?.trim() || defaultHeadline,
     subtitle: config.custom_subtitle?.trim() || defaultSubtitle,
     cta: config.custom_cta?.trim() || defaultCta,
+    locationText,
+    modalityText,
+    ratingValue,
+    reviewCount,
+    trainingPrice,
+    trainingDuration,
+    trainingGroupLabel,
+    isGroupTraining,
     metaPills: metaPills.slice(0, 4),
     socialHandles: socialHandles.slice(0, 4),
   }
 }
 
-export async function fetchPromoStudioState(): Promise<PromoStudioState> {
+let promoStudioCache:
+  | { userId: string; expiresAt: number; promise: Promise<PromoStudioState>; data?: PromoStudioState }
+  | undefined
+
+export function getCachedPromoStudioState(userId?: string | null): PromoStudioState | null {
+  if (!userId || promoStudioCache?.userId !== userId || promoStudioCache.expiresAt <= Date.now()) {
+    return null
+  }
+  return promoStudioCache.data ?? null
+}
+
+export function prefetchPromoStudioState(userId: string, force = false): Promise<PromoStudioState> {
+  if (!force && promoStudioCache?.userId === userId && promoStudioCache.expiresAt > Date.now()) {
+    return promoStudioCache.promise
+  }
+  const promise = api<PromoStudioState>('/api/v1/coach/promo-studio', { cache: 'no-store' })
+    .then((data) => {
+      if (promoStudioCache?.promise === promise) promoStudioCache.data = data
+      return data
+    })
+    .catch((error) => {
+      if (promoStudioCache?.promise === promise) promoStudioCache = undefined
+      throw error
+    })
+  promoStudioCache = { userId, expiresAt: Date.now() + 90_000, promise }
+  return promise
+}
+
+export function patchCachedPromoStudioState(
+  userId: string,
+  updater: (prev: PromoStudioState) => PromoStudioState,
+) {
+  if (promoStudioCache?.userId === userId && promoStudioCache.data) {
+    promoStudioCache.data = updater(promoStudioCache.data)
+    promoStudioCache.expiresAt = Date.now() + 90_000
+  }
+}
+
+export function clearPromoStudioCache() {
+  promoStudioCache = undefined
+}
+
+export async function fetchPromoStudioState(userId?: string, force = false): Promise<PromoStudioState> {
+  if (userId) return prefetchPromoStudioState(userId, force)
   return api<PromoStudioState>('/api/v1/coach/promo-studio', { cache: 'no-store' })
 }
 
