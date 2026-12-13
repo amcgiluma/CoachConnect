@@ -64,6 +64,7 @@ export type GroupSessionItem = {
   service_mode?: 'online' | 'presencial' | 'hibrido'
   duration_minutes?: number
   public_area_label?: string | null
+  week_closed?: boolean
   reduced_opt_in_count?: number
   attendees?: GroupSessionAttendee[]
 }
@@ -216,7 +217,7 @@ export function countOccurrencesInRange(weekdays: number[], startDate: string, e
   const set = new Set(weekdays)
   let count = 0
   let guard = 0
-  while (cursor <= last && guard < 200) {
+  while (cursor <= last && guard < 732) {
     const monBased = (cursor.getDay() + 6) % 7
     if (set.has(monBased)) count += 1
     cursor.setDate(cursor.getDate() + 1)

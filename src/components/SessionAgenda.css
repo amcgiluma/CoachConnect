@@ -62,8 +62,3 @@
   .booking-list .booking-row { grid-template-columns:minmax(56px,auto) minmax(0,1fr) auto; padding:12px; }
   .booking-list .booking-actions { grid-column:1/-1; justify-content:flex-start; }
 }
-@container (min-width:761px) {
-  .agenda-week.populated article { display:grid; grid-row:1 / span var(--rows); grid-template-rows:subgrid; }
-  .agenda-week.populated .agenda-events { grid-row:2 / -1; grid-template-rows:subgrid; row-gap:0; }
-  .agenda-week.populated .agenda-events .agenda-entry { grid-row:var(--slot); align-self:start; margin-bottom:8px; }
-}

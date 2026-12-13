@@ -32,7 +32,22 @@ export async function api<T>(path: string, { authenticated = true, ...init }: Re
     let message = 'No se pudo completar la operación.'
     try {
       const payload = await response.json()
-      message = payload.detail || message
+      const detail = payload.detail
+      if (typeof detail === 'string' && detail.trim()) message = detail
+      else if (Array.isArray(detail)) {
+        const labels: Record<string, string> = {
+          private_locality: 'Localidad', private_address_line: 'Dirección', public_area_label: 'Zona',
+          address_line: 'Dirección', locality: 'Localidad', booking_window_days: 'Periodo de reserva',
+          postal_code: 'Código postal', name: 'Nombre', description: 'Descripción',
+        }
+        message = detail.map(item => {
+          const label = labels[item?.loc?.at(-1)]
+          const reason = typeof item?.msg === 'string' ? item.msg.replace(/^Value error, /, '') : ''
+          if (item?.type === 'string_too_short') return (label || 'El campo') + ' requiere al menos ' + item.ctx?.min_length + ' caracteres.'
+          if (item?.type === 'string_too_long') return (label || 'El campo') + ' admite hasta ' + item.ctx?.max_length + ' caracteres.'
+          return label ? 'Revisa el campo «' + label + '».' : reason
+        }).filter(Boolean).join(' ') || message
+      } else if (typeof detail?.message === 'string') message = detail.message
     } catch { /* response without JSON */ }
     throw new ApiError(message, response.status)
   }

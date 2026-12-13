@@ -611,14 +611,15 @@
 
 .pro-content .request-list article {
   border: 1px solid var(--line);
+  border-radius: 12px;
   background: var(--surface);
   padding: 20px 24px;
   display: grid;
-  gap: 16px;
+  gap: 14px;
 }
 
 .pro-content .request-list article.is-pending {
-  border-left: 4px solid var(--warning-line);
+  border-color: var(--warning-line);
 }
 
 .pro-content .request-list article > header {
@@ -643,13 +644,19 @@
 .request-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 4px 10px;
+  border-radius: 999px;
   font: 700 11px var(--mono);
   text-transform: uppercase;
   letter-spacing: .04em;
   background: var(--surface-muted);
   color: var(--muted);
+}
+.request-status-pill svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
 }
 
 .request-status-pill.status-awaiting_coach {
@@ -713,8 +720,8 @@
 }
 
 .pro-content .request-actions .danger-action {
-  min-height: 44px;
-  padding: 0 20px;
+  min-height: 38px;
+  padding: 0 16px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 700;

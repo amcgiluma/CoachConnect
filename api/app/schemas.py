@@ -34,7 +34,14 @@ class AreaPoint(BaseModel):
     longitude: float = Field(ge=-180, le=180)
 
 
+class PublicVenue(BaseModel):
+    address: str = Field(min_length=3, max_length=240)
+    point: AreaPoint | None = None
+
+
 class MatchRequest(BaseModel):
+    radius_km: float | None = Field(default=None, gt=0, le=200)
+
     near: AreaPoint | None = None
     category: str
     subcategory: str | None = None
@@ -234,6 +241,7 @@ class CoachSocialLinks(BaseModel):
 
 
 class CoachOnboardingRequest(BaseModel):
+    public_venue: PublicVenue | None = None
     area: AreaPoint | None = None
     display_name: str = Field(min_length=2, max_length=80)
     headline: str = Field(min_length=5, max_length=120)
@@ -266,7 +274,13 @@ class ServiceCreateRequest(BaseModel):
     expiry_days: int | None = Field(default=None, ge=30, le=365)
     cadence_weeks: int | None = None
     recurring_schedule_mode: str = "fixed"
-    booking_window_days: int = Field(default=31, ge=7, le=365)
+    booking_window_days: int = Field(default=31, ge=1, le=731)
+    booking_start_date: date | None = None
+    booking_end_date: date | None = None
+    excluded_weeks: list[date] = Field(default_factory=list, max_length=106)
+    public_area: AreaPoint | None = None
+    public_city: str | None = Field(default=None, max_length=120)
+    private_point: AreaPoint | None = None
     available_weekdays: list[int] = Field(default_factory=lambda: list(range(7)), min_length=1, max_length=7)
     available_start_time: str = "09:00"
     available_end_time: str = "19:00"
@@ -279,6 +293,14 @@ class ServiceCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_offer(self):
+        start, end = self.booking_start_date, self.booking_end_date
+        if bool(start) != bool(end) or (start and end and not 0 <= (end - start).days <= 731):
+            raise ValueError("Elige un periodo de reserva de hasta dos años")
+        if any(day.weekday() != 0 for day in self.excluded_weeks):
+            raise ValueError("Las semanas sin reservas deben empezar en lunes")
+        self.excluded_weeks = sorted(set(self.excluded_weeks))
+        if self.public_area:
+            self.public_area = AreaPoint(latitude=round(self.public_area.latitude, 2), longitude=round(self.public_area.longitude, 2))
         if self.regular_price_cents is not None and self.regular_price_cents <= self.price_cents:
             raise ValueError("El precio en oferta debe ser menor que el habitual")
         if any(day < 0 or day > 6 for day in self.available_weekdays):
@@ -302,7 +324,7 @@ class ServiceCreateRequest(BaseModel):
         if self.mode != ServiceMode.online and self.location_policy in {"fixed_private", "travel"} and not self.public_area_label:
             raise ValueError("Indica la zona pública aproximada del servicio presencial")
         if self.mode != ServiceMode.online and self.location_policy == "fixed_private":
-            if not self.private_address_line or not self.private_locality:
+            if len((self.private_address_line or "").strip()) < 3 or len((self.private_locality or "").strip()) < 2:
                 raise ValueError("La ubicación fija necesita dirección y localidad privadas")
         if self.service_format == "group":
             if self.min_participants is None or self.max_participants is None:
@@ -449,7 +471,14 @@ class PackageBookingRequest(BaseModel):
 
 
 class ConversationCreateRequest(BaseModel):
-    coach_id: str
+    coach_id: str | None = None
+    consumer_id: str | None = None
+
+    @model_validator(mode="after")
+    def validate_participant(self):
+        if bool(self.coach_id) == bool(self.consumer_id):
+            raise ValueError("Indica un entrenador o un cliente para abrir la conversación")
+        return self
 
 
 class MessageReceiptRequest(BaseModel):
@@ -458,13 +487,14 @@ class MessageReceiptRequest(BaseModel):
 
 
 class MessageCreateRequest(BaseModel):
+    service_id: UUID | None = None
     client_id: UUID4 | None = None
     body: str = Field(default="", max_length=4000)
     attachment_path: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
     def validate_content(self):
-        if not self.body.strip() and not self.attachment_path:
+        if not self.body.strip() and not self.attachment_path and not self.service_id:
             raise ValueError("El mensaje necesita texto o un archivo")
         return self
 
@@ -538,6 +568,7 @@ class BookingDecisionRequest(BaseModel):
 
 
 class BookingLocationRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     address_line: str = Field(min_length=3, max_length=240)
     locality: str = Field(min_length=2, max_length=120)
     postal_code: str = Field(default="", max_length=20)
@@ -854,7 +885,7 @@ class GroupScheduleCreateRequest(BaseModel):
     weekday: int = Field(ge=0, le=6)
     starts_at: str
     timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
-    horizon_weeks: int = Field(default=8, ge=1, le=26)
+    horizon_weeks: int = Field(default=8, ge=1, le=105)
     start_date: date | None = None
     end_date: date | None = None
 
@@ -867,8 +898,8 @@ class GroupScheduleCreateRequest(BaseModel):
         if self.start_date and self.end_date:
             if self.end_date < self.start_date:
                 raise ValueError("La fecha final debe ser posterior o igual a la fecha inicial")
-            if (self.end_date - self.start_date).days > 185:
-                raise ValueError("El rango máximo para programar sesiones recurrentes es de 6 meses")
+            if (self.end_date - self.start_date).days > 731:
+                raise ValueError("El rango máximo para programar sesiones recurrentes es de dos años")
         return self
 
 
@@ -877,7 +908,7 @@ class GroupScheduleBatchCreateRequest(BaseModel):
     weekdays: list[int] = Field(min_length=1, max_length=7)
     starts_at: str
     timezone: str = Field(default="Europe/Madrid", min_length=3, max_length=80)
-    horizon_weeks: int = Field(default=8, ge=1, le=26)
+    horizon_weeks: int = Field(default=8, ge=1, le=105)
     start_date: date | None = None
     end_date: date | None = None
 
@@ -894,8 +925,8 @@ class GroupScheduleBatchCreateRequest(BaseModel):
         if self.start_date and self.end_date:
             if self.end_date < self.start_date:
                 raise ValueError("La fecha final debe ser posterior o igual a la fecha inicial")
-            if (self.end_date - self.start_date).days > 185:
-                raise ValueError("El rango máximo para programar sesiones recurrentes es de 6 meses")
+            if (self.end_date - self.start_date).days > 731:
+                raise ValueError("El rango máximo para programar sesiones recurrentes es de dos años")
         return self
 
 

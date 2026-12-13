@@ -686,7 +686,7 @@ export function GroupSessionsManager({
                     type="date"
                     required
                     min={rangeStart || toLocalDateInput(new Date())}
-                    max={rangeStart ? addDaysToDateInput(rangeStart, 185) : undefined}
+                    max={rangeStart ? addDaysToDateInput(rangeStart, 731) : undefined}
                     value={rangeEnd}
                     onChange={(event) => setRangeEnd(event.target.value)}
                   />
@@ -706,6 +706,8 @@ export function GroupSessionsManager({
                     { label: '1 mes', end: addMonthsToDateInput(rangeStart, 1) },
                     { label: '2 meses', end: addMonthsToDateInput(rangeStart, 2) },
                     { label: '3 meses', end: addMonthsToDateInput(rangeStart, 3) },
+                    { label: '1 año', end: addMonthsToDateInput(rangeStart, 12) },
+                    { label: '2 años', end: addMonthsToDateInput(rangeStart, 24) },
                   ].map((preset) => (
                     <button
                       key={preset.label}
@@ -896,12 +898,12 @@ export function GroupSessionsManager({
                             </div>
                             <div className="group-session-actions-top">
                               <span className={`group-status-pill tone-${status.tone}`}>{status.label}</span>
-                              <ShareReferralButton
+                              {session.week_closed ? <span>Semana cerrada a nuevas reservas</span> : <ShareReferralButton
                                 path={session.share_path}
                                 title={`${session.service_name || svc?.name || 'Sesión grupal'} · ${day}`}
                                 ariaLabel={`Compartir sesión del ${day} ${time}`}
                                 compact
-                              />
+                              />}
                             </div>
                           </div>
 

@@ -11,6 +11,8 @@ export type PublicMilestone = {
   id: string; code: string; label: string; description?: string; icon_key: string; kind: 'manual' | 'sessions' | 'seniority' | 'community'; achieved_at?: string | null
 }
 export type CoachService = {
+  publicAreaLabel?: string | null
+  bookingEndDate?: string | null
   id?: string; name: string; detail: string; price: number; regularPrice?: number; duration?: number; packageSize?: number
   description?: string; mode?: Mode; discipline?: string; iconKey?: string
   coverUrl?: string; coverThumbUrl?: string
@@ -23,6 +25,7 @@ export type CoachService = {
   availableStartTime?: string; availableEndTime?: string; requestBookingNoticeMinutes?: number; acceptanceWindowHours?: number
 }
 export type Coach = {
+  publicVenue?: import('./components/PlaceField').Venue | null
   area?: { latitude: number; longitude: number } | null
   distanceKm?: number | null
   id: string; name: string; initials: string; specialty: string; category: string; mode: Mode; city: string

@@ -5,6 +5,7 @@ type PhotonFeature = {
   geometry?: { coordinates?: [number, number] }
   properties: {
     street?: string
+    housenumber?: string
     district?: string
     osm_type?: string
     osm_id?: number
@@ -28,18 +29,21 @@ export type LocationSuggestion = {
   value: string
 }
 
-export function toLocationSuggestions(features: PhotonFeature[], allowStreets = true): LocationSuggestion[] {
+export function toLocationSuggestions(features: PhotonFeature[], allowStreets = true, exact = false): LocationSuggestion[] {
   const seen = new Set<string>()
   return features.flatMap((feature, index) => {
     const properties = feature.properties
     const street = properties.osm_key === 'highway' || properties.type === 'street'
-    const name = (properties.name || properties.street)?.trim()
+    const address = [properties.street, properties.housenumber].filter(Boolean).join(' ')
+    const name = (exact && address
+      ? [properties.name !== properties.street ? properties.name : '', address].filter(Boolean).join(', ')
+      : properties.name || properties.street)?.trim()
     if (street && (!allowStreets || !properties.city)) return []
     const coords = feature.geometry?.coordinates
     const point = coords && Number.isFinite(coords[0]) && Number.isFinite(coords[1]) &&
-      (street || properties.type === 'district' || (properties.city && properties.city !== name))
-      ? { latitude: Number(coords[1].toFixed(3)), longitude: Number(coords[0].toFixed(3)) } : undefined
-    if (!name || properties.countrycode?.toUpperCase() !== 'ES' || (!street && !['place', 'boundary'].includes(properties.osm_key || ''))) return []
+      (exact || street || properties.type === 'district' || properties.type === 'city' || properties.type === 'locality' || (properties.city && properties.city !== name))
+      ? { latitude: Number(coords[1].toFixed(exact ? 6 : 3)), longitude: Number(coords[0].toFixed(exact ? 6 : 3)) } : undefined
+    if (!name || properties.countrycode?.toUpperCase() !== 'ES' || (!exact && !street && !['place', 'boundary'].includes(properties.osm_key || ''))) return []
     const detailParts = [properties.city, properties.district, properties.postcode, properties.county, properties.state]
       .map((part) => part?.trim())
       .filter((part): part is string => Boolean(part) && part?.toLocaleLowerCase('es') !== name.toLocaleLowerCase('es'))
@@ -80,13 +84,13 @@ async function cartoSuggestions(query: string, allowStreets: boolean, signal: Ab
     if (results.has(label)) continue
     results.set(label, {
       id: row.type + '-' + row.id, name, label, detail, value: row.muni,
-      lookup: area ? { id: row.id, type: row.type, q: row.address } : undefined,
+      lookup: allowStreets ? { id: row.id, type: row.type, q: row.address } : undefined,
     })
   }
   return [...results.values()].slice(0, 5)
 }
 
-export function useLocationLookup(locationValue: string, acceptedLabel?: string, allowStreets = true) {
+export function useLocationLookup(locationValue: string, acceptedLabel?: string, allowStreets = true, exact = false) {
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([])
   const [lookupState, setLookupState] = useState<'idle' | 'loading' | 'ready' | 'empty' | 'error'>('idle')
   const selection = useRef<AbortController>()
@@ -110,6 +114,7 @@ export function useLocationLookup(locationValue: string, acceptedLabel?: string,
         url.searchParams.set('limit', '6')
         url.searchParams.set('countrycode', 'ES')
         if (!/^\d/.test(query)) {
+          if (exact) for (const layer of ['house', 'other']) url.searchParams.append('layer', layer)
           if (allowStreets) url.searchParams.append('layer', 'street')
           for (const layer of ['city', 'locality', 'district', 'county', 'state']) url.searchParams.append('layer', layer)
         }
@@ -118,7 +123,7 @@ export function useLocationLookup(locationValue: string, acceptedLabel?: string,
           const response = await fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3500)]) })
           if (response.ok) {
             const data = (await response.json()) as { features?: PhotonFeature[] }
-            nextSuggestions = toLocationSuggestions(data.features || [], allowStreets).slice(0, 5)
+            nextSuggestions = toLocationSuggestions(data.features || [], allowStreets, exact).slice(0, 5)
           }
         } catch { controller.signal.throwIfAborted() }
         if (!nextSuggestions.length) {
@@ -135,7 +140,7 @@ export function useLocationLookup(locationValue: string, acceptedLabel?: string,
       }
     }, 400)
     return () => { window.clearTimeout(timeout); controller.abort(); selection.current?.abort() }
-  }, [acceptedLabel, locationValue, retryToken, allowStreets])
+  }, [acceptedLabel, locationValue, retryToken, allowStreets, exact])
 
   const choose = async (item: LocationSuggestion, accept: (place: LocationSuggestion) => void) => {
     if (!item.lookup) return accept(item)
@@ -152,7 +157,7 @@ export function useLocationLookup(locationValue: string, acceptedLabel?: string,
       const { lat, lng } = await response.json() as StreetCandidate
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || !lat) throw new Error('Zona sin coordenadas')
       if (!controller.signal.aborted) accept({ ...item, lookup: undefined, point: {
-        latitude: Number(lat.toFixed(3)), longitude: Number(lng.toFixed(3)),
+        latitude: Number(lat.toFixed(exact ? 6 : 3)), longitude: Number(lng.toFixed(exact ? 6 : 3)),
       } })
     } catch { if (!controller.signal.aborted) setLookupState('error') }
   }

@@ -591,3 +591,17 @@ def test_reconcile_pending_booking_checkout_confirms_paid_group_seat(monkeypatch
     assert fake_db.tables["bookings"][1]["status"] == "confirmed"
     assert fake_db.tables["payments"][0]["status"] == "paid"
     assert fake_db.tables["group_sessions"][0]["status"] == "confirmed"
+
+
+def test_two_year_schedule_keeps_local_time_across_summer_and_winter():
+    from datetime import date
+    from zoneinfo import ZoneInfo
+    start, end = date(2027, 1, 4), date(2029, 1, 4)
+    occurrences = gs.generate_recurring_occurrences(
+        weekday=0, starts_at_str="09:30", timezone_name="Europe/Madrid",
+        horizon_weeks=105, start_date=start, end_date=end,
+        now=datetime(2027, 1, 1, tzinfo=timezone.utc),
+    )
+    local = [value.astimezone(ZoneInfo("Europe/Madrid")) for value in occurrences]
+    assert len(local) == 105 and local[-1].date() == date(2029, 1, 1)
+    assert all(value.hour == 9 and value.minute == 30 for value in local)

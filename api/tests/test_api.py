@@ -1384,3 +1384,150 @@ def test_my_feedback_and_incidents_return_user_scoped_records(monkeypatch) -> No
         assert incidents_data["session_incidents"][0]["service_name"] == "Boxeo individual"
     finally:
         main_module.app.dependency_overrides.pop(main_module.current_user, None)
+
+
+def test_custom_dates_close_entire_weeks_in_both_slots_and_checkout(monkeypatch):
+    zone = ZoneInfo("Europe/Madrid")
+    today = datetime.now(zone).date()
+    first = today + timedelta(days=14 - today.weekday())
+    last = first + timedelta(weeks=2)
+    closed = first + timedelta(weeks=1)
+    service = ServiceCreateRequest(
+        category_id="fitness", name="Fuerza", mode="online", duration_minutes=60, price_cents=3000,
+        booking_start_date=first, booking_end_date=last, excluded_weeks=[closed],
+        available_weekdays=[0], available_start_time="10:00", available_end_time="11:00",
+    ).model_dump(mode="json")
+
+    class SlotsDatabase:
+        async def select(self, table, **kwargs):
+            if table == "coach_services":
+                return [service]
+            if table == "availability_rules":
+                return [{"weekday": 0, "starts_at": "09:00", "ends_at": "12:00", "timezone": "Europe/Madrid"}]
+            if table == "availability_exceptions":
+                return [{"starts_at": f"{closed}T10:00:00+01:00", "ends_at": f"{closed}T11:00:00+01:00", "available": True}]
+            return []
+
+    monkeypatch.setattr(main_module, "db", SlotsDatabase())
+    slots = asyncio.run(main_module.coach_slots("coach", "service", None))["items"]
+    assert [datetime.fromisoformat(slot["starts_at"]).astimezone(zone).date() for slot in slots] == [first, last]
+    start = datetime.combine(closed, datetime.min.time(), zone).replace(hour=10)
+    with pytest.raises(HTTPException, match="fuera del periodo"):
+        services_module.validate_booking_schedule(service, {}, [start])
+    service["excluded_weeks"] = []
+    services_module.validate_booking_schedule(service, {}, [start])
+    assert len(asyncio.run(main_module.coach_slots("coach", "service", None))["items"]) >= 3
+
+
+def test_radius_crosses_municipal_boundaries_but_never_relaxes_distance():
+    from app.matching import rank_coaches
+    from app.schemas import AreaPoint
+    from app.seed import COACHES
+
+    nearby = COACHES[0].model_copy(update={
+        "city": "Torremolinos", "area": AreaPoint(latitude=36.65, longitude=-4.5), "languages": ["fr"],
+    })
+    other = nearby.model_copy(update={"id": "far", "city": "Málaga", "area": AreaPoint(latitude=36.8, longitude=-4.4)})
+    missing = nearby.model_copy(update={"id": "unknown", "area": None})
+    request = MatchRequest(category="fitness", mode="presencial", city="Málaga", languages=["Francés"],
+                           near={"latitude": 36.66, "longitude": -4.5}, radius_km=2)
+    result = rank_coaches([nearby, other, missing], request)
+    assert [item.id for item in result.items] == [nearby.id]
+    assert result.items[0].distance_km == 1.1
+    assert rank_coaches([other], request).items == []
+
+
+def test_training_attachment_requires_active_service_owned_by_conversation_coach(monkeypatch):
+    service_id = "7dc8fe3b-634e-46a8-8466-7793624d2daa"
+
+    class OfferDatabase(ChatDatabase):
+        async def select(self, table, select="*", **filters):
+            if table == "coach_services":
+                assert filters["coach_id"] == "eq.coach-1" and filters["active"] == "eq.true"
+                return [{"id": service_id, "name": "Boxeo"}] if filters["id"] == "eq." + service_id else []
+            return await super().select(table, select, **filters)
+
+    database = OfferDatabase()
+    monkeypatch.setattr(main_module, "db", database)
+
+    def send(user_id, training):
+        return asyncio.run(main_module.send_message(
+            "conversation-1", MessageCreateRequest(service_id=training, body="Otra oferta"),
+            BackgroundTasks(), AuthUser(id=user_id),
+        ))
+
+    with pytest.raises(HTTPException) as error:
+        send("consumer-1", service_id)
+    assert error.value.status_code == 403
+    with pytest.raises(HTTPException) as missing:
+        send("coach-1", "5aeb59f4-f418-4128-be42-559892cbc761")
+    assert missing.value.status_code == 404
+    assert not database.inserted
+    message = send("coach-1", service_id)
+    assert message["body"] == "Boxeo" and message["service_id"] == service_id
+
+
+def test_fixed_location_is_stored_separately_and_hidden_before_confirmation(monkeypatch):
+    class LocationDatabase:
+        async def select(self, table, **filters):
+            if table == "coach_profiles":
+                return [{"availability_rules": [{"weekday": 0}]}]
+            assert table == "booking_private_locations"
+            assert filters["booking_id"] == "in.(paid)"
+            return [{"booking_id": "paid", **self.location}]
+
+        async def insert(self, table, data):
+            assert table == "coach_services"
+            assert not any(key.startswith("private_") for key in data)
+            return {"id": "svc", **data}
+
+        async def upsert(self, table, data, key):
+            assert table == "service_private_locations"
+            self.location = data
+
+    monkeypatch.setattr(main_module, "db", LocationDatabase())
+    payload = ServiceCreateRequest(
+        category_id="fitness", name="Fuerza", mode="presencial", duration_minutes=60, price_cents=3000,
+        location_policy="fixed_private", public_area_label="Málaga", private_address_line="Calle Larios 1",
+        private_locality="Málaga", private_point={"latitude": 36.72018, "longitude": -4.4212},
+    )
+    asyncio.run(main_module.create_service(payload, AuthUser(id="coach-1")))
+    rows = [{"id": "paid", "status": "confirmed"}, {"id": "pending", "status": "pending_payment"}]
+    asyncio.run(main_module.enrich_session_details(rows))
+    assert rows[0]["private_location"]["latitude"] == 36.72018
+    assert rows[1]["private_location"] is None
+
+
+def test_coach_can_open_conversation_only_with_linked_client(monkeypatch):
+    class ChatDatabase:
+        def __init__(self, has_request: bool):
+            self.has_request = has_request
+
+        async def select(self, table, **filters):
+            if table == "moderation_sanctions":
+                return []
+            if table == "blocked_users":
+                return []
+            if table == "booking_requests" and self.has_request:
+                return [{"id": "req-1"}]
+            return []
+
+        async def upsert(self, table, data, key):
+            assert table == "conversations"
+            assert data == {"consumer_id": "client-1", "coach_id": "coach-1"}
+            return {"id": "conv-1", **data}
+
+    monkeypatch.setattr(main_module, "db", ChatDatabase(has_request=False))
+    with pytest.raises(HTTPException) as denied:
+        asyncio.run(main_module.create_conversation(
+            main_module.ConversationCreateRequest(consumer_id="client-1"),
+            AuthUser(id="coach-1"),
+        ))
+    assert denied.value.status_code == 403
+
+    monkeypatch.setattr(main_module, "db", ChatDatabase(has_request=True))
+    conv = asyncio.run(main_module.create_conversation(
+        main_module.ConversationCreateRequest(consumer_id="client-1"),
+        AuthUser(id="coach-1"),
+    ))
+    assert conv["id"] == "conv-1"

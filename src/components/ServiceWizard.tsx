@@ -1,3 +1,5 @@
+import { PlaceField, PlaceMap, type Point } from './PlaceField'
+import { WeekExceptions } from './WeekExceptions'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -66,6 +68,11 @@ export type ServiceWizardRecord = {
   cadence_weeks?: number | null
   recurring_schedule_mode?: 'fixed' | 'flexible'
   booking_window_days?: number
+  booking_start_date?: string | null
+  booking_end_date?: string | null
+  excluded_weeks?: string[]
+  public_area?: Point | null
+  public_city?: string | null
   available_weekdays?: number[]
   available_start_time?: string
   available_end_time?: string
@@ -78,6 +85,8 @@ export type ServiceWizardRecord = {
   cover_removed_by_admin_at?: string | null
   cover_removal_reason?: string | null
   private_location?: {
+    latitude?: number | null
+    longitude?: number | null
     address_line: string
     locality: string
     postal_code?: string
@@ -227,6 +236,12 @@ export function ServiceWizard({
     editing?.location_policy || 'agreed',
   )
   const [publicAreaLabel, setPublicAreaLabel] = useState(editing?.public_area_label || '')
+  const [publicPoint, setPublicPoint] = useState(editing?.public_area)
+  const [publicCity, setPublicCity] = useState(editing?.public_city)
+  const [privatePoint, setPrivatePoint] = useState<Point | undefined>(() => {
+    const place = editing?.private_location
+    return place?.latitude != null && place.longitude != null ? { latitude: place.latitude, longitude: place.longitude } : undefined
+  })
   const [privateAddressLine, setPrivateAddressLine] = useState(editing?.private_location?.address_line || '')
   const [privateLocality, setPrivateLocality] = useState(editing?.private_location?.locality || '')
   const [privatePostalCode, setPrivatePostalCode] = useState(editing?.private_location?.postal_code || '')
@@ -303,6 +318,11 @@ export function ServiceWizard({
   const [availableEndTime, setAvailableEndTime] = useState(
     editing?.available_end_time?.slice(0, 5) || '19:00',
   )
+  const today = toLocalDateInput(new Date())
+  const [customPeriod, setCustomPeriod] = useState(Boolean(editing?.booking_start_date))
+  const [firstDate, setFirstDate] = useState(editing?.booking_start_date || today)
+  const [lastDate, setLastDate] = useState(editing?.booking_end_date || addMonthsToDateInput(today, 1))
+  const [excludedWeeks, setExcludedWeeks] = useState(editing?.excluded_weeks ?? [])
   const [bookingWindowDays, setBookingWindowDays] = useState(editing?.booking_window_days || 60)
 
   const resolvedSpecialty = useMemo(() => {
@@ -341,8 +361,8 @@ export function ServiceWizard({
         errors.public_area_label = 'Indica una zona pública aproximada para que el cliente sepa dónde entrenáis.'
       }
       if (serviceMode !== 'online' && locationPolicy === 'fixed_private') {
-        if (!privateAddressLine.trim()) errors.private_address_line = 'Indica la dirección exacta privada.'
-        if (!privateLocality.trim()) errors.private_locality = 'Indica la localidad.'
+        if (privateAddressLine.trim().length < 3) errors.private_address_line = 'Escribe al menos 3 caracteres para la dirección.'
+        if (privateLocality.trim().length < 2) errors.private_locality = 'Indica la localidad.'
       }
     }
 
@@ -386,9 +406,9 @@ export function ServiceWizard({
           if (!groupStartDate || !groupEndDate || groupEndDate < groupStartDate) {
             errors.group_date_range = 'La fecha «Hasta» debe ser igual o posterior a «Desde».'
           } else {
-            const maxEnd = addDaysToDateInput(groupStartDate, 185)
+            const maxEnd = addDaysToDateInput(groupStartDate, 731)
             if (groupEndDate > maxEnd) {
-              errors.group_date_range = 'El rango máximo para programar sesiones recurrentes es de 6 meses.'
+              errors.group_date_range = 'El rango máximo para programar sesiones recurrentes es de dos años.'
             } else if (countOccurrencesInRange(groupWeekdays, groupStartDate, groupEndDate) === 0) {
               errors.group_date_range = 'Ninguno de los días elegidos cae dentro de ese rango de fechas.'
             }
@@ -420,6 +440,9 @@ export function ServiceWizard({
           errors.group_min_check_hours = 'El aviso debe ocurrir antes o a la vez que el límite para decidir.'
         }
       } else {
+        if (customPeriod && (!firstDate || !lastDate || lastDate < firstDate || lastDate < today || lastDate > addDaysToDateInput(firstDate, 731) || lastDate > addDaysToDateInput(today, 731))) {
+          errors.booking_dates = 'Elige un periodo de reserva válido dentro de los próximos dos años.'
+        }
         if (!availableWeekdays.length) {
           errors.available_weekdays = 'Elige al menos un día para ofrecer este servicio.'
         }
@@ -509,6 +532,12 @@ export function ServiceWizard({
       expiry_days: effectiveExpiry,
       cadence_weeks: effectiveCadence,
       booking_window_days: Number(bookingWindowDays),
+      booking_start_date: !isGroup && customPeriod ? firstDate : null,
+      booking_end_date: !isGroup && customPeriod ? lastDate : null,
+      excluded_weeks: excludedWeeks.filter(week => addDaysToDateInput(week, 6) >= today),
+      public_area: serviceMode !== 'online' ? publicPoint ?? null : null,
+      public_city: serviceMode !== 'online' ? publicCity ?? null : null,
+      private_point: serviceMode !== 'online' && locationPolicy === 'fixed_private' ? privatePoint ?? null : null,
       available_weekdays: availableWeekdays,
       available_start_time: availableStartTime,
       available_end_time: availableEndTime,
@@ -777,43 +806,36 @@ export function ServiceWizard({
                   </select>
                 </label>
 
-                <label className="wizard-field">
-                  <span>Zona pública aproximada</span>
-                  <input
-                    name="public_area_label"
-                    maxLength={120}
-                    value={publicAreaLabel}
-                    onChange={(event) => {
-                      setPublicAreaLabel(event.target.value)
-                      clearFieldError('public_area_label')
-                    }}
-                    placeholder="Ej. Chamberí, Madrid"
-                  />
-                  <small>Visible antes de reservar. No pongas aquí la dirección exacta.</small>
-                  {fieldErrors.public_area_label && (
-                    <small className="field-error-text">{fieldErrors.public_area_label}</small>
-                  )}
-                </label>
+                <PlaceField name="public_area_label" label="Zona pública aproximada" value={publicAreaLabel}
+                  hint="Visible antes de reservar. Indica solo el barrio o municipio."
+                  error={fieldErrors.public_area_label}
+                  onChange={(value, place) => {
+                    setPublicAreaLabel(value)
+                    setPublicPoint(place?.point)
+                    setPublicCity(place?.value)
+                    if (place) setPrivateLocality(place.value)
+                    clearFieldError('public_area_label')
+                  }} />
               </div>
 
               {locationPolicy === 'fixed_private' && (
                 <div className="wizard-two-col wizard-private-location">
-                  <label className="wizard-field">
-                    <span>Dirección exacta privada</span>
-                    <input
-                      name="private_address_line"
-                      maxLength={240}
-                      value={privateAddressLine}
-                      onChange={(event) => {
-                        setPrivateAddressLine(event.target.value)
-                        clearFieldError('private_address_line')
-                      }}
-                      autoComplete="street-address"
-                    />
-                    {fieldErrors.private_address_line && (
-                      <small className="field-error-text">{fieldErrors.private_address_line}</small>
-                    )}
-                  </label>
+                  <PlaceField name="private_address_line" label="Dirección exacta privada" exact value={privateAddressLine}
+                    hint="Solo se comparte al confirmar la reserva." error={fieldErrors.private_address_line}
+                    onChange={(value, place) => {
+                      setPrivateAddressLine(value)
+                      setPrivatePoint(place?.point)
+                      if (place) {
+                        setPrivateLocality(place.value)
+                        clearFieldError('private_locality')
+                        if (!publicAreaLabel.trim()) {
+                          setPublicAreaLabel(place.value)
+                          setPublicCity(place.value)
+                          clearFieldError('public_area_label')
+                        }
+                      }
+                      clearFieldError('private_address_line')
+                    }} />
                   <label className="wizard-field">
                     <span>Localidad</span>
                     <input
@@ -851,6 +873,7 @@ export function ServiceWizard({
                     />
                     <small>Solo se comparte cuando la reserva está confirmada.</small>
                   </label>
+                  {privatePoint && <PlaceMap point={privatePoint} onChange={setPrivatePoint} />}
                 </div>
               )}
             </div>
@@ -1314,7 +1337,7 @@ export function ServiceWizard({
                           <input
                             type="date"
                             min={groupStartDate || toLocalDateInput(new Date())}
-                            max={groupStartDate ? addDaysToDateInput(groupStartDate, 185) : undefined}
+                            max={groupStartDate ? addDaysToDateInput(groupStartDate, 731) : undefined}
                             value={groupEndDate}
                             onChange={(event) => {
                               setGroupEndDate(event.target.value)
@@ -1331,6 +1354,8 @@ export function ServiceWizard({
                           { label: '1 mes', end: addMonthsToDateInput(groupStartDate, 1) },
                           { label: '2 meses', end: addMonthsToDateInput(groupStartDate, 2) },
                           { label: '3 meses', end: addMonthsToDateInput(groupStartDate, 3) },
+                          { label: '1 año', end: addMonthsToDateInput(groupStartDate, 12) },
+                          { label: '2 años', end: addMonthsToDateInput(groupStartDate, 24) },
                         ].map((preset) => (
                           <button
                             key={preset.label}
@@ -1575,8 +1600,11 @@ export function ServiceWizard({
                   <span>Hasta cuándo se puede reservar</span>
                   <select
                     name="booking_window_days"
-                    value={bookingWindowDays}
-                    onChange={(event) => setBookingWindowDays(Number(event.target.value))}
+                    value={customPeriod ? 'custom' : bookingWindowDays}
+                    onChange={event => {
+                      setCustomPeriod(event.target.value === 'custom')
+                      if (event.target.value !== 'custom') setBookingWindowDays(Number(event.target.value))
+                    }}
                   >
                     <option value={14}>2 semanas</option>
                     <option value={31}>1 mes</option>
@@ -1584,11 +1612,27 @@ export function ServiceWizard({
                     <option value={90}>3 meses</option>
                     <option value={180}>6 meses</option>
                     <option value={365}>1 año</option>
+                    <option value={731}>2 años</option>
+                    <option value="custom">Fechas personalizadas</option>
                   </select>
                 </label>
               </div>
+              {customPeriod && <div className="wizard-two-col">
+                <label className="wizard-field">Desde
+                  <input type="date" value={firstDate} min={editing?.booking_start_date || today} max={addDaysToDateInput(today, 731)}
+                    onChange={event => { setFirstDate(event.target.value); clearFieldError('booking_dates') }} />
+                </label>
+                <label className="wizard-field">Hasta
+                  <input type="date" value={lastDate} min={firstDate || today} max={addDaysToDateInput(today, 731)}
+                    onChange={event => { setLastDate(event.target.value); clearFieldError('booking_dates') }} />
+                </label>
+              </div>}
             </>
           )}
+          {(serviceFormat !== 'group' || isEditing || groupScheduleKind === 'recurring') && <WeekExceptions
+            start={serviceFormat === 'group' ? isEditing ? today : groupStartDate : customPeriod ? firstDate : today}
+            end={serviceFormat === 'group' ? isEditing ? addDaysToDateInput(today, 731) : groupEndDate : customPeriod ? lastDate : addDaysToDateInput(today, bookingWindowDays)}
+            excluded={excludedWeeks} onChange={setExcludedWeeks} />}
 
           <section className="wizard-summary-card" aria-label="Resumen de la oferta">
             {(coverSelection || (editing?.cover_url && !coverRemoved)) ? (
@@ -1664,7 +1708,7 @@ export function ServiceWizard({
                 <dd>
                   {serviceFormat === 'group'
                     ? `Aviso ${groupMinCheckHours} h antes · Límite ${groupFinalConfirmHours} h antes`
-                    : `${formatWeekdaysSummary(availableWeekdays)}, ${availableStartTime}–${availableEndTime}, hasta ${bookingWindowDays} días`}
+                    : `${formatWeekdaysSummary(availableWeekdays)}, ${availableStartTime}–${availableEndTime}, ${customPeriod ? firstDate + ' – ' + lastDate : 'hasta ' + bookingWindowDays + ' días'}`}
                 </dd>
               </div>
             </dl>

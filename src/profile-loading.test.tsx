@@ -353,15 +353,12 @@ describe('profile loading transitions', () => {
     await resolveRequest('/api/v1/bookings?perspective=coach', [])
 
     expect(await screen.findByRole('heading', { name: 'Completa tu perfil de entrenador' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Validación' }))
-    expect(screen.getByText('Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.')).toBeVisible()
+    for (const name of ['Validación', 'Servicios', 'Agenda', 'Valoraciones', 'Pagos y vídeo']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
     expect(document.querySelector('input[type="file"]')).toBeNull()
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/coach/recognition')
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/coach/credentials/status')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Servicios' }))
-    expect(screen.getByText('Guarda tu perfil para empezar a ofrecer servicios.')).toBeVisible()
-    expect(screen.queryByRole('heading', { name: 'Servicios y precios' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('link', { name: 'Ir a Resumen' }))
     expect(screen.getByText('Completa tu perfil y especialidad')).toBeVisible()
@@ -508,4 +505,72 @@ describe('profile loading transitions', () => {
     expect(await screen.findByRole('heading', { name: /panel profesional/i })).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /valorar sesión/i })).toHaveAttribute('href', '/profesional?tab=reviews')
   })
+})
+
+it('refreshes an open checkout even when the webhook confirmed it before sync', async () => {
+  const booking = {
+    id: 'booking-2', starts_at: '2031-02-05T10:00:00Z', ends_at: '2031-02-05T11:00:00Z',
+    status: 'pending_payment', coach_services: { name: 'Movilidad' }, amount_cents: 2000,
+  }
+  render(<MemoryRouter initialEntries={['/reservas?checkout=success&booking=booking-2']}><Trainings onAuth={vi.fn()} /></MemoryRouter>)
+  await resolveRequest('/api/v1/me', { id: 'coach-1', display_name: 'Cliente', role: 'consumer' })
+  await resolveRequest('/api/v1/bookings?perspective=consumer', [booking])
+  await resolveRequest('/api/v1/packages', [])
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText(/Verificando el pago/)).toBeVisible()
+  expect(screen.queryByText(/Pago pendiente/)).toBeNull()
+  await resolveRequest('/api/v1/bookings/booking-2/sync-checkout', { status: 'confirmed', reconciled: false })
+  await resolveRequest('/api/v1/bookings?perspective=consumer', [{ ...booking, status: 'confirmed' }])
+  await resolveRequest('/api/v1/packages', [])
+  expect(await within(dialog).findByText(/Confirmada/)).toBeVisible()
+})
+
+it('limits both lists and filters upcoming sessions by week', async () => {
+  const rows = Array.from({ length: 8 }, (_, i) => {
+    const start = new Date(Date.now() + (i < 4 ? -1 : 1) * (i + 1) * 86400000 * 10)
+    return { id: String(i), status: i < 4 ? 'completed' : 'confirmed', starts_at: start.toISOString(),
+      ends_at: new Date(+start + 3600000).toISOString(), amount_cents: 1000, coach_services: { name: 'Fuerza' } }
+  })
+  apiMock.mockImplementation(async (path: string) => path.includes('/bookings?') ? rows
+    : path.includes('/feedback/') ? { items: [] } : [])
+  render(<MemoryRouter initialEntries={['/reservas']}><Trainings onAuth={vi.fn()} /></MemoryRouter>)
+  expect(await screen.findAllByText('Ver detalles')).toHaveLength(3)
+  fireEvent.click(screen.getByText(/Ver más sesiones/))
+  expect(screen.getAllByText('Ver detalles')).toHaveLength(4)
+  fireEvent.click(screen.getByText(/Historial \(4\)/))
+  expect(screen.getAllByText('Ver detalles')).toHaveLength(3)
+  fireEvent.click(screen.getByText(/Próximas \(4\)/))
+  fireEvent.change(screen.getByLabelText('Periodo'), { target: { value: 'week' } })
+  expect(screen.getByText('No hay sesiones en este periodo.')).toBeVisible()
+})
+
+it('summarizes unread coach bookings and lets the coach expand reviews beyond three', async () => {
+  window.history.replaceState(null, '', '/profesional?tab=reviews')
+  const pendingItems = Array.from({ length: 5 }, (_, i) => ({
+    booking: {
+      id: String(i), status: 'completed', amount_cents: 2500,
+      starts_at: '2026-11-18T10:00:00Z', ends_at: '2026-11-18T11:00:00Z',
+      profiles: { display_name: 'Cliente ' + i }, coach_services: { name: 'Fuerza' },
+    },
+    needs_review: true, needs_outcome: false, action_url: '/profesional?tab=reviews',
+  }))
+  apiMock.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta', role: 'coach' }
+    if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', verification_status: 'verified' }
+    if (path === '/api/v1/notifications') return [
+      { id: 'a', kind: 'booking.confirmed', action_url: '/profesional?tab=availability&booking=1', body: 'Ana entrenará mañana' },
+      { id: 'b', kind: 'booking.confirmed', action_url: '/reservas?booking=2' },
+      { id: 'c', kind: 'booking.confirmed', action_url: '/profesional?tab=availability&booking=3', read_at: '2026-12-01' },
+    ]
+    if (path === '/api/v1/feedback/pending?perspective=coach') return { items: pendingItems }
+    if (path === '/api/v1/coach/reviews') return { items: [], summary: {} }
+    return []
+  })
+  render(<App />)
+  expect(await screen.findByRole('link', { name: /Nueva reserva.*Ana entrenará mañana/ })).toHaveAttribute('href', '/notificaciones')
+  expect(await screen.findAllByText('Valorar cliente')).toHaveLength(3)
+  fireEvent.click(screen.getByText('Ver las 2 restantes'))
+  expect(screen.getAllByText('Valorar cliente')).toHaveLength(5)
+  fireEvent.click(screen.getByText('Ver menos'))
+  expect(screen.getAllByText('Valorar cliente')).toHaveLength(3)
 })

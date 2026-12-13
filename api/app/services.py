@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, time as datetime_time, timedelta, timezone
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
 import base64
 from html import escape
 import hashlib
@@ -82,6 +82,23 @@ def booking_notice_minutes(service: dict[str, Any], coach: dict[str, Any]) -> in
     return int(coach.get("min_booking_notice_minutes") or 0)
 
 
+async def group_bookings_by_session(database: Any, ids: list[str], **filters: str) -> list[dict[str, Any]]:
+    """Bound PostgREST URL length for multi-year calendars."""
+    rows = []
+    for offset in range(0, len(ids), 80):
+        batch = ids[offset:offset + 80]
+        rows.extend(await database.select("bookings", group_session_id=f"in.({','.join(batch)})", **filters))
+    return rows
+
+
+def accepts_booking_date(service: dict[str, Any], day: date) -> bool:
+    start, end = service.get("booking_start_date"), service.get("booking_end_date")
+    if start and end and not str(start) <= day.isoformat() <= str(end):
+        return False
+    monday = day - timedelta(days=day.weekday())
+    return monday.isoformat() not in (service.get("excluded_weeks") or [])
+
+
 def validate_booking_schedule(
     service: dict[str, Any],
     coach: dict[str, Any],
@@ -104,7 +121,9 @@ def validate_booking_schedule(
         normalized = normalized.astimezone(timezone.utc)
         if normalized < earliest:
             raise HTTPException(409, "Ese horario no cumple el margen mínimo de reserva aplicable al servicio")
-        if normalized > latest:
+        if (not service.get("booking_end_date") and normalized > latest) or not accepts_booking_date(
+            service, normalized.astimezone(local_zone).date()
+        ):
             raise HTTPException(409, "Ese horario queda fuera del periodo de reserva de este servicio")
         if normalized.astimezone(local_zone).weekday() not in allowed_weekdays:
             raise HTTPException(409, "Este servicio no se ofrece ese día de la semana")

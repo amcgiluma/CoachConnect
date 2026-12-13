@@ -27,6 +27,8 @@ from .schemas import (
     GroupSessionDecisionRequest,
 )
 from .services import (
+    accepts_booking_date,
+    group_bookings_by_session,
     assert_user_capability,
     db,
     notify_user,
@@ -564,12 +566,9 @@ async def evaluate_due_group_sessions(
     if not sessions:
         return summary
 
-    # Fetch all confirmed bookings for these active sessions in a single batched query
-    # instead of one HTTP round-trip per session.
     session_ids = [item["id"] for item in sessions]
-    all_confirmed_bookings = await target.select(
-        "bookings",
-        group_session_id=f"in.({','.join(session_ids)})",
+    all_confirmed_bookings = await group_bookings_by_session(
+        target, session_ids,
         status="eq.confirmed",
     )
     bookings_by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -801,7 +800,7 @@ async def reconcile_pending_booking_checkouts(
                         "booking.confirmed",
                         "booking",
                         booking_id,
-                        f"booking.confirmed:checkout:{checkout_session_id}",
+                        f"booking.confirmed:{booking_id}",
                         actor_id=booking_row["consumer_id"],
                         payload={"checkout_session_id": checkout_session_id},
                     )
@@ -1107,6 +1106,9 @@ def _enrich_session_row(
         enriched["duration_minutes"] = service.get("duration_minutes")
         enriched["public_area_label"] = service.get("public_area_label")
     if include_roster:
+        enriched["week_closed"] = not accepts_booking_date(
+            service or {}, _parse_dt(session["starts_at"]).astimezone(ZoneInfo("Europe/Madrid")).date()
+        )
         enriched["reduced_opt_in_count"] = reduced_opt_in_count
         enriched["attendees"] = [
             {
@@ -1206,7 +1208,7 @@ def generate_recurring_occurrences(
     if end_date is not None:
         target_day = first_date
         guard = 0
-        while target_day <= end_date and guard < 28:
+        while target_day <= end_date and guard < 105:
             dt_utc = datetime.combine(target_day, start_time, tzinfo=zone).astimezone(timezone.utc)
             if dt_utc > now_dt:
                 occurrences.append(dt_utc)
@@ -1230,14 +1232,14 @@ def _effective_horizon_weeks(
     timezone_name: str,
 ) -> int:
     if end_date is None:
-        return max(1, min(26, int(horizon_weeks)))
+        return max(1, min(105, int(horizon_weeks)))
     try:
         zone = ZoneInfo(timezone_name)
     except Exception:
         zone = timezone.utc
     effective_start = start_date or datetime.now(timezone.utc).astimezone(zone).date()
     days = max(0, (end_date - effective_start).days)
-    return max(1, min(26, (days // 7) + 1))
+    return max(1, min(105, (days // 7) + 1))
 
 
 async def _bulk_insert_group_sessions(
@@ -1559,10 +1561,9 @@ async def delete_group_schedule(
         return {"deleted": True, "removed_empty_sessions": 0}
 
     future_ids = [item["id"] for item in future_sessions]
-    booked_rows = await target.select(
-        "bookings",
+    booked_rows = await group_bookings_by_session(
+        target, future_ids,
         select="group_session_id",
-        group_session_id=f"in.({','.join(future_ids)})",
         status="in.(pending_payment,confirmed)",
     )
     booked_session_ids = {row["group_session_id"] for row in booked_rows if row.get("group_session_id")}
@@ -1607,15 +1608,14 @@ async def list_public_group_sessions(
     session_ids = [item["id"] for item in sessions]
     service_ids = list({item["service_id"] for item in sessions})
     bookings, services = await asyncio.gather(
-        target.select(
-            "bookings",
+        group_bookings_by_session(
+            target, session_ids,
             select="id,group_session_id,consumer_id,status,accept_reduced_group,amount_cents,outcome_status",
-            group_session_id=f"in.({','.join(session_ids)})",
             status="in.(pending_payment,confirmed,completed,disputed)",
         ),
         target.select(
             "coach_services",
-            select="id,name,mode,duration_minutes,public_area_label",
+            select="id,name,mode,duration_minutes,public_area_label,excluded_weeks",
             id=f"in.({','.join(service_ids)})",
         ),
     )
@@ -1623,10 +1623,9 @@ async def list_public_group_sessions(
     if pending_booking_ids and await reconcile_pending_booking_checkouts(pending_booking_ids, database=target):
         sessions, bookings = await asyncio.gather(
             target.select("group_sessions", **filters),
-            target.select(
-                "bookings",
+            group_bookings_by_session(
+                target, session_ids,
                 select="id,group_session_id,consumer_id,status,accept_reduced_group,amount_cents,outcome_status",
-                group_session_id=f"in.({','.join(session_ids)})",
                 status="in.(pending_payment,confirmed,completed,disputed)",
             ),
         )
@@ -1644,6 +1643,10 @@ async def list_public_group_sessions(
             service=services_by_id.get(session["service_id"]),
         )
         for session in sessions
+        if accepts_booking_date(
+            services_by_id.get(session["service_id"], {}),
+            _parse_dt(session["starts_at"]).astimezone(ZoneInfo("Europe/Madrid")).date(),
+        )
     ]
     return {"items": items, "settings": cfg}
 
@@ -1660,7 +1663,7 @@ async def list_coach_group_sessions(
         target.select("group_session_schedules", coach_id=f"eq.{coach_id}", active="eq.true", order="weekday.asc,starts_at.asc"),
         target.select(
             "coach_services",
-            select="id,name,mode,duration_minutes,price_cents,min_participants,max_participants,public_area_label,service_format,group_min_check_hours,group_final_confirm_hours",
+            select="id,name,mode,duration_minutes,price_cents,min_participants,max_participants,public_area_label,service_format,group_min_check_hours,group_final_confirm_hours,excluded_weeks",
             coach_id=f"eq.{coach_id}",
             active="eq.true",
             service_format="eq.group",
@@ -1671,10 +1674,9 @@ async def list_coach_group_sessions(
 
     session_ids = [item["id"] for item in sessions]
     bookings = (
-        await target.select(
-            "bookings",
+        await group_bookings_by_session(
+            target, session_ids,
             select="id,group_session_id,consumer_id,status,accept_reduced_group,amount_cents,outcome_status",
-            group_session_id=f"in.({','.join(session_ids)})",
         )
         if session_ids
         else []
@@ -1683,10 +1685,9 @@ async def list_coach_group_sessions(
     if pending_booking_ids and await reconcile_pending_booking_checkouts(pending_booking_ids, database=target):
         sessions, bookings = await asyncio.gather(
             target.select("group_sessions", coach_id=f"eq.{coach_id}", starts_at=f"gte.{since_iso}", order="starts_at.asc"),
-            target.select(
-                "bookings",
+            group_bookings_by_session(
+                target, session_ids,
                 select="id,group_session_id,consumer_id,status,accept_reduced_group,amount_cents,outcome_status",
-                group_session_id=f"in.({','.join(session_ids)})",
             ),
         )
     consumer_ids = list({item["consumer_id"] for item in bookings if item.get("consumer_id")})
@@ -1752,6 +1753,8 @@ async def create_group_seat_checkout(
     if not services or services[0].get("service_format") != "group":
         raise HTTPException(404, "Servicio grupal no disponible")
     service = services[0]
+    if not accepts_booking_date(service, starts_at.astimezone(ZoneInfo("Europe/Madrid")).date()):
+        raise HTTPException(409, "Esta semana no admite reservas")
     if not coaches or coaches[0].get("verification_status") != "verified":
         raise HTTPException(409, "Este entrenador aún no puede aceptar reservas")
     if settings.stripe_secret_key:

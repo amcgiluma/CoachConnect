@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet'
+import { Circle, CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet'
 import { euroPrice, type Coach } from '../data'
 import 'leaflet/dist/leaflet.css'
 
@@ -111,11 +111,18 @@ export function lookupCityCoordinates(city?: string | null): [number, number] | 
   return null
 }
 
-function MapViewport({ positions }: { positions: [number, number][] }) {
+function MapViewport({ positions, radius }: { radius?: number; positions: [number, number][] }) {
   const map = useMap()
   useEffect(() => {
     if (!positions.length) {
       map.setView(SPAIN_CENTER, 6)
+      return
+    }
+    if (radius) {
+      const [lat, lng] = positions[0]
+      const dy = radius / 111
+      const dx = dy / Math.cos(lat * Math.PI / 180)
+      map.fitBounds([[lat - dy, lng - dx], [lat + dy, lng + dx]], { padding: [12, 12] })
       return
     }
     if (positions.length === 1) {
@@ -136,11 +143,11 @@ function MapViewport({ positions }: { positions: [number, number][] }) {
       [[minLat, minLng], [maxLat, maxLng]],
       { padding: [44, 44], maxZoom: 12 },
     )
-  }, [map, positions])
+  }, [map, positions, radius])
   return null
 }
 
-export function CoachMap({ coaches, near, onCoach }: { near?: Coach['area']; coaches: Coach[]; onCoach: (coach: Coach) => void }) {
+export function CoachMap({ coaches, near, radius, onCoach }: { radius?: number; near?: Coach['area']; coaches: Coach[]; onCoach: (coach: Coach) => void }) {
   const [geocoded, setGeocoded] = useState<Record<string, [number, number] | null>>({})
 
   const unknownCities = useMemo(() => {
@@ -219,8 +226,20 @@ export function CoachMap({ coaches, near, onCoach }: { near?: Coach['area']; coa
   return (
     <aside className="map-panel real-map" aria-label="Mapa aproximado de entrenadores">
       <MapContainer center={initialCenter} zoom={initialZoom} scrollWheelZoom className="leaflet-map">
-        <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-        <MapViewport positions={positions} />
+        <TileLayer
+          attribution='&copy; <a href="https://carto.com/attributions">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+          subdomains="abcd"
+          maxZoom={20}
+        />
+        <MapViewport positions={positions} radius={radius} />
+        {near && radius && (
+          <Circle
+            center={[near.latitude, near.longitude]}
+            radius={radius * 1000}
+            pathOptions={{ color: '#15803d', fillColor: '#22c55e', fillOpacity: 0.12, weight: 2 }}
+          />
+        )}
         {near && <CircleMarker center={[near.latitude, near.longitude]} radius={9} pathOptions={{ color: 'var(--info-ink)', fillOpacity: 0.8 }}>
           <Popup>Zona de búsqueda</Popup>
         </CircleMarker>}
@@ -241,7 +260,7 @@ export function CoachMap({ coaches, near, onCoach }: { near?: Coach['area']; coa
       </MapContainer>
       <p className="privacy-map-note">
         {near && !markers.length ? 'Solo se muestra la zona de búsqueda. Los entrenadores no han indicado una zona concreta.' : markers.length
-          ? 'Ubicación aproximada. La dirección exacta solo se comparte tras reservar.'
+          ? 'Las zonas son aproximadas salvo que el entrenador publique su centro.'
           : 'No hay entrenamientos con ubicación física en estos resultados.'}
       </p>
     </aside>

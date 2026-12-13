@@ -26,6 +26,9 @@ MATCHING_LANGUAGE_CODES = {
     "spanish": "es",
     "ingles": "en",
     "english": "en",
+    "frances": "fr", "aleman": "de", "italiano": "it", "portugues": "pt",
+    "catalan": "ca", "euskera": "eu", "gallego": "gl", "arabe": "ar",
+    "chino": "zh", "japones": "ja", "ruso": "ru",
 }
 
 
@@ -117,7 +120,8 @@ def rank_coaches(
     ranked: list[RankedOffer] = []
     requested_subcategory = normalize_matching_text(request.subcategory or "")
     requested_languages = {normalize_matching_language(item) for item in request.languages}
-    city_applies = bool(request.city and request.mode != ServiceMode.online)
+    use_radius = bool(request.radius_km and request.near and request.mode != ServiceMode.online)
+    city_applies = bool((request.city or use_radius) and request.mode != ServiceMode.online)
     criteria_count = (
         1 + bool(requested_subcategory) + bool(request.mode) + bool(request.format) + city_applies
         + (request.max_price is not None) + bool(requested_languages)
@@ -161,12 +165,17 @@ def rank_coaches(
                 failed_filters.add("formato")
 
         if city_applies:
-            if normalize_matching_text(coach.city) == normalize_matching_text(request.city or ""):
+            if use_radius and (not coach.area or coach.mode == ServiceMode.online):
+                continue
+            if use_radius or normalize_matching_text(coach.city) == normalize_matching_text(request.city or ""):
                 if request.near and coach.area and coach.mode != ServiceMode.online:
                     lat1, lat2 = math.radians(request.near.latitude), math.radians(coach.area.latitude)
                     delta = math.radians(coach.area.longitude - request.near.longitude)
                     hav = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(delta / 2) ** 2
-                    distance = round(12742 * math.asin(math.sqrt(min(1.0, hav))), 1)
+                    actual_distance = 12742 * math.asin(math.sqrt(min(1.0, hav)))
+                    if use_radius and actual_distance > request.radius_km:
+                        continue
+                    distance = round(actual_distance, 1)
                     coach = coach.model_copy(update={"distance_km": distance})
                     reasons.append("Cerca de la zona elegida" if distance < 1 else f"A unos {distance:g} km")
                 else:

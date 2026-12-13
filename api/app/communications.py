@@ -355,6 +355,15 @@ def _event_copy(event: dict[str, Any], context: dict[str, Any], user_id: str | N
         timezone_name = participant.get("timezone") or "Europe/Madrid"
         counterpart_id = context.get("consumer_id") if is_coach else context.get("coach_id")
         counterpart = context.get("participants", {}).get(counterpart_id, {}).get("display_name", "CoachConnect")
+        if kind in {"booking.confirmed", "booking.credit_reserved", "booking.location_updated"}:
+            booking_id = event.get("aggregate_id") or context.get("id")
+            if booking_id:
+                action_url = (f"/profesional?tab=availability&booking={booking_id}" if is_coach
+                              else f"/reservas?booking={booking_id}")
+            if is_coach and kind in {"booking.confirmed", "booking.credit_reserved"}:
+                title = "Nueva reserva" if locale == "es" else "New booking"
+                date_label = _format_date(context["starts_at"], timezone_name, locale)
+                intro = f"{counterpart} · {service.get('name') or 'CoachConnect'} · {date_label}"
         details.extend([
             (("Entrenamiento" if locale == "es" else "Training"), service.get("name") or "CoachConnect"),
             (("Fecha" if locale == "es" else "Date"), _format_date(context["starts_at"], timezone_name, locale)),

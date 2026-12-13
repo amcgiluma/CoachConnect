@@ -4,7 +4,7 @@ import asyncio
 import base64
 import binascii
 from contextlib import asynccontextmanager
-from datetime import datetime, time as datetime_time, timedelta, timezone
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from functools import lru_cache
 from time import monotonic
 import hashlib
@@ -206,6 +206,8 @@ from .services import (
     auth_admin_set_user_ban_duration,
     auth_admin_set_user_access,
     assert_user_capability,
+    accepts_booking_date,
+    group_bookings_by_session,
     booking_notice_minutes,
     cancel_payment_intent,
     capture_payment_intent,
@@ -566,9 +568,10 @@ async def list_categories() -> list[Category]:
 
 PUBLIC_COACH_SELECT = (
     "user_id,headline,bio,city,mode,verification_status,responds_now,rating,review_count,min_booking_notice_minutes,"
-    "languages,preferred_video_provider,profiles(display_name,avatar_url),"
+    "languages,public_venue,preferred_video_provider,profiles(display_name,avatar_url),"
     "coach_services(id,category_id,name,description,mode,duration_minutes,price_cents,regular_price_cents,package_size,active,"
     "offer_type,booking_mode,expiry_days,cadence_weeks,acceptance_window_hours,request_booking_notice_minutes,"
+    "public_area_label,public_area,public_city,location_policy,excluded_weeks,booking_start_date,booking_end_date,"
     "booking_window_days,available_weekdays,available_start_time,available_end_time,recurring_schedule_mode,"
     "service_format,min_participants,max_participants,group_min_check_hours,group_final_confirm_hours,"
     "cover_image_path,cover_thumb_path,"
@@ -600,10 +603,9 @@ async def remote_coaches() -> list[CoachSummary]:
     )
     upcoming_group_ids = [item["id"] for item in upcoming_group_rows]
     active_group_bookings = (
-        await db.select(
-            "bookings",
+        await group_bookings_by_session(
+            db, upcoming_group_ids,
             select="group_session_id",
-            group_session_id=f"in.({','.join(upcoming_group_ids)})",
             status="in.(pending_payment,confirmed)",
         )
         if upcoming_group_ids
@@ -633,7 +635,13 @@ async def remote_coaches() -> list[CoachSummary]:
             parent = categories_by_id.get(category.get("parent_id"))
             package_size = service.get("package_size") or 1
             service_format = service.get("service_format") or "individual"
-            service_groups = groups_by_service.get(service["id"], [])
+            service_groups = [
+                group for group in groups_by_service.get(service["id"], [])
+                if accepts_booking_date(service, datetime.fromisoformat(group["starts_at"]).astimezone(ZoneInfo("Europe/Madrid")).date())
+            ]
+            point = service.get("public_area") or (row.get("public_venue") or {}).get("point")
+            if not point and not service.get("public_city") and row.get("latitude") is not None and row.get("longitude") is not None:
+                point = {"latitude": round(float(row["latitude"]), 2), "longitude": round(float(row["longitude"]), 2)}
             next_group = next(
                 (gs for gs in service_groups if seats_by_group_session.get(gs["id"], 0) < int(gs["max_participants"])),
                 service_groups[0] if service_groups else None,
@@ -665,14 +673,13 @@ async def remote_coaches() -> list[CoachSummary]:
             )
             result.append(CoachSummary(
                 id=row["user_id"],
-                area={"latitude": round(float(row["latitude"]), 2), "longitude": round(float(row["longitude"]), 2)}
-                if row.get("latitude") is not None and row.get("longitude") is not None else None,
+                area=point,
                 name=(row.get("profiles") or {}).get("display_name", "Entrenador CoachConnect"),
                 avatar_url=(row.get("profiles") or {}).get("avatar_url"),
                 specialty=row["headline"] or training.name,
                 category=(parent or category).get("slug", "fitness"),
                 mode=service.get("mode") or row["mode"],
-                city=row.get("city") or "Online",
+                city=service.get("public_city") or row.get("city") or "Online",
                 rating=float(row["rating"]),
                 reviews=row["review_count"],
                 price_from=training.price_cents / (100 * package_size),
@@ -933,7 +940,7 @@ async def coach_detail(coach_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/v1/coaches/{coach_id}/slots", tags=["catalog"])
-async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(default=None, ge=1, le=365)) -> dict[str, Any]:
+async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(default=None, ge=1, le=731)) -> dict[str, Any]:
     services = await db.select("coach_services", id=f"eq.{service_id}", coach_id=f"eq.{coach_id}", active="eq.true")
     if not services:
         raise HTTPException(404, "Servicio no encontrado")
@@ -947,13 +954,18 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
                 if item.get("seats_remaining", 0) > 0
             ]
         }
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(ZoneInfo("Europe/Madrid")).date()
     service_horizon_days = int(service.get("booking_window_days") or 31)
+    if service.get("booking_end_date"):
+        service_horizon_days = min(732, (date.fromisoformat(service["booking_end_date"]) - today).days + 1)
+        if service_horizon_days <= 0:
+            return {"items": []}
     requested_days = min(days or service_horizon_days, service_horizon_days)
     service_weekdays = set(service.get("available_weekdays") or range(7))
     service_start_time = datetime_time.fromisoformat(service.get("available_start_time") or "00:00")
     service_end_time = datetime_time.fromisoformat(service.get("available_end_time") or "23:59:59")
     duration = timedelta(minutes=service["duration_minutes"])
-    now = datetime.now(timezone.utc)
     anchor_horizon = now + timedelta(days=requested_days)
     horizon = anchor_horizon
     rules, coach_profiles, exceptions, reservations, group_sessions = await asyncio.gather(
@@ -993,8 +1005,8 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
     ]
     windows: list[tuple[datetime, datetime]] = []
     for offset in range(requested_days + 1):
-        target = now.date() + timedelta(days=offset)
-        if target.weekday() not in service_weekdays:
+        target = today + timedelta(days=offset)
+        if target.weekday() not in service_weekdays or not accepts_booking_date(service, target):
             continue
         for rule in rules:
             if target.weekday() != rule["weekday"]:
@@ -1012,7 +1024,7 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
         exception_start = datetime.fromisoformat(item["starts_at"].replace("Z", "+00:00"))
         exception_end = datetime.fromisoformat(item["ends_at"].replace("Z", "+00:00"))
         local_start = exception_start.astimezone(exception_zone)
-        if local_start.weekday() not in service_weekdays:
+        if local_start.weekday() not in service_weekdays or not accepts_booking_date(service, local_start.date()):
             continue
         service_window_start = datetime.combine(local_start.date(), service_start_time, tzinfo=exception_zone).astimezone(timezone.utc)
         service_window_end = datetime.combine(local_start.date(), service_end_time, tzinfo=exception_zone).astimezone(timezone.utc)
@@ -1258,6 +1270,7 @@ async def coach_onboarding(payload: CoachOnboardingRequest, user: AuthUser = Dep
         {
             "user_id": user.id,
             "headline": payload.headline,
+            "public_venue": payload.public_venue.model_dump() if payload.public_venue and payload.mode.value != "online" else None,
             "latitude": round(payload.area.latitude, 2) if payload.area else None,
             "longitude": round(payload.area.longitude, 2) if payload.area else None,
             "bio": payload.bio,
@@ -1325,6 +1338,20 @@ async def coach_promo_studio_delete_photo(user: AuthUser = Depends(current_user)
     return await delete_coach_promo_photo(user.id)
 
 
+def split_service_location(payload: ServiceCreateRequest) -> tuple[dict[str, Any], dict[str, Any]]:
+    service_data = payload.model_dump(mode="json")
+    point = service_data.pop("private_point") or {}
+    private_location = {
+        "latitude": point.get("latitude"),
+        "longitude": point.get("longitude"),
+        "address_line": service_data.pop("private_address_line"),
+        "locality": service_data.pop("private_locality"),
+        "postal_code": service_data.pop("private_postal_code"),
+        "instructions": service_data.pop("private_location_instructions"),
+    }
+    return service_data, private_location
+
+
 @app.post("/api/v1/coach/services", tags=["coach"])
 async def create_service(payload: ServiceCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     profiles = await db.select(
@@ -1339,13 +1366,7 @@ async def create_service(payload: ServiceCreateRequest, user: AuthUser = Depends
         cfg = await get_group_session_settings(db)
         validate_coach_group_cutoffs(payload.group_min_check_hours, payload.group_final_confirm_hours, cfg)
 
-    service_data = payload.model_dump(mode="json")
-    private_location = {
-        "address_line": service_data.pop("private_address_line"),
-        "locality": service_data.pop("private_locality"),
-        "postal_code": service_data.pop("private_postal_code"),
-        "instructions": service_data.pop("private_location_instructions"),
-    }
+    service_data, private_location = split_service_location(payload)
     # Keep single sessions, flexible packs and legacy fixed series compatible
     # until the optional flexible-schedule migration is deployed remotely.
     if payload.recurring_schedule_mode == "fixed":
@@ -1376,14 +1397,8 @@ async def update_service(service_id: str, payload: ServiceCreateRequest, user: A
     if payload.service_format == "group":
         cfg = await get_group_session_settings(db)
         validate_coach_group_cutoffs(payload.group_min_check_hours, payload.group_final_confirm_hours, cfg)
-    service_data = payload.model_dump(mode="json")
-    private_location = {
-        "address_line": service_data.pop("private_address_line"),
-        "locality": service_data.pop("private_locality"),
-        "postal_code": service_data.pop("private_postal_code"),
-        "instructions": service_data.pop("private_location_instructions"),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    service_data, private_location = split_service_location(payload)
+    private_location["updated_at"] = datetime.now(timezone.utc).isoformat()
     if payload.recurring_schedule_mode == "fixed":
         service_data.pop("recurring_schedule_mode", None)
     rows = await db.update(
@@ -1573,11 +1588,25 @@ async def my_availability(user: AuthUser = Depends(current_user)) -> dict[str, l
     }
 
 
+async def enrich_session_details(rows: list[dict[str, Any]]) -> None:
+    # Only use bookings already scoped to one of the participants.
+    ids = [row["id"] for row in rows if row["status"] in {"confirmed", "completed"}]
+    locations = {}
+    for offset in range(0, len(ids), 80):
+        batch = await db.select("booking_private_locations", booking_id=f"in.({','.join(ids[offset:offset+80])})")
+        locations.update({item["booking_id"]: item for item in batch})
+    for row in rows:
+        row["private_location"] = locations.get(row["id"])
+        if row.get("coach_services"):
+            attach_service_cover_urls(row["coach_services"])
+
+
 @app.get("/api/v1/coach/calendar", tags=["coach"])
 async def coach_calendar(
     date_from: datetime = Query(alias="from"),
     date_to: datetime = Query(alias="to"),
     user: AuthUser = Depends(current_user),
+    background: BackgroundTasks = None,
 ) -> dict[str, list[dict[str, Any]]]:
     if date_to <= date_from:
         raise HTTPException(422, "El final del calendario debe ser posterior al inicio")
@@ -1585,7 +1614,7 @@ async def coach_calendar(
         raise HTTPException(422, "El rango del calendario no puede superar 62 días")
     calendar_bookings = await db.select(
         "bookings",
-        select="*,coach_services(name,description,duration_minutes,mode,service_format),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+        select="*,coach_services(name,description,duration_minutes,mode,service_format,location_policy,public_area_label,cover_image_path,cover_thumb_path),booking_reschedule_requests(*),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
         coach_id=f"eq.{user.id}",
         starts_at=f"lt.{date_to.isoformat()}",
         ends_at=f"gt.{date_from.isoformat()}",
@@ -1593,14 +1622,17 @@ async def coach_calendar(
     )
     pending_calendar_ids = [item["id"] for item in calendar_bookings if item.get("status") == "pending_payment"]
     if pending_calendar_ids and await reconcile_pending_booking_checkouts(pending_calendar_ids, database=db):
+        if background:
+            background.add_task(process_communication_queue)
         calendar_bookings = await db.select(
             "bookings",
-            select="*,coach_services(name,description,duration_minutes,mode,service_format),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+            select="*,coach_services(name,description,duration_minutes,mode,service_format,location_policy,public_area_label,cover_image_path,cover_thumb_path),booking_reschedule_requests(*),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
             coach_id=f"eq.{user.id}",
             starts_at=f"lt.{date_to.isoformat()}",
             ends_at=f"gt.{date_from.isoformat()}",
             order="starts_at.asc",
         )
+    await enrich_session_details(calendar_bookings)
     return {
         "bookings": calendar_bookings,
         "exceptions": await db.select(
@@ -1904,6 +1936,7 @@ async def book_with_package(
 
 @app.get("/api/v1/bookings", tags=["bookings"])
 async def bookings(
+    background: BackgroundTasks,
     perspective: Literal["consumer", "coach", "all"] = Query(default="all"),
     user: AuthUser = Depends(current_user),
 ) -> list[dict[str, Any]]:
@@ -1916,7 +1949,7 @@ async def bookings(
         if perspective == "coach"
         else {"or_": f"(consumer_id.eq.{user.id},coach_id.eq.{user.id})"}
     )
-    bookings_select = "*,payments(promo_credit_cents,coach_commission_credit_cents,settlement_mode,transfer_status,stripe_fee_loss_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label,service_format,min_participants,max_participants),group_sessions(id,status,min_participants,max_participants,min_check_at,final_confirm_at,coach_decision,video_url),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)"
+    bookings_select = "*,payments(promo_credit_cents,coach_commission_credit_cents,settlement_mode,transfer_status,stripe_fee_loss_cents),coach_services(name,description,duration_minutes,mode,location_policy,public_area_label,cover_image_path,cover_thumb_path,service_format,min_participants,max_participants),group_sessions(id,status,min_participants,max_participants,min_check_at,final_confirm_at,coach_decision,video_url),coach_profiles(headline,profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at),booking_reschedule_requests(*)"
     rows = await db.select(
         "bookings",
         select=bookings_select,
@@ -1925,23 +1958,21 @@ async def bookings(
     )
     pending_ids = [item["id"] for item in rows if item.get("status") == "pending_payment"]
     if pending_ids and await reconcile_pending_booking_checkouts(pending_ids, database=db):
+        background.add_task(process_communication_queue)
         rows = await db.select(
             "bookings",
             select=bookings_select,
             **role_filter,
             order="starts_at.desc",
         )
-    confirmed_ids = [item["id"] for item in rows if item["status"] == "confirmed"]
-    locations = await db.select("booking_private_locations", booking_id=f"in.({','.join(confirmed_ids)})") if confirmed_ids else []
-    locations_by_booking = {item["booking_id"]: item for item in locations}
-    for item in rows:
-        item["private_location"] = locations_by_booking.get(item["id"])
+    await enrich_session_details(rows)
     return rows
 
 
 @app.post("/api/v1/bookings/{booking_id}/sync-checkout", tags=["payments"])
 async def sync_booking_checkout(
     booking_id: UUID,
+    background: BackgroundTasks,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     found = await db.select("bookings", select="id,consumer_id,coach_id,status", id=f"eq.{booking_id}", limit="1")
@@ -1953,6 +1984,8 @@ async def sync_booking_checkout(
     reconciled = 0
     if booking.get("status") == "pending_payment":
         reconciled = await reconcile_pending_booking_checkouts([str(booking_id)], database=db)
+    if reconciled:
+        background.add_task(process_communication_queue)
     refreshed = await db.select("bookings", select="id,status", id=f"eq.{booking_id}", limit="1")
     return {"booking_id": str(booking_id), "status": refreshed[0]["status"] if refreshed else booking["status"], "reconciled": reconciled > 0}
 
@@ -1972,11 +2005,12 @@ async def pending_feedback(
     )
     rows = await db.select(
         "bookings",
-        select="*,coach_services(name,description,duration_minutes,mode),coach_profiles(profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
+        select="*,coach_services(name,description,duration_minutes,mode,public_area_label,cover_image_path,cover_thumb_path),coach_profiles(profiles(display_name)),profiles:profiles!bookings_consumer_id_fkey(display_name),session_reports(id,author_id,outcome,circumstances,note),reviews(id,author_id,revealed_at)",
         status="in.(completed,disputed)",
         **role_filter,
         order="ends_at.desc",
     )
+    await enrich_session_details(rows)
     now = datetime.now(timezone.utc)
     items: list[dict[str, Any]] = []
     for booking in rows:
@@ -2117,6 +2151,8 @@ async def confirm_booking_location(
     booking = rows[0]
     if booking["status"] != "confirmed":
         raise HTTPException(409, "La ubicación exacta solo se confirma en reservas confirmadas")
+    if datetime.fromisoformat(booking["starts_at"]) <= datetime.now(timezone.utc):
+        raise HTTPException(409, "La sesión ya ha empezado")
     if (booking.get("coach_services") or {}).get("mode") == "online":
         raise HTTPException(409, "Una sesión online no necesita ubicación física")
     location = await db.upsert(
@@ -2219,13 +2255,17 @@ async def decide_booking_reschedule(
 async def report_booking_outcome(
     booking_id: str,
     payload: SessionReportRequest,
+    background: BackgroundTasks,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
-    await advance_training_lifecycle()
     rows = await db.select("bookings", id=f"eq.{booking_id}")
     if not rows or user.id not in {rows[0]["consumer_id"], rows[0]["coach_id"]}:
         raise HTTPException(404, "Reserva no encontrada")
     booking = rows[0]
+    if booking["status"] not in {"completed", "disputed"}:
+        await advance_training_lifecycle()
+        rows = await db.select("bookings", id=f"eq.{booking_id}")
+        booking = rows[0] if rows else booking
     if booking["status"] not in {"completed", "disputed"}:
         raise HTTPException(409, "Podrás confirmar el resultado cuando termine la sesión")
     if booking.get("outcome_finalized_at"):
@@ -2247,7 +2287,7 @@ async def report_booking_outcome(
         f"booking.outcome_required:{booking_id}:{report['id']}", actor_id=user.id,
         payload={"recipient_ids": [recipient_id]},
     )
-    await process_communication_queue()
+    background.add_task(process_communication_queue)
     if payload.outcome not in {"attended", "attended_with_issues"}:
         await mark_feedback_notification_read(booking_id, user.id)
     await advance_training_lifecycle()
@@ -2394,24 +2434,40 @@ async def coach_booking_requests(user: AuthUser = Depends(current_user)) -> list
     await advance_training_lifecycle()
     rows = await db.select(
         "booking_requests",
-        select="*,bookings(starts_at,ends_at,coach_services(name,price_cents)),booking_packages(total_sessions,offer_type,coach_services(name,price_cents))",
+        select=(
+            "*,bookings(id,coach_id,consumer_id,service_id,starts_at,ends_at,status,amount_cents,"
+            "notes,video_url,meeting_provider,outcome_status,outcome_finalized_at,request_expires_at,"
+            "coach_services(name,description,duration_minutes,mode,price_cents,public_area_label,"
+            "cover_image_path,cover_thumb_path),"
+            "session_reports(id,author_id,outcome,circumstances,note),"
+            "reviews(id,author_id,revealed_at),booking_reschedule_requests(*)),"
+            "booking_packages(total_sessions,offer_type,coach_services(name,price_cents))"
+        ),
         coach_id=f"eq.{user.id}", order="created_at.desc",
     )
     consumer_ids = sorted({row["consumer_id"] for row in rows})
     booking_ids = sorted({row["booking_id"] for row in rows if row.get("booking_id")})
     package_ids = sorted({row["package_id"] for row in rows if row.get("package_id")})
-    profiles, summaries, rewards, booking_payments, package_payments = await asyncio.gather(
+    linked_bookings = [
+        row["bookings"] for row in rows
+        if isinstance(row.get("bookings"), dict) and row["bookings"].get("id") and row["bookings"].get("status")
+    ]
+    profiles, summaries, rewards, booking_payments, package_payments, _ = await asyncio.gather(
         db.select("profiles", select="id,display_name,avatar_url", id=f"in.({','.join(consumer_ids)})") if consumer_ids else asyncio.sleep(0, result=[]),
         db.select("reputation_summaries", profile_id=f"in.({','.join(consumer_ids)})") if consumer_ids else asyncio.sleep(0, result=[]),
         db.select("client_rewards", consumer_id=f"in.({','.join(consumer_ids)})") if consumer_ids else asyncio.sleep(0, result=[]),
         db.select("payments", select="booking_id,amount_cents,platform_fee_cents,platform_fee_rate_bps,client_reward_tier", booking_id=f"in.({','.join(booking_ids)})") if booking_ids else asyncio.sleep(0, result=[]),
         db.select("payments", select="package_id,amount_cents,platform_fee_cents,platform_fee_rate_bps,client_reward_tier", package_id=f"in.({','.join(package_ids)})") if package_ids else asyncio.sleep(0, result=[]),
+        enrich_session_details(linked_bookings) if linked_bookings else asyncio.sleep(0, result=None),
     )
     profiles_by_id = {item["id"]: item for item in profiles}
     summaries_by_id = {item["profile_id"]: item for item in summaries}
     rewards_by_id = {item["consumer_id"]: item for item in rewards}
     payments_by_booking = {item["booking_id"]: item for item in booking_payments}
     payments_by_package = {item["package_id"]: item for item in package_payments}
+    for row in rows:
+        if isinstance(row.get("bookings"), dict):
+            row["bookings"]["profiles"] = profiles_by_id.get(row["consumer_id"])
     return [{
         **row,
         "client": profiles_by_id.get(row["consumer_id"]),
@@ -2539,6 +2595,19 @@ async def conversations(user: AuthUser = Depends(current_user)) -> list[dict[str
 @app.post("/api/v1/conversations", tags=["chat"])
 async def create_conversation(payload: ConversationCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     await assert_user_capability(user.id, "messaging", db)
+    if payload.consumer_id:
+        if payload.consumer_id == user.id:
+            raise HTTPException(409, "No puedes abrir una conversación contigo mismo")
+        await assert_not_blocked(user.id, payload.consumer_id)
+        existing_convs, bookings_rel, requests_rel = await asyncio.gather(
+            db.select("conversations", select="id", coach_id=f"eq.{user.id}", consumer_id=f"eq.{payload.consumer_id}", limit="1"),
+            db.select("bookings", select="id", coach_id=f"eq.{user.id}", consumer_id=f"eq.{payload.consumer_id}", limit="1"),
+            db.select("booking_requests", select="id", coach_id=f"eq.{user.id}", consumer_id=f"eq.{payload.consumer_id}", limit="1"),
+        )
+        if not (existing_convs or bookings_rel or requests_rel):
+            raise HTTPException(403, "Solo puedes iniciar conversación con clientes que tengan una reserva o solicitud contigo")
+        return await db.upsert("conversations", {"consumer_id": payload.consumer_id, "coach_id": user.id}, "consumer_id,coach_id")
+    assert payload.coach_id
     await assert_not_blocked(user.id, payload.coach_id)
     coaches = await db.select("coach_profiles", user_id=f"eq.{payload.coach_id}", verification_status="eq.verified")
     if not coaches:
@@ -2671,6 +2740,14 @@ async def send_message(
 ) -> dict[str, Any]:
     conversation = await assert_participant(conversation_id, user.id)
     other_user_id = conversation["coach_id"] if conversation["consumer_id"] == user.id else conversation["consumer_id"]
+    if payload.service_id:
+        if user.id != conversation["coach_id"]:
+            raise HTTPException(403, "Solo el entrenador puede adjuntar entrenamientos")
+        offers = await db.select("coach_services", select="id,name", id=f"eq.{payload.service_id}",
+                                 coach_id=f"eq.{user.id}", active="eq.true", limit="1")
+        if not offers:
+            raise HTTPException(404, "El entrenamiento ya no está disponible")
+        payload.body = offers[0]["name"]
     if payload.attachment_path and not payload.attachment_path.startswith(f"{conversation_id}/{user.id}/"):
         raise HTTPException(422, "La ruta del adjunto no pertenece a esta conversación")
     # These checks are independent. Running them together removes two network
@@ -2683,6 +2760,8 @@ async def send_message(
     )
     message = {"conversation_id": conversation_id, "sender_id": user.id,
                "body": payload.body, "attachment_path": payload.attachment_path}
+    if payload.service_id:
+        message["service_id"] = str(payload.service_id)
     if payload.client_id:
         message_id = str(payload.client_id)
         rows = await db.request(
@@ -3048,7 +3127,7 @@ async def stripe_webhook(request: Request, background: BackgroundTasks) -> dict[
                         database=db,
                     )
                     await publish_event(
-                        "booking.confirmed", "booking", booking_id, f"booking.confirmed:stripe:{event_id}",
+                        "booking.confirmed", "booking", booking_id, f"booking.confirmed:{booking_id}",
                         actor_id=bookings_found[0]["consumer_id"], payload={"stripe_event_id": event_id},
                     )
         elif package_id:

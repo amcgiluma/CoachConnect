@@ -167,3 +167,25 @@ describe('ServiceWizard', () => {
     expect(screen.getByRole('region', { name: 'Resumen de la oferta' })).toBeInTheDocument()
   })
 })
+
+it('saves a custom period with one excluded week when editing', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-04T10:00:00'))
+  try {
+    const submit = vi.fn()
+    render(<ServiceWizard groups={sampleGroups} editing={{
+      id: 'svc-2', category_id: 'sub-musc', name: 'Fuerza', description: 'Entrenamiento',
+      mode: 'online', duration_minutes: 60, price_cents: 3000, package_size: 1,
+      offer_type: 'single', booking_mode: 'instant',
+    }} busy={false} canCancel onCancel={vi.fn()} onSubmit={submit} />)
+    fireEvent.click(screen.getByRole('button', { name: /horario y reglas/i }))
+    fireEvent.change(screen.getByLabelText(/Hasta cuándo se puede reservar/), { target: { value: 'custom' } })
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2029-01-04' } })
+    fireEvent.click(screen.getByText('Excluir semanas'))
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      booking_start_date: '2027-01-04', booking_end_date: '2029-01-04', excluded_weeks: ['2027-01-11'],
+    })
+  } finally { vi.useRealTimers() }
+})

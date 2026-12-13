@@ -6,6 +6,7 @@ export type ChatMessage = {
   conversation_id: string
   sender_id: string
   body: string
+  service_id?: string | null
   attachment_path?: string | null
   created_at: string
   delivered_at?: string | null

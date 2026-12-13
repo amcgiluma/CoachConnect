@@ -151,3 +151,13 @@ def test_resend_bounce_webhook_is_verified_and_suppresses_email(monkeypatch) -> 
     assert database.suppression == {
         "user_id": "consumer-1", "reason": "hard_bounce", "provider_event_id": webhook_id,
     }
+
+
+def test_confirmation_links_each_participant_to_their_session():
+    event = {"kind": "booking.confirmed", "aggregate_type": "booking", "aggregate_id": "booking-1"}
+    coach = communications._event_copy(event, booking_context(), "coach-1", "es")
+    client = communications._event_copy(event, booking_context(), "consumer-1", "es")
+    assert coach["title"] == "Nueva reserva"
+    assert "Ana" in coach["intro"] and "Fuerza inicial" in coach["intro"]
+    assert coach["action_url"] == "/profesional?tab=availability&booking=booking-1"
+    assert client["action_url"] == "/reservas?booking=booking-1"

@@ -206,7 +206,10 @@ describe('CoachConnect', () => {
     const result = await screen.findByRole('link', { name: /fuerza con marcos/i })
     const sessionId = new URLSearchParams(window.location.search).get('sid')
     expect(sessionId).toMatch(/^[a-f0-9]{32}$/)
-    fireEvent.click(screen.getByRole('button', { name: 'Online' }))
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).endsWith('/matching/search'))).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }))
+    fireEvent.change(screen.getByLabelText('Modalidad'), { target: { value: 'Online' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar filtros' }))
     expect(new URLSearchParams(window.location.search).get('sid')).toBe(sessionId)
     fireEvent.click(result)
     const back = await screen.findByRole('link', { name: /volver a resultados/i })
@@ -427,4 +430,54 @@ describe('CoachConnect', () => {
     // When <= limit, returns all untouched
     expect(selectVariedReviews(sample.slice(0, 2), 3).map((r) => r.id)).toEqual(['r1', 'r2'])
   })
+})
+
+it('returns from results to the language question with the selected discipline', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true, json: async () => ({ items: [], relaxed_filter: null }),
+  } as Response)
+  window.history.pushState({}, '', '/buscar?category=martial&subcategory=Boxeo&mode=Online&language=Francés')
+  render(<App />)
+  fireEvent.click((await screen.findAllByRole('link', { name: /cambiar búsqueda/i }))[0])
+  expect(await screen.findByText('¿En qué idioma prefieres entrenar?')).toBeVisible()
+  expect(screen.getByText('Boxeo')).toBeInTheDocument()
+  expect(screen.getByLabelText('Idioma de entrenamiento')).toHaveValue('Francés')
+  fireEvent.click(screen.getByRole('button', { name: 'Atrás' }))
+  expect(screen.getByText(/qué presupuesto tienes/i)).toBeVisible()
+})
+
+it('keeps the weekly grid compact and opens every simultaneous booking on the day', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-05T10:00:00'))
+  const bookings = Array.from({ length: 5 }, (_, i) => ({
+    id: 'b' + i, starts_at: '2027-01-05T11:00:00', ends_at: '2027-01-05T12:00:00',
+    status: 'confirmed', amount_cents: 3000, coach_services: { name: 'Fuerza ' + i },
+  }))
+  const select = vi.fn()
+  render(<SessionCalendar perspective="coach" bookings={bookings} onSelect={select} />)
+  expect(screen.getAllByRole('button', { name: /ver detalles de fuerza/i })).toHaveLength(3)
+  fireEvent.click(screen.getByRole('button', { name: /ver las 5 entradas/i }))
+  expect(screen.getAllByRole('button', { name: /ver detalles de fuerza/i })).toHaveLength(5)
+  fireEvent.click(screen.getByRole('button', { name: /ver detalles de fuerza 4/i }))
+  expect(select).toHaveBeenCalledWith(bookings[4])
+})
+
+it('allows the coach to agree on a place within 24 hours without reopening rescheduling', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-05T10:00:00'))
+  const booking = {
+    id: 'today', starts_at: '2027-01-05T11:00:00', ends_at: '2027-01-05T12:00:00', amount_cents: 2000,
+    status: 'confirmed', coach_services: { name: 'Fuerza', mode: 'presencial' as const, cover_url: '/fuerza.jpg' },
+    private_location: { address_line: 'Calle Mayor 3', locality: 'Madrid' },
+  }
+  const { rerender } = render(<BookingDetailsDialog booking={booking} perspective="coach" onClose={vi.fn()} />)
+  expect(screen.getByText(/Próxima sesión/)).toBeVisible()
+  expect(document.querySelector('img.session-cover')).toHaveAttribute('src', '/fuerza.jpg')
+  expect(screen.queryByText('Proponer cambio')).toBeNull()
+  fireEvent.click(screen.getByText('Editar lugar'))
+  expect(screen.getByLabelText('Dirección exacta')).toHaveValue('Calle Mayor 3')
+  vi.setSystemTime(new Date('2027-01-05T13:00:00'))
+  rerender(<BookingDetailsDialog booking={booking} perspective="coach" onClose={vi.fn()} />)
+  expect(screen.getByText(/Sesión pasada/)).toBeVisible()
+  expect(screen.queryByText('Guardar lugar')).toBeNull()
 })

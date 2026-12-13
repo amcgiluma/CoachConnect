@@ -809,6 +809,7 @@ export type Database = {
       }
       coach_profiles: {
         Row: {
+          public_venue: Json | null
           bio: string
           city: string | null
           created_at: string
@@ -835,6 +836,7 @@ export type Database = {
           years_experience: number
         }
         Insert: {
+          public_venue?: Json | null
           bio?: string
           city?: string | null
           created_at?: string
@@ -861,6 +863,7 @@ export type Database = {
           years_experience?: number
         }
         Update: {
+          public_venue?: Json | null
           bio?: string
           city?: string | null
           created_at?: string
@@ -940,6 +943,11 @@ export type Database = {
       }
       coach_services: {
         Row: {
+          booking_start_date: string | null
+          booking_end_date: string | null
+          excluded_weeks: string[]
+          public_area: Json | null
+          public_city: string | null
           acceptance_window_hours: number
           active: boolean
           available_end_time: string
@@ -965,6 +973,11 @@ export type Database = {
           request_booking_notice_minutes: number
         }
         Insert: {
+          booking_start_date?: string | null
+          booking_end_date?: string | null
+          excluded_weeks?: string[]
+          public_area?: Json | null
+          public_city?: string | null
           acceptance_window_hours?: number
           active?: boolean
           available_end_time?: string
@@ -990,6 +1003,11 @@ export type Database = {
           request_booking_notice_minutes?: number
         }
         Update: {
+          booking_start_date?: string | null
+          booking_end_date?: string | null
+          excluded_weeks?: string[]
+          public_area?: Json | null
+          public_city?: string | null
           acceptance_window_hours?: number
           active?: boolean
           available_end_time?: string
@@ -1454,6 +1472,7 @@ export type Database = {
       }
       messages: {
         Row: {
+          service_id: string | null
           attachment_path: string | null
           body: string
           conversation_id: string
@@ -1464,6 +1483,7 @@ export type Database = {
           sender_id: string
         }
         Insert: {
+          service_id?: string | null
           attachment_path?: string | null
           body?: string
           conversation_id: string
@@ -1474,6 +1494,7 @@ export type Database = {
           sender_id: string
         }
         Update: {
+          service_id?: string | null
           attachment_path?: string | null
           body?: string
           conversation_id?: string
@@ -1489,6 +1510,13 @@ export type Database = {
             columns: ["conversation_id"]
             isOneToOne: false
             referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_service_id_fkey"
+            columns: ["service_id"]
+            isOneToOne: false
+            referencedRelation: "coach_services"
             referencedColumns: ["id"]
           },
           {

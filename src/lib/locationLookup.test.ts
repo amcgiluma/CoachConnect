@@ -18,3 +18,19 @@ it('separates nearby streets in the search cache but keeps the municipality', ()
   const keys = places.map(place => searchCacheKey({ city: place.value, near: place.point, category: 'fitness', languages: [] }))
   expect(keys[0]).not.toBe(keys[1])
 })
+
+it('keeps the house number and precise point for an exact meeting place', () => {
+  const building = {
+    properties: { countrycode: 'ES', osm_key: 'building', type: 'house', street: 'Calle Larios', housenumber: '4', city: 'Málaga' },
+    geometry: { coordinates: [-4.421556, 36.719409] as [number, number] },
+  }
+  expect(toLocationSuggestions([building])).toEqual([])
+  expect(toLocationSuggestions([building], true, true)[0]).toMatchObject({
+    name: 'Calle Larios 4', value: 'Málaga', point: { latitude: 36.719409, longitude: -4.421556 },
+  })
+})
+
+it('stores different search results for different radii', () => {
+  const payload = { category: 'fitness', near: { latitude: 36.7, longitude: -4.4 }, languages: ['es'] }
+  expect(searchCacheKey({ ...payload, radius_km: 5 })).not.toEqual(searchCacheKey({ ...payload, radius_km: 20 }))
+})
