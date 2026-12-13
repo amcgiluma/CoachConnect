@@ -141,7 +141,7 @@ export function AvailabilityCalendar({ slots, value, values, selectionLimit, onC
           </ul>
         )}
       </>
-    ) : value && selectedValueDay && <p className="selection-progress" role="status">Horario elegido. {selectedTimeLabel(value)}</p>}
+    ) : null}
     {view === 'week' ? <div className="availability-days" role="list" aria-label="Fechas con disponibilidad">
       {visibleDays.length ? visibleDays.map((day) => <button
         type="button"

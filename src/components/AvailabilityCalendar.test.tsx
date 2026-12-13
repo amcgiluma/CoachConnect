@@ -73,17 +73,20 @@ describe('AvailabilityCalendar', () => {
     expect(screen.getByRole('button', { name: '17:30' })).toBeInTheDocument()
   })
 
-  it('keeps the chosen time when visiting another date and an empty week', () => {
+  it('keeps the chosen time when visiting another date and an empty week without showing a redundant status banner', () => {
     const onChange = vi.fn()
     render(<AvailabilityCalendar slots={slots} value={slots[0].starts_at} onChange={onChange} />)
 
+    expect(screen.queryByText(/Horario elegido/i)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /mié 5 1/ }))
-    expect(screen.getByRole('status')).toHaveTextContent('lunes, 3 de agosto a las 08:00')
     expect(onChange).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Periodo siguiente' }))
     expect(screen.getByText(/no hay huecos esta semana/i)).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('08:00')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Periodo anterior' }))
+    fireEvent.click(screen.getByRole('button', { name: /lun 3 2/i }))
+    expect(screen.getByRole('button', { name: '08:00' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('supports selecting several dates for a flexible plan', () => {

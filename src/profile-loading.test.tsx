@@ -340,7 +340,7 @@ describe('profile loading transitions', () => {
     expect(screen.getByText('Marta Entrenadora')).toBeInTheDocument()
     expect(screen.queryByText('Preparando tu resumen')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Perfil' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mi perfil' }))
     expect(screen.getByLabelText('Nombre visible')).toHaveValue('Marta Entrenadora')
     expect(screen.queryByText('Cargando tu perfil')).not.toBeInTheDocument()
   })
@@ -378,7 +378,8 @@ describe('profile loading transitions', () => {
     const serviceStep = screen.getByText('Añade un servicio con precio')
     expect(agendaStep.compareDocumentPosition(serviceStep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Servicios' }))
+    fireEvent.click(screen.getByRole('button', { name: /entrenamientos/i }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: /subsecciones de entrenamientos/i })).getByRole('button', { name: 'Servicios' }))
     expect(screen.getByRole('heading', { name: 'Configura tu agenda' })).toBeVisible()
     fireEvent.click(screen.getByRole('link', { name: 'Ir a Agenda' }))
     fireEvent.click(screen.getByRole('button', { name: 'Guardar disponibilidad' }))
@@ -387,7 +388,7 @@ describe('profile loading transitions', () => {
       '/api/v1/coach/availability',
       expect.objectContaining({ method: 'PUT' }),
     ))
-    fireEvent.click(screen.getByRole('button', { name: 'Servicios' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: /subsecciones de entrenamientos/i })).getByRole('button', { name: 'Servicios' }))
     expect(await screen.findByRole('heading', { name: 'Servicios y precios' })).toBeVisible()
   })
 
@@ -419,15 +420,28 @@ describe('profile loading transitions', () => {
 
     const proNav = screen.getByRole('navigation', { name: /secciones del panel profesional/i })
 
-    // Switch to Solicitudes — instant, no LoadingBlock, Spanish status label
-    fireEvent.click(within(proNav).getByRole('button', { name: /solicitudes/i }))
+    // Open Entrenamientos -> Solicitudes (default subtab) — instant, no LoadingBlock, Spanish status label
+    fireEvent.click(within(proNav).getByRole('button', { name: /entrenamientos/i }))
     expect(screen.queryByText('Cargando solicitudes')).not.toBeInTheDocument()
     expect(screen.getByText('Carlos Ruiz')).toBeInTheDocument()
     expect(screen.getByText('Pendiente de respuesta')).toBeInTheDocument()
     expect(screen.queryByText('awaiting coach')).not.toBeInTheDocument()
 
-    // Switch to Valoraciones — instant, Spanish dimensions, inline reply composer (no window.prompt)
-    fireEvent.click(within(proNav).getByRole('button', { name: /valoraciones/i }))
+    // Switch to Servicios inside Entrenamientos via top horizontal subtabs — instant, no LoadingBlock
+    const trainingsSubtabs = screen.getByRole('navigation', { name: /subsecciones de entrenamientos/i })
+    fireEvent.click(within(trainingsSubtabs).getByRole('button', { name: /servicios/i }))
+    expect(screen.queryByText('Cargando tus servicios')).not.toBeInTheDocument()
+    expect(screen.getByText('Sesión de fuerza')).toBeInTheDocument()
+
+    // Switch to Agenda inside Entrenamientos — instant, no calendar LoadingBlock
+    fireEvent.click(within(trainingsSubtabs).getByRole('button', { name: /agenda/i }))
+    expect(screen.queryByText('Cargando el calendario')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /agenda profesional/i })).toBeInTheDocument()
+
+    // Open Mi crecimiento -> Valoraciones via horizontal subtabs — instant, Spanish dimensions, inline reply composer
+    fireEvent.click(within(proNav).getByRole('button', { name: /mi crecimiento/i }))
+    const growthSubtabs = screen.getByRole('navigation', { name: /subsecciones de mi crecimiento/i })
+    fireEvent.click(within(growthSubtabs).getByRole('button', { name: /valoraciones/i }))
     expect(screen.queryByText('Calculando tu reputación')).not.toBeInTheDocument()
     expect(screen.getByText('Laura Pérez')).toBeInTheDocument()
     expect(screen.getByText(/puntualidad:/i)).toBeInTheDocument()
@@ -435,23 +449,17 @@ describe('profile loading transitions', () => {
     fireEvent.click(screen.getByRole('button', { name: /responder públicamente/i }))
     expect(screen.getByLabelText(/tu respuesta pública/i)).toBeInTheDocument()
 
-    // Switch to Servicios — instant, no LoadingBlock
-    fireEvent.click(within(proNav).getByRole('button', { name: /servicios/i }))
-    expect(screen.queryByText('Cargando tus servicios')).not.toBeInTheDocument()
-    expect(screen.getByText('Sesión de fuerza')).toBeInTheDocument()
-
-    // Switch to Agenda — instant, no calendar LoadingBlock
-    fireEvent.click(within(proNav).getByRole('button', { name: /agenda/i }))
-    expect(screen.queryByText('Cargando el calendario')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /agenda profesional/i })).toBeInTheDocument()
-
-    // Switch to Validación — instant, no LoadingBlock
-    fireEvent.click(within(proNav).getByRole('button', { name: /validación/i }))
+    // Open Mi perfil -> Verificación via horizontal subtabs — instant, no LoadingBlock
+    fireEvent.click(within(proNav).getByRole('button', { name: /mi perfil/i }))
+    const profileSubtabs = screen.getByRole('navigation', { name: /subsecciones de mi perfil/i })
+    fireEvent.click(within(profileSubtabs).getByRole('button', { name: /verificación/i }))
     expect(screen.queryByText('Consultando tu validación')).not.toBeInTheDocument()
     expect(screen.getByText('Validación completada')).toBeInTheDocument()
 
-    // Switch to Pagos y vídeo — instant
-    fireEvent.click(within(proNav).getByRole('button', { name: /pagos y vídeo/i }))
+    // Open Pagos -> Cuenta de cobro via horizontal subtabs — instant
+    fireEvent.click(within(proNav).getByRole('button', { name: /^pagos/i }))
+    const paymentsSubtabs = screen.getByRole('navigation', { name: /subsecciones de pagos/i })
+    fireEvent.click(within(paymentsSubtabs).getByRole('button', { name: /cuenta de cobro/i }))
     expect(screen.getByText('Stripe Connect')).toBeInTheDocument()
   })
 
@@ -573,4 +581,84 @@ it('summarizes unread coach bookings and lets the coach expand reviews beyond th
   expect(screen.getAllByText('Valorar cliente')).toHaveLength(5)
   fireEvent.click(screen.getByText('Ver menos'))
   expect(screen.getAllByText('Valorar cliente')).toHaveLength(3)
+})
+
+
+it('shows upcoming and past trainings at a glance inside ProOverview', async () => {
+  window.history.replaceState(null, '', '/profesional')
+  apiMock.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta', role: 'coach' }
+    if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', verification_status: 'verified', availability_rules: [{}] }
+    if (path === '/api/v1/coach/services') return [{ id: 's-1', name: 'Fuerza' }]
+    if (path === '/api/v1/bookings?perspective=coach') return [
+      {
+        id: 'b-upcoming', status: 'confirmed', amount_cents: 3500,
+        starts_at: '2027-05-10T10:00:00Z', ends_at: '2027-05-10T11:00:00Z',
+        profiles: { display_name: 'Sofía' }, coach_services: { name: 'Fuerza funcional', mode: 'online' },
+      },
+      {
+        id: 'b-past', status: 'completed', amount_cents: 3500,
+        starts_at: '2026-01-10T10:00:00Z', ends_at: '2026-01-10T11:00:00Z',
+        profiles: { display_name: 'Pablo' }, coach_services: { name: 'Movilidad', mode: 'presencial' },
+      },
+    ]
+    return []
+  })
+  render(<App />)
+  expect(await screen.findByText('Próximos entrenamientos')).toBeInTheDocument()
+  expect(screen.getByText('Entrenamientos pasados')).toBeInTheDocument()
+  expect(screen.getByText('Fuerza funcional')).toBeInTheDocument()
+  expect(screen.getByText('Movilidad')).toBeInTheDocument()
+})
+
+it('paginates coach training history with filters and shows coach incidents under Mi perfil', async () => {
+  window.history.replaceState(null, '', '/profesional?tab=history')
+  const bookings = Array.from({ length: 8 }, (_, idx) => ({
+    id: `hist-${idx + 1}`,
+    status: idx % 2 === 0 ? 'completed' : 'cancelled',
+    amount_cents: 3000,
+    starts_at: new Date(Date.UTC(2026, 0, idx + 1, 10, 0)).toISOString(),
+    ends_at: new Date(Date.UTC(2026, 0, idx + 1, 11, 0)).toISOString(),
+    profiles: { display_name: `Cliente ${idx + 1}` },
+    coach_services: { name: `Sesión ${idx + 1}`, mode: 'online' },
+  }))
+  apiMock.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/me') return { id: 'coach-1', display_name: 'Marta', role: 'coach' }
+    if (path === '/api/v1/coach/profile') return { user_id: 'coach-1', verification_status: 'verified', availability_rules: [{}] }
+    if (path === '/api/v1/coach/services') return [{ id: 's-1', name: 'Fuerza' }]
+    if (path === '/api/v1/bookings?perspective=coach') return bookings
+    if (path === '/api/v1/me/incidents') {
+      return {
+        reports: [],
+        session_incidents: [
+          {
+            id: 'inc-active',
+            booking_id: 'hist-1',
+            outcome: 'disputed',
+            circumstances: [],
+            note: '',
+            created_at: '2026-12-12T10:00:00Z',
+            booking_status: 'disputed',
+            outcome_status: 'disputed',
+            service_name: 'Pilates individual',
+            counterparty_name: 'Luis Gómez',
+            session_starts_at: '2026-12-11T10:00:00Z',
+            role: 'coach',
+          },
+        ],
+      }
+    }
+    return []
+  })
+  render(<App />)
+  expect(await screen.findByText(/Página 1 de 2/i)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /página siguiente/i }))
+  expect(screen.getByText(/Página 2 de 2/i)).toBeInTheDocument()
+
+  const proNav = screen.getByRole('navigation', { name: /secciones del panel profesional/i })
+  fireEvent.click(within(proNav).getByRole('button', { name: /mi perfil/i }))
+  const profileSubtabs = screen.getByRole('navigation', { name: /subsecciones de mi perfil/i })
+  fireEvent.click(within(profileSubtabs).getByRole('button', { name: /incidencias/i }))
+  expect(await screen.findByText('Pilates individual')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /abrir disputa/i })).toBeInTheDocument()
 })

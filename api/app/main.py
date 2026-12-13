@@ -68,6 +68,9 @@ from .schemas import (
     ConversationCreateRequest,
     CredentialCreateRequest,
     CustomVideoLinkRequest,
+    DisputeAgreementCreateRequest,
+    DisputeAgreementRespondRequest,
+    DisputeMessageCreateRequest,
     GroupScheduleBatchCreateRequest,
     GroupScheduleCreateRequest,
     GroupSeatCheckoutRequest,
@@ -433,7 +436,7 @@ async def my_feedback(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
 
 @app.get("/api/v1/me/incidents", tags=["account"])
 async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]:
-    reports_rows, session_report_rows, disputed_bookings = await asyncio.gather(
+    reports_rows, session_report_rows, active_disputed_bookings, resolved_disputed_bookings = await asyncio.gather(
         history_rows(
             "reports",
             select="id,reported_user_id,conversation_id,reason,details,status,created_at",
@@ -447,17 +450,31 @@ async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]
         ),
         history_rows(
             "bookings",
-            select="id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)",
+            select="id,consumer_id,coach_id,status,outcome_status,starts_at,dispute_opened_at,dispute_deadline_at,dispute_ruling,dispute_resolution_type,dispute_resolution_note,dispute_resolved_at,coach_services(name)",
             or_=f"(consumer_id.eq.{user.id},coach_id.eq.{user.id})",
             status="eq.disputed",
             order="starts_at.desc,id.desc",
         ),
+        history_rows(
+            "bookings",
+            select="id,consumer_id,coach_id,status,outcome_status,starts_at,dispute_opened_at,dispute_deadline_at,dispute_ruling,dispute_resolution_type,dispute_resolution_note,dispute_resolved_at,coach_services(name)",
+            or_=f"(consumer_id.eq.{user.id},coach_id.eq.{user.id})",
+            dispute_resolved_at="not.is.null",
+            order="starts_at.desc,id.desc",
+        ),
     )
+    disputed_map: dict[str, dict[str, Any]] = {}
+    for row in active_disputed_bookings:
+        disputed_map[row["id"]] = row
+    for row in resolved_disputed_bookings:
+        if row.get("dispute_resolved_at") and row["id"] not in disputed_map:
+            disputed_map[row["id"]] = row
+    disputed_bookings = list(disputed_map.values())
     reported_booking_ids = sorted({
         row["booking_id"] for row in session_report_rows if row.get("booking_id")
     } - {row["id"] for row in disputed_bookings})
     extra_bookings = await history_related(
-        "bookings", "id,consumer_id,coach_id,status,outcome_status,starts_at,coach_services(name)", reported_booking_ids,
+        "bookings", "id,consumer_id,coach_id,status,outcome_status,starts_at,dispute_opened_at,dispute_deadline_at,dispute_ruling,dispute_resolution_type,dispute_resolution_note,dispute_resolved_at,coach_services(name)", reported_booking_ids,
     )
     bookings_by_id = {row["id"]: row for row in [*disputed_bookings, *extra_bookings]}
     profile_ids = sorted({
@@ -507,6 +524,12 @@ async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]
             "service_name": service_info.get("name") or "Sesión de entrenamiento",
             "counterparty_name": profiles_by_id.get(counterparty_id) or "Participante",
             "session_starts_at": booking.get("starts_at"),
+            "dispute_deadline_at": booking.get("dispute_deadline_at"),
+            "dispute_resolution_type": booking.get("dispute_resolution_type"),
+            "dispute_ruling": booking.get("dispute_ruling"),
+            "dispute_resolution_note": booking.get("dispute_resolution_note"),
+            "dispute_resolved_at": booking.get("dispute_resolved_at"),
+            "role": "coach" if booking.get("coach_id") == user.id else "consumer",
         })
     for booking in disputed_bookings:
         if booking["id"] in seen_booking_ids:
@@ -521,12 +544,18 @@ async def my_incidents(user: AuthUser = Depends(current_user)) -> dict[str, Any]
             "outcome": booking.get("outcome_status") or "disputed",
             "circumstances": [],
             "note": "",
-            "created_at": booking.get("starts_at"),
+            "created_at": booking.get("dispute_opened_at") or booking.get("starts_at"),
             "booking_status": booking.get("status") or "disputed",
             "outcome_status": booking.get("outcome_status"),
             "service_name": service_info.get("name") or "Sesión de entrenamiento",
             "counterparty_name": profiles_by_id.get(counterparty_id) or "Participante",
             "session_starts_at": booking.get("starts_at"),
+            "dispute_deadline_at": booking.get("dispute_deadline_at"),
+            "dispute_resolution_type": booking.get("dispute_resolution_type"),
+            "dispute_ruling": booking.get("dispute_ruling"),
+            "dispute_resolution_note": booking.get("dispute_resolution_note"),
+            "dispute_resolved_at": booking.get("dispute_resolved_at"),
+            "role": "coach" if booking.get("coach_id") == user.id else "consumer",
         })
 
     return {
@@ -980,7 +1009,7 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
         ),
         db.select(
             "bookings",
-            select="starts_at,ends_at",
+            select="id,starts_at,ends_at,status",
             coach_id=f"eq.{coach_id}",
             ends_at=f"gte.{now.isoformat()}",
             starts_at=f"lte.{horizon.isoformat()}",
@@ -995,6 +1024,17 @@ async def coach_slots(coach_id: str, service_id: str, days: int | None = Query(d
             status="in.(open,awaiting_coach_decision,confirmed,confirmed_reduced)",
         ),
     )
+
+    pending_res_ids = [item["id"] for item in reservations if item.get("status") == "pending_payment" and item.get("id")]
+    if pending_res_ids and await reconcile_pending_booking_checkouts(pending_res_ids, database=db):
+        reservations = await db.select(
+            "bookings",
+            select="id,starts_at,ends_at,status",
+            coach_id=f"eq.{coach_id}",
+            ends_at=f"gte.{now.isoformat()}",
+            starts_at=f"lte.{horizon.isoformat()}",
+            status="in.(pending_payment,confirmed)",
+        )
 
     blocked = [
         (
@@ -1990,6 +2030,119 @@ async def sync_booking_checkout(
     return {"booking_id": str(booking_id), "status": refreshed[0]["status"] if refreshed else booking["status"], "reconciled": reconciled > 0}
 
 
+@app.post("/api/v1/bookings/{booking_id}/abandon-checkout", tags=["payments"])
+async def abandon_booking_checkout(
+    booking_id: UUID,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    """Release an unpaid pending_payment checkout hold immediately when the client leaves Stripe Checkout."""
+    found = await db.select("bookings", select="id,consumer_id,coach_id,status", id=f"eq.{booking_id}", limit="1")
+    if not found:
+        raise HTTPException(404, "Reserva no encontrada")
+    booking = found[0]
+    if user.id != booking["consumer_id"]:
+        raise HTTPException(403, "Solo el cliente que inició el pago puede liberar este intento")
+    if booking.get("status") != "pending_payment":
+        return {"booking_id": str(booking_id), "status": booking.get("status"), "released": False}
+
+    payments = await db.select(
+        "payments",
+        select="id,status,stripe_checkout_session_id",
+        booking_id=f"eq.{booking_id}",
+        status="eq.pending",
+        limit="1",
+    )
+    payment = payments[0] if payments else None
+    checkout_session_id = payment.get("stripe_checkout_session_id") if payment else None
+
+    if checkout_session_id and settings.stripe_secret_key:
+        stripe.api_key = settings.stripe_secret_key
+        try:
+            session = await asyncio.to_thread(stripe.checkout.Session.retrieve, checkout_session_id)
+        except stripe.StripeError:
+            session = None
+        if session:
+            session_status = session.get("status")
+            payment_status = session.get("payment_status")
+            if session_status == "complete" or payment_status in {"paid", "no_payment_required"}:
+                reconciled = await reconcile_pending_booking_checkouts([str(booking_id)], database=db)
+                if reconciled:
+                    background.add_task(process_communication_queue)
+                refreshed = await db.select("bookings", select="id,status", id=f"eq.{booking_id}", limit="1")
+                return {
+                    "booking_id": str(booking_id),
+                    "status": refreshed[0]["status"] if refreshed else booking["status"],
+                    "released": False,
+                }
+            if session_status == "open":
+                try:
+                    await asyncio.to_thread(stripe.checkout.Session.expire, checkout_session_id)
+                except stripe.StripeError:
+                    logger.warning("No se pudo expirar la sesión Stripe %s al abandonar pago", checkout_session_id)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if payment:
+        try:
+            await db.rpc("release_checkout_hold", {"p_payment_id": payment["id"]})
+        except Exception:
+            await db.update("payments", {"status": "failed", "updated_at": now_iso}, id=f"eq.{payment['id']}", status="eq.pending")
+    await db.update(
+        "bookings",
+        {"status": "cancelled", "updated_at": now_iso},
+        id=f"eq.{booking_id}",
+        status="eq.pending_payment",
+    )
+    return {"booking_id": str(booking_id), "status": "cancelled", "released": True}
+
+
+@app.post("/api/v1/packages/{package_id}/abandon-checkout", tags=["payments"])
+async def abandon_package_checkout(
+    package_id: UUID,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    """Release an unpaid package checkout hold when the client cancels or navigates back from Stripe."""
+    found = await db.select("client_packages", select="id,consumer_id,status", id=f"eq.{package_id}", limit="1")
+    if not found:
+        raise HTTPException(404, "Bono no encontrado")
+    pkg = found[0]
+    if user.id != pkg["consumer_id"]:
+        raise HTTPException(403, "Solo el cliente que inició el pago puede liberar este intento")
+    if pkg.get("status") != "pending":
+        return {"package_id": str(package_id), "status": pkg.get("status"), "released": False}
+
+    payments = await db.select(
+        "payments",
+        select="id,status,stripe_checkout_session_id",
+        package_id=f"eq.{package_id}",
+        status="eq.pending",
+        limit="1",
+    )
+    payment = payments[0] if payments else None
+    checkout_session_id = payment.get("stripe_checkout_session_id") if payment else None
+    if checkout_session_id and settings.stripe_secret_key:
+        stripe.api_key = settings.stripe_secret_key
+        try:
+            session = await asyncio.to_thread(stripe.checkout.Session.retrieve, checkout_session_id)
+        except stripe.StripeError:
+            session = None
+        if session:
+            if session.get("status") == "complete" or session.get("payment_status") in {"paid", "no_payment_required"}:
+                return {"package_id": str(package_id), "status": pkg.get("status"), "released": False}
+            if session.get("status") == "open":
+                try:
+                    await asyncio.to_thread(stripe.checkout.Session.expire, checkout_session_id)
+                except stripe.StripeError:
+                    logger.warning("No se pudo expirar la sesión Stripe %s del bono %s", checkout_session_id, package_id)
+
+    if payment:
+        try:
+            await db.rpc("release_checkout_hold", {"p_payment_id": payment["id"]})
+        except Exception:
+            await db.update("payments", {"status": "failed", "updated_at": datetime.now(timezone.utc).isoformat()}, id=f"eq.{payment['id']}", status="eq.pending")
+    return {"package_id": str(package_id), "status": "cancelled", "released": True}
+
+
 @app.get("/api/v1/feedback/pending", tags=["reviews"])
 async def pending_feedback(
     perspective: Literal["consumer", "coach", "all"] = Query(default="all"),
@@ -2313,7 +2466,551 @@ async def report_booking_outcome(
                 )
             if refreshed.get("coach_id"):
                 await evaluate_invited_coach_referral(refreshed["coach_id"], database=db)
+        elif refreshed.get("status") == "disputed":
+            await ensure_dispute_chat_notice(refreshed, actor_id=user.id)
     return report
+
+
+async def ensure_dispute_chat_notice(booking: dict[str, Any], actor_id: str | None = None) -> None:
+    """Post a single idempotent link to the dispute thread inside the normal conversation between client and coach."""
+    if booking.get("status") != "disputed":
+        return
+    consumer_id = booking.get("consumer_id")
+    coach_id = booking.get("coach_id")
+    booking_id = booking.get("id")
+    if not consumer_id or not coach_id or not booking_id:
+        return
+    try:
+        convs = await db.select(
+            "conversations",
+            select="id",
+            consumer_id=f"eq.{consumer_id}",
+            coach_id=f"eq.{coach_id}",
+            limit="1",
+        )
+        if convs:
+            conv_id = convs[0]["id"]
+        else:
+            created_conv = await db.insert(
+                "conversations",
+                {"consumer_id": consumer_id, "coach_id": coach_id},
+            )
+            conv_id = created_conv["id"]
+        marker = f"[[dispute:{booking_id}]]"
+        existing = await db.select(
+            "messages",
+            select="id",
+            conversation_id=f"eq.{conv_id}",
+            body=f"like.{marker}*",
+            limit="1",
+        )
+        if existing:
+            return
+        service_info = booking.get("coach_services") if isinstance(booking.get("coach_services"), dict) else None
+        service_name = (service_info or {}).get("name")
+        if not service_name and booking.get("service_id"):
+            srv = await db.select("coach_services", select="name", id=f"eq.{booking['service_id']}", limit="1")
+            service_name = srv[0].get("name") if srv else None
+        service_label = service_name or "entrenamiento"
+        sender = actor_id if actor_id in {consumer_id, coach_id} else consumer_id
+        await db.insert(
+            "messages",
+            {
+                "conversation_id": conv_id,
+                "sender_id": sender,
+                "body": f"{marker} Se ha abierto una incidencia en «{service_label}». Tenéis 48 horas para hablar y acordar una solución en el hilo de la disputa.",
+            },
+        )
+    except Exception:
+        logger.debug("No se pudo publicar el enlace de disputa en el chat normal para %s", booking_id, exc_info=True)
+
+
+DISPUTE_AGREEMENT_LABELS: dict[str, str] = {
+    "free_makeup_session": "Repetir la sesión gratis más adelante",
+    "full_refund": "Reembolso íntegro al cliente",
+    "partial_refund_50": "Reembolso parcial del 50 %",
+    "keep_completed": "Dar la sesión por realizada sin compensación",
+}
+
+
+async def grant_free_makeup_credit(booking: dict[str, Any]) -> dict[str, Any] | None:
+    if not booking.get("consumer_id") or not booking.get("coach_id") or not booking.get("service_id"):
+        return None
+    now = datetime.now(timezone.utc)
+    expires_at = (now + timedelta(days=90)).isoformat()
+    package = await db.insert(
+        "booking_packages",
+        {
+            "consumer_id": booking["consumer_id"],
+            "coach_id": booking["coach_id"],
+            "service_id": booking["service_id"],
+            "total_sessions": 1,
+            "used_sessions": 0,
+            "amount_cents": 0,
+            "status": "active",
+            "offer_type": "flex_pack",
+            "expires_at": expires_at,
+        },
+    )
+    credit = await db.insert(
+        "session_credits",
+        {
+            "package_id": package["id"],
+            "consumer_id": booking["consumer_id"],
+            "coach_id": booking["coach_id"],
+            "service_id": booking["service_id"],
+            "ordinal": 1,
+            "status": "available",
+            "expires_at": expires_at,
+        },
+    )
+    return {"package_id": package["id"], "credit_id": credit["id"]}
+
+
+async def apply_dispute_financial_action(
+    booking: dict[str, Any],
+    refund_mode: str,
+    idempotency_prefix: str,
+) -> dict[str, Any]:
+    booking_id = booking["id"]
+    credits = await db.select("session_credits", booking_id=f"eq.{booking_id}")
+    refund_id: str | None = None
+    refunded_cents = 0
+    credit_restored = False
+    makeup_credit: dict[str, Any] | None = None
+
+    if refund_mode == "free_makeup_session":
+        if credits:
+            credit = credits[0]
+            await db.update(
+                "session_credits",
+                {"status": "available", "booking_id": None, "updated_at": datetime.now(timezone.utc).isoformat()},
+                id=f"eq.{credit['id']}",
+            )
+            if credit.get("package_id"):
+                packages_found = await db.select("booking_packages", id=f"eq.{credit['package_id']}")
+                if packages_found:
+                    await db.update(
+                        "booking_packages",
+                        {"used_sessions": max(0, int(packages_found[0]["used_sessions"]) - 1), "status": "active"},
+                        id=f"eq.{credit['package_id']}",
+                    )
+            credit_restored = True
+        else:
+            makeup_credit = await grant_free_makeup_credit(booking)
+            credit_restored = bool(makeup_credit)
+        return {
+            "refund_id": None,
+            "refunded_cents": 0,
+            "credit_restored": credit_restored,
+            "makeup_credit": makeup_credit,
+        }
+
+    if refund_mode in {"full", "partial_50"}:
+        if credits:
+            credit = credits[0]
+            await db.update(
+                "session_credits",
+                {"status": "available", "booking_id": None, "updated_at": datetime.now(timezone.utc).isoformat()},
+                id=f"eq.{credit['id']}",
+            )
+            if credit.get("package_id"):
+                packages_found = await db.select("booking_packages", id=f"eq.{credit['package_id']}")
+                if packages_found:
+                    await db.update(
+                        "booking_packages",
+                        {"used_sessions": max(0, int(packages_found[0]["used_sessions"]) - 1), "status": "active"},
+                        id=f"eq.{credit['package_id']}",
+                    )
+            credit_restored = True
+        else:
+            payments = await db.select("payments", booking_id=f"eq.{booking_id}", status="eq.paid")
+            payment = payments[0] if payments else None
+            payment_intent_id = (payment or {}).get("stripe_payment_intent_id") or booking.get("stripe_payment_intent_id")
+            total_cents = int((payment or {}).get("amount_cents") or booking.get("amount_cents") or 0)
+            target_cents = total_cents if refund_mode == "full" else max(1, total_cents // 2) if total_cents > 0 else 0
+            if payment_intent_id and target_cents > 0:
+                refund = refund_destination_payment(
+                    payment_intent_id,
+                    f"{idempotency_prefix}:{booking_id}:{refund_mode}",
+                    amount_cents=None if refund_mode == "full" else target_cents,
+                )
+                refund_id = refund.get("id")
+                refunded_cents = target_cents
+                if payment:
+                    refund_patch: dict[str, Any] = {
+                        "stripe_refund_id": refund_id,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    if refund.get("status") == "succeeded":
+                        is_full = refund_mode == "full"
+                        restored = compute_partial_refund_credit_restoration(
+                            amount_cents=total_cents,
+                            refunded_amount_cents=target_cents,
+                            promo_credit_cents=int(payment.get("promo_credit_cents") or 0),
+                            coach_commission_credit_cents=int(payment.get("coach_commission_credit_cents") or 0),
+                            full_refund=is_full,
+                        )
+                        refund_patch.update({
+                            "status": "refunded" if is_full else "partially_refunded",
+                            **restored,
+                        })
+                    await db.update("payments", refund_patch, id=f"eq.{payment['id']}")
+                    if refund.get("status") == "succeeded" and refund_mode == "full":
+                        await revoke_referral_for_booking_or_payment(
+                            booking_id=booking_id,
+                            payment_id=payment["id"],
+                            coach_id=booking.get("coach_id"),
+                            reason="payment_refunded",
+                            database=db,
+                        )
+    elif credits:
+        credit = credits[0]
+        await db.update(
+            "session_credits",
+            {"status": "consumed", "booking_id": booking_id, "updated_at": datetime.now(timezone.utc).isoformat()},
+            id=f"eq.{credit['id']}",
+        )
+
+    return {
+        "refund_id": refund_id,
+        "refunded_cents": refunded_cents,
+        "credit_restored": credit_restored,
+        "makeup_credit": makeup_credit,
+    }
+
+
+def compute_dispute_window(booking: dict[str, Any]) -> tuple[str | None, float, bool]:
+    deadline_raw = booking.get("dispute_deadline_at")
+    if not deadline_raw and booking.get("status") == "disputed":
+        opened = booking.get("dispute_opened_at") or booking.get("updated_at") or datetime.now(timezone.utc).isoformat()
+        try:
+            opened_dt = datetime.fromisoformat(str(opened).replace("Z", "+00:00"))
+        except ValueError:
+            opened_dt = datetime.now(timezone.utc)
+        deadline_raw = (opened_dt + timedelta(hours=48)).isoformat()
+    if not deadline_raw:
+        return None, 0.0, False
+    try:
+        deadline_dt = datetime.fromisoformat(str(deadline_raw).replace("Z", "+00:00"))
+    except ValueError:
+        return str(deadline_raw), 0.0, False
+    remaining_seconds = (deadline_dt - datetime.now(timezone.utc)).total_seconds()
+    hours_remaining = max(0.0, round(remaining_seconds / 3600, 1))
+    window_open = booking.get("status") == "disputed" and remaining_seconds > 0
+    return str(deadline_raw), hours_remaining, window_open
+
+
+@app.get("/api/v1/bookings/{booking_id}/dispute", tags=["bookings"])
+async def get_booking_dispute(booking_id: str, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
+    rows = await db.select(
+        "bookings",
+        select="*,coach_services(name,duration_minutes,mode)",
+        id=f"eq.{booking_id}",
+        limit="1",
+    )
+    if not rows:
+        raise HTTPException(404, "Reserva no encontrada")
+    booking = rows[0]
+    is_participant = user.id in {booking["consumer_id"], booking["coach_id"]}
+    is_admin = False
+    if not is_participant:
+        try:
+            await assert_admin(user.id)
+            is_admin = True
+        except HTTPException:
+            raise HTTPException(404, "Reserva no encontrada")
+
+    if booking.get("status") == "disputed" and is_participant:
+        await ensure_dispute_chat_notice(booking, actor_id=user.id)
+
+    reports, messages_rows, agreements, profiles, payments = await asyncio.gather(
+        db.select("session_reports", booking_id=f"eq.{booking_id}", order="created_at.asc"),
+        db.select("dispute_messages", booking_id=f"eq.{booking_id}", order="created_at.asc"),
+        db.select("dispute_agreements", booking_id=f"eq.{booking_id}", order="created_at.desc"),
+        db.select(
+            "profiles",
+            select="id,display_name,avatar_url,role",
+            id=f"in.({','.join(sorted({booking['consumer_id'], booking['coach_id']}))})",
+        ),
+        db.select("payments", select="id,status,amount_cents,stripe_refund_id", booking_id=f"eq.{booking_id}", limit="1"),
+    )
+    profiles_by_id = {p["id"]: p for p in profiles}
+    both_reported = (
+        len({r["author_id"] for r in reports}) >= 2
+        or booking["status"] == "disputed"
+        or bool(booking.get("outcome_finalized_at"))
+    )
+    can_see_all_reports = is_admin or both_reported
+    visible_reports = [
+        {
+            **report,
+            "role": "coach" if report["author_id"] == booking["coach_id"] else "consumer",
+            "author_name": (profiles_by_id.get(report["author_id"]) or {}).get("display_name")
+            or ("Entrenador" if report["author_id"] == booking["coach_id"] else "Cliente"),
+        }
+        for report in reports
+        if can_see_all_reports or report["author_id"] == user.id
+    ]
+    deadline_at, hours_remaining, window_open = compute_dispute_window(booking)
+    formatted_messages = [
+        {
+            **msg,
+            "sender_role": "coach" if msg["sender_id"] == booking["coach_id"] else "consumer",
+            "sender_name": (profiles_by_id.get(msg["sender_id"]) or {}).get("display_name") or "Participante",
+        }
+        for msg in messages_rows
+    ]
+    formatted_agreements = [
+        {
+            **agr,
+            "label": DISPUTE_AGREEMENT_LABELS.get(agr["agreement_type"], agr["agreement_type"]),
+            "proposed_by_role": "coach" if agr["proposed_by"] == booking["coach_id"] else "consumer",
+            "proposed_by_name": (profiles_by_id.get(agr["proposed_by"]) or {}).get("display_name") or "Participante",
+        }
+        for agr in agreements
+    ]
+    return {
+        "booking": {
+            "id": booking["id"],
+            "status": booking["status"],
+            "outcome_status": booking.get("outcome_status"),
+            "starts_at": booking["starts_at"],
+            "ends_at": booking["ends_at"],
+            "amount_cents": booking.get("amount_cents") or 0,
+            "service_name": (booking.get("coach_services") or {}).get("name") or "Sesión de entrenamiento",
+            "consumer_id": booking["consumer_id"],
+            "coach_id": booking["coach_id"],
+            "consumer": profiles_by_id.get(booking["consumer_id"]),
+            "coach": profiles_by_id.get(booking["coach_id"]),
+            "dispute_opened_at": booking.get("dispute_opened_at"),
+            "dispute_deadline_at": deadline_at,
+            "dispute_ruling": booking.get("dispute_ruling"),
+            "dispute_resolution_type": booking.get("dispute_resolution_type"),
+            "dispute_resolution_note": booking.get("dispute_resolution_note"),
+            "dispute_resolved_at": booking.get("dispute_resolved_at"),
+            "payment": payments[0] if payments else None,
+        },
+        "viewer_role": "admin" if is_admin and not is_participant else ("coach" if user.id == booking["coach_id"] else "consumer"),
+        "both_reported": both_reported,
+        "awaiting_other_party": not both_reported and len(reports) == 1,
+        "hours_remaining": hours_remaining,
+        "window_open": window_open,
+        "reports": visible_reports,
+        "messages": formatted_messages if (can_see_all_reports or booking["status"] == "disputed") else [],
+        "agreements": formatted_agreements if (can_see_all_reports or booking["status"] == "disputed") else [],
+    }
+
+
+@app.post("/api/v1/bookings/{booking_id}/dispute/messages", tags=["bookings"])
+async def post_dispute_message(
+    booking_id: str,
+    payload: DisputeMessageCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    rows = await db.select("bookings", id=f"eq.{booking_id}", limit="1")
+    if not rows or user.id not in {rows[0]["consumer_id"], rows[0]["coach_id"]}:
+        raise HTTPException(404, "Incidencia no encontrada")
+    booking = rows[0]
+    if booking["status"] != "disputed":
+        raise HTTPException(409, "El hilo solo está abierto mientras la incidencia está en disputa")
+    _, _, window_open = compute_dispute_window(booking)
+    if not window_open:
+        raise HTTPException(409, "El plazo de 48 horas para dialogar ha terminado. Administración revisará el caso.")
+    message = await db.insert(
+        "dispute_messages",
+        {
+            "booking_id": booking_id,
+            "sender_id": user.id,
+            "body": payload.body.strip(),
+        },
+    )
+    recipient_id = booking["coach_id"] if user.id == booking["consumer_id"] else booking["consumer_id"]
+    recipient_is_coach = recipient_id == booking["coach_id"]
+    dispute_action_url = (
+        f"/profesional?tab=incidents&dispute={booking_id}"
+        if recipient_is_coach
+        else f"/cuenta/incidencias?dispute={booking_id}"
+    )
+    try:
+        await db.insert(
+            "notifications",
+            {
+                "user_id": recipient_id,
+                "kind": "dispute.message",
+                "title": "Nuevo mensaje en tu incidencia",
+                "body": payload.body.strip()[:140],
+                "action_url": dispute_action_url,
+            },
+        )
+    except Exception:
+        logger.debug("No se pudo guardar notificación de mensaje en disputa", exc_info=True)
+    return {
+        **message,
+        "sender_role": "coach" if user.id == booking["coach_id"] else "consumer",
+    }
+
+
+@app.post("/api/v1/bookings/{booking_id}/dispute/agreement", tags=["bookings"])
+async def propose_dispute_agreement(
+    booking_id: str,
+    payload: DisputeAgreementCreateRequest,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    rows = await db.select("bookings", id=f"eq.{booking_id}", limit="1")
+    if not rows or user.id not in {rows[0]["consumer_id"], rows[0]["coach_id"]}:
+        raise HTTPException(404, "Incidencia no encontrada")
+    booking = rows[0]
+    if booking["status"] != "disputed":
+        raise HTTPException(409, "Solo puedes proponer acuerdos mientras la incidencia sigue abierta")
+    _, _, window_open = compute_dispute_window(booking)
+    if not window_open:
+        raise HTTPException(409, "El plazo de 48 horas ha finalizado. Administración resolverá la incidencia.")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.update(
+        "dispute_agreements",
+        {"status": "superseded", "updated_at": now_iso},
+        booking_id=f"eq.{booking_id}",
+        status="eq.pending",
+    )
+    agreement = await db.insert(
+        "dispute_agreements",
+        {
+            "booking_id": booking_id,
+            "proposed_by": user.id,
+            "agreement_type": payload.agreement_type,
+            "note": payload.note.strip(),
+            "status": "pending",
+        },
+    )
+    recipient_id = booking["coach_id"] if user.id == booking["consumer_id"] else booking["consumer_id"]
+    label = DISPUTE_AGREEMENT_LABELS.get(payload.agreement_type, payload.agreement_type)
+    try:
+        await db.insert(
+            "notifications",
+            {
+                "user_id": recipient_id,
+                "kind": "dispute.agreement_proposed",
+                "title": "Nueva propuesta de acuerdo en tu incidencia",
+                "body": f"Propuesta recibida: {label}.",
+                "action_url": f"/cuenta?tab=incidencias&dispute={booking_id}",
+            },
+        )
+    except Exception:
+        logger.debug("No se pudo guardar notificación de propuesta de acuerdo", exc_info=True)
+    return {
+        **agreement,
+        "label": label,
+        "proposed_by_role": "coach" if user.id == booking["coach_id"] else "consumer",
+    }
+
+
+@app.post("/api/v1/bookings/{booking_id}/dispute/agreement/{agreement_id}/respond", tags=["bookings"])
+async def respond_dispute_agreement(
+    booking_id: str,
+    agreement_id: str,
+    payload: DisputeAgreementRespondRequest,
+    background: BackgroundTasks,
+    user: AuthUser = Depends(current_user),
+) -> dict[str, Any]:
+    rows = await db.select("bookings", id=f"eq.{booking_id}", limit="1")
+    if not rows or user.id not in {rows[0]["consumer_id"], rows[0]["coach_id"]}:
+        raise HTTPException(404, "Incidencia no encontrada")
+    booking = rows[0]
+    if booking["status"] != "disputed":
+        raise HTTPException(409, "Esta incidencia ya fue resuelta")
+    agreements = await db.select("dispute_agreements", id=f"eq.{agreement_id}", booking_id=f"eq.{booking_id}", limit="1")
+    if not agreements:
+        raise HTTPException(404, "Propuesta de acuerdo no encontrada")
+    agreement = agreements[0]
+    if agreement["status"] != "pending":
+        raise HTTPException(409, "Esta propuesta ya fue respondida")
+    if agreement["proposed_by"] == user.id:
+        raise HTTPException(403, "La otra parte debe aceptar o rechazar tu propuesta")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if payload.decision == "reject":
+        updated = await db.update(
+            "dispute_agreements",
+            {"status": "rejected", "responded_by": user.id, "responded_at": now_iso, "updated_at": now_iso},
+            id=f"eq.{agreement_id}",
+        )
+        return updated[0] if updated else {**agreement, "status": "rejected"}
+
+    agreement_type = agreement["agreement_type"]
+    refund_mode = {
+        "free_makeup_session": "free_makeup_session",
+        "full_refund": "full",
+        "partial_refund_50": "partial_50",
+        "keep_completed": "none",
+    }.get(agreement_type, "none")
+    outcome_status = {
+        "free_makeup_session": "mutually_rescheduled",
+        "full_refund": "mutually_rescheduled",
+        "partial_refund_50": "attended_with_issues",
+        "keep_completed": "attended",
+    }.get(agreement_type, "mutually_rescheduled")
+
+    financial = await apply_dispute_financial_action(booking, refund_mode, f"dispute-agreement:{agreement_id}")
+    await db.update(
+        "dispute_agreements",
+        {"status": "accepted", "responded_by": user.id, "responded_at": now_iso, "updated_at": now_iso},
+        id=f"eq.{agreement_id}",
+    )
+    resolved_status = "refunded" if agreement_type == "full_refund" and financial.get("refund_id") else "completed"
+    label = DISPUTE_AGREEMENT_LABELS.get(agreement_type, agreement_type)
+    note_summary = f"Acuerdo mutuo: {label}" + (f". {agreement['note']}" if agreement.get("note") else "")
+    resolved = await db.update(
+        "bookings",
+        {
+            "status": resolved_status,
+            "outcome_status": outcome_status,
+            "outcome_finalized_at": now_iso,
+            "dispute_ruling": "mutual",
+            "dispute_resolution_type": agreement_type,
+            "dispute_resolution_note": note_summary,
+            "dispute_resolved_by": user.id,
+            "dispute_resolved_at": now_iso,
+            "updated_at": now_iso,
+        },
+        id=f"eq.{booking_id}",
+        status="eq.disputed",
+    )
+    if not resolved:
+        raise HTTPException(409, "La incidencia ya fue resuelta")
+    await db.insert(
+        "audit_logs",
+        {
+            "actor_id": user.id,
+            "action": "booking.dispute.mutual_agreement",
+            "entity_type": "booking",
+            "entity_id": booking_id,
+            "metadata": {
+                "agreement_id": agreement_id,
+                "agreement_type": agreement_type,
+                **financial,
+            },
+        },
+    )
+    for recipient_id in (booking["consumer_id"], booking["coach_id"]):
+        try:
+            await db.insert(
+                "notifications",
+                {
+                    "user_id": recipient_id,
+                    "kind": "dispute.resolved",
+                    "title": "Incidencia resuelta por acuerdo mutuo",
+                    "body": note_summary[:180],
+                    "action_url": f"/cuenta?tab=incidencias&dispute={booking_id}",
+                },
+            )
+        except Exception:
+            logger.debug("No se pudo guardar notificación de cierre de disputa", exc_info=True)
+    background.add_task(process_communication_queue)
+    return {
+        "agreement": {**agreement, "status": "accepted", "responded_by": user.id, "responded_at": now_iso},
+        "booking": resolved[0],
+        **financial,
+    }
 
 
 @app.post("/api/v1/bookings/{booking_id}/review", tags=["reviews"])
@@ -2592,6 +3289,24 @@ async def conversations(user: AuthUser = Depends(current_user)) -> list[dict[str
     return rows
 
 
+async def hydrate_conversation_row(row: dict[str, Any], user_id: str) -> dict[str, Any]:
+    participant_ids = sorted({row["consumer_id"], row["coach_id"]})
+    other_user_id = row["coach_id"] if row["consumer_id"] == user_id else row["consumer_id"]
+    profiles, own_blocks, incoming_blocks = await asyncio.gather(
+        db.select("profiles", select="id,display_name,avatar_url,role", id=f"in.({','.join(participant_ids)})"),
+        db.select("blocked_users", blocker_id=f"eq.{user_id}", blocked_id=f"eq.{other_user_id}", limit="1"),
+        db.select("blocked_users", blocker_id=f"eq.{other_user_id}", blocked_id=f"eq.{user_id}", limit="1"),
+    )
+    profiles_by_id = {profile["id"]: profile for profile in profiles}
+    return {
+        **row,
+        "consumer": profiles_by_id.get(row["consumer_id"]),
+        "coach": profiles_by_id.get(row["coach_id"]),
+        "blocked_by_me": bool(own_blocks),
+        "blocked_me": bool(incoming_blocks),
+    }
+
+
 @app.post("/api/v1/conversations", tags=["chat"])
 async def create_conversation(payload: ConversationCreateRequest, user: AuthUser = Depends(current_user)) -> dict[str, Any]:
     await assert_user_capability(user.id, "messaging", db)
@@ -2606,13 +3321,21 @@ async def create_conversation(payload: ConversationCreateRequest, user: AuthUser
         )
         if not (existing_convs or bookings_rel or requests_rel):
             raise HTTPException(403, "Solo puedes iniciar conversación con clientes que tengan una reserva o solicitud contigo")
-        return await db.upsert("conversations", {"consumer_id": payload.consumer_id, "coach_id": user.id}, "consumer_id,coach_id")
+        row = await db.upsert("conversations", {"consumer_id": payload.consumer_id, "coach_id": user.id}, "consumer_id,coach_id")
+        return await hydrate_conversation_row(row, user.id)
     assert payload.coach_id
+    if payload.coach_id == user.id:
+        raise HTTPException(409, "No puedes abrir una conversación contigo mismo")
     await assert_not_blocked(user.id, payload.coach_id)
-    coaches = await db.select("coach_profiles", user_id=f"eq.{payload.coach_id}", verification_status="eq.verified")
-    if not coaches:
+    coaches, bookings_rel, requests_rel = await asyncio.gather(
+        db.select("coach_profiles", user_id=f"eq.{payload.coach_id}", verification_status="eq.verified", limit="1"),
+        db.select("bookings", select="id", consumer_id=f"eq.{user.id}", coach_id=f"eq.{payload.coach_id}", limit="1"),
+        db.select("booking_requests", select="id", consumer_id=f"eq.{user.id}", coach_id=f"eq.{payload.coach_id}", limit="1"),
+    )
+    if not (coaches or bookings_rel or requests_rel):
         raise HTTPException(409, "Solo puedes contactar con entrenadores verificados")
-    return await db.upsert("conversations", {"consumer_id": user.id, "coach_id": payload.coach_id}, "consumer_id,coach_id")
+    row = await db.upsert("conversations", {"consumer_id": user.id, "coach_id": payload.coach_id}, "consumer_id,coach_id")
+    return await hydrate_conversation_row(row, user.id)
 
 
 @app.get("/api/v1/conversations/{conversation_id}/messages", tags=["chat"])
@@ -4079,29 +4802,91 @@ async def admin_revoke_sanction(
 async def admin_session_disputes(user: AuthUser = Depends(current_user)) -> list[dict[str, Any]]:
     await assert_admin(user.id)
     await advance_training_lifecycle()
-    disputes = await db.select(
-        "bookings",
-        select="*,coach_services(name,duration_minutes),session_reports(id,author_id,outcome,circumstances,note,created_at)",
-        status="eq.disputed",
-        order="starts_at.asc",
+    active_disputes, resolved_disputes = await asyncio.gather(
+        db.select(
+            "bookings",
+            select="*,coach_services(name,duration_minutes,mode),session_reports(id,author_id,outcome,circumstances,note,created_at)",
+            status="eq.disputed",
+            order="starts_at.desc",
+        ),
+        db.select(
+            "bookings",
+            select="*,coach_services(name,duration_minutes,mode),session_reports(id,author_id,outcome,circumstances,note,created_at)",
+            dispute_resolved_at="not.is.null",
+            order="dispute_resolved_at.desc",
+            limit="30",
+        ),
     )
+    seen_ids: set[str] = set()
+    disputes: list[dict[str, Any]] = []
+    for item in [*active_disputes, *resolved_disputes]:
+        if item["id"] not in seen_ids:
+            seen_ids.add(item["id"])
+            disputes.append(item)
+    if not disputes:
+        return []
+    booking_ids = [item["id"] for item in disputes]
     profile_ids = sorted({profile_id for item in disputes for profile_id in (item["consumer_id"], item["coach_id"])})
-    profiles = await db.select("profiles", select="id,display_name,avatar_url", id=f"in.({','.join(profile_ids)})") if profile_ids else []
+    profiles, dispute_msgs, dispute_agreements, payments, sanctions = await asyncio.gather(
+        db.select("profiles", select="id,display_name,avatar_url,role", id=f"in.({','.join(profile_ids)})") if profile_ids else asyncio.sleep(0, result=[]),
+        db.select("dispute_messages", booking_id=f"in.({','.join(booking_ids)})", order="created_at.asc"),
+        db.select("dispute_agreements", booking_id=f"in.({','.join(booking_ids)})", order="created_at.desc"),
+        db.select("payments", select="id,booking_id,status,amount_cents,stripe_payment_intent_id,stripe_refund_id", booking_id=f"in.({','.join(booking_ids)})"),
+        db.select(
+            "moderation_sanctions",
+            select="id,user_id,kind,reason,expires_at,revoked_at",
+            user_id=f"in.({','.join(profile_ids)})",
+            revoked_at="is.null",
+            expires_at=f"gt.{datetime.now(timezone.utc).isoformat()}",
+        ) if profile_ids else asyncio.sleep(0, result=[]),
+    )
     profiles_by_id = {item["id"]: item for item in profiles}
-    return [
-        {
+    msgs_by_booking: dict[str, list[dict[str, Any]]] = {}
+    for msg in dispute_msgs:
+        msgs_by_booking.setdefault(msg["booking_id"], []).append({
+            **msg,
+            "sender_name": (profiles_by_id.get(msg["sender_id"]) or {}).get("display_name") or "Participante",
+        })
+    agreements_by_booking: dict[str, list[dict[str, Any]]] = {}
+    for agr in dispute_agreements:
+        agreements_by_booking.setdefault(agr["booking_id"], []).append({
+            **agr,
+            "label": DISPUTE_AGREEMENT_LABELS.get(agr["agreement_type"], agr["agreement_type"]),
+            "proposed_by_name": (profiles_by_id.get(agr["proposed_by"]) or {}).get("display_name") or "Participante",
+        })
+    payment_by_booking = {p["booking_id"]: p for p in payments if p.get("booking_id")}
+    sanctions_by_user: dict[str, list[dict[str, Any]]] = {}
+    for s in sanctions:
+        sanctions_by_user.setdefault(s["user_id"], []).append(s)
+
+    result: list[dict[str, Any]] = []
+    for item in disputes:
+        deadline_at, hours_remaining, window_open = compute_dispute_window(item)
+        result.append({
             **item,
-            "consumer": profiles_by_id.get(item["consumer_id"]),
-            "coach": profiles_by_id.get(item["coach_id"]),
-        }
-        for item in disputes
-    ]
+            "dispute_deadline_at": deadline_at,
+            "hours_remaining": hours_remaining,
+            "window_open": window_open,
+            "consumer": {
+                **(profiles_by_id.get(item["consumer_id"]) or {"id": item["consumer_id"], "display_name": "Cliente"}),
+                "active_sanctions": sanctions_by_user.get(item["consumer_id"], []),
+            },
+            "coach": {
+                **(profiles_by_id.get(item["coach_id"]) or {"id": item["coach_id"], "display_name": "Entrenador"}),
+                "active_sanctions": sanctions_by_user.get(item["coach_id"], []),
+            },
+            "payment": payment_by_booking.get(item["id"]),
+            "dispute_messages": msgs_by_booking.get(item["id"], []),
+            "dispute_agreements": agreements_by_booking.get(item["id"], []),
+        })
+    return result
 
 
 @app.patch("/api/v1/admin/session-disputes/{booking_id}", tags=["admin"], include_in_schema=False)
 async def admin_resolve_session_dispute(
     booking_id: str,
     payload: AdminOutcomeResolutionRequest,
+    background: BackgroundTasks,
     user: AuthUser = Depends(current_user),
 ) -> dict[str, Any]:
     await assert_admin(user.id)
@@ -4109,61 +4894,84 @@ async def admin_resolve_session_dispute(
     if not rows:
         raise HTTPException(404, "Incidencia de sesión no encontrada")
     booking = rows[0]
-    restore_credit = payload.outcome in {"coach_no_show", "mutually_rescheduled", "technical_failure"}
-    credits = await db.select("session_credits", booking_id=f"eq.{booking_id}")
-    refund_id: str | None = None
-    if restore_credit and not credits:
-        payments = await db.select("payments", booking_id=f"eq.{booking_id}", status="eq.paid")
-        payment = payments[0] if payments else None
-        payment_intent_id = (payment or {}).get("stripe_payment_intent_id") or booking.get("stripe_payment_intent_id")
-        if payment_intent_id:
-            refund = refund_destination_payment(payment_intent_id, f"dispute-resolution:{booking_id}")
-            refund_id = refund.get("id")
-            if payment:
-                refund_patch: dict[str, Any] = {"stripe_refund_id": refund_id, "updated_at": datetime.now(timezone.utc).isoformat()}
-                if refund.get("status") == "succeeded":
-                    restored = compute_partial_refund_credit_restoration(
-                        amount_cents=int(payment.get("amount_cents") or 0),
-                        refunded_amount_cents=int(payment.get("amount_cents") or 0),
-                        promo_credit_cents=int(payment.get("promo_credit_cents") or 0),
-                        coach_commission_credit_cents=int(payment.get("coach_commission_credit_cents") or 0),
-                        full_refund=True,
-                    )
-                    refund_patch.update({"status": "refunded", **restored})
-                await db.update("payments", refund_patch, id=f"eq.{payment['id']}")
-                if refund.get("status") == "succeeded":
-                    await revoke_referral_for_booking_or_payment(
-                        booking_id=booking_id,
-                        payment_id=payment["id"],
-                        coach_id=booking.get("coach_id"),
-                        reason="payment_refunded",
-                        database=db,
-                    )
-    if credits:
-        credit = credits[0]
-        credit_status = "available" if restore_credit else "consumed"
-        await db.update(
-            "session_credits",
-            {"status": credit_status, "booking_id": None if restore_credit else booking_id, "updated_at": datetime.now(timezone.utc).isoformat()},
-            id=f"eq.{credit['id']}",
+    if payload.refund_mode == "auto":
+        effective_refund_mode = (
+            "full"
+            if payload.outcome in {"coach_no_show", "mutually_rescheduled", "technical_failure"}
+            else "none"
         )
-        if restore_credit and credit.get("package_id"):
-            packages_found = await db.select("booking_packages", id=f"eq.{credit['package_id']}")
-            if packages_found:
-                await db.update(
-                    "booking_packages",
-                    {"used_sessions": max(0, int(packages_found[0]["used_sessions"]) - 1), "status": "active"},
-                    id=f"eq.{credit['package_id']}",
-                )
+    else:
+        effective_refund_mode = payload.refund_mode
+
+    financial = await apply_dispute_financial_action(booking, effective_refund_mode, f"dispute-resolution:{booking_id}")
+    sanction_created: dict[str, Any] | None = None
+    if payload.sanction:
+        target_id = payload.sanction.target_user_id
+        if target_id not in {booking["consumer_id"], booking["coach_id"]}:
+            raise HTTPException(422, "La sanción debe aplicarse al cliente o al entrenador de la sesión")
+        if payload.sanction.kind == "account":
+            target_admin = await db.select("admin_permissions", user_id=f"eq.{target_id}", active="eq.true", limit="1")
+            if target_admin:
+                raise HTTPException(409, "No se puede suspender una cuenta con permiso de administración")
+        now_dt = datetime.now(timezone.utc)
+        expires_at = (now_dt + timedelta(hours=payload.sanction.duration_hours)).isoformat()
+        sanction_created = await db.insert(
+            "moderation_sanctions",
+            {
+                "user_id": target_id,
+                "kind": payload.sanction.kind,
+                "reason": payload.sanction.reason.strip(),
+                "starts_at": now_dt.isoformat(),
+                "expires_at": expires_at,
+                "created_by": user.id,
+            },
+        )
+        await db.insert(
+            "audit_logs",
+            {
+                "actor_id": user.id,
+                "action": "moderation.sanction.created",
+                "entity_type": "moderation_sanction",
+                "entity_id": sanction_created["id"],
+                "metadata": {
+                    "target_user_id": target_id,
+                    "booking_id": booking_id,
+                    "kind": payload.sanction.kind,
+                    "duration_hours": payload.sanction.duration_hours,
+                },
+            },
+        )
+
     now_iso = datetime.now(timezone.utc).isoformat()
+    ruling = payload.ruling or (
+        "client_favor"
+        if payload.outcome == "coach_no_show" or effective_refund_mode in {"full", "free_makeup_session"}
+        else "coach_favor"
+        if payload.outcome in {"attended", "client_no_show"} and effective_refund_mode == "none"
+        else "technical_failure"
+        if payload.outcome == "technical_failure"
+        else "mutual"
+    )
+    resolved_status = "refunded" if effective_refund_mode == "full" and financial.get("refund_id") else "completed"
     resolved = await db.update(
         "bookings",
-        {"status": "completed", "outcome_status": payload.outcome, "outcome_finalized_at": now_iso, "updated_at": now_iso},
-        id=f"eq.{booking_id}", status="eq.disputed",
+        {
+            "status": resolved_status,
+            "outcome_status": payload.outcome,
+            "outcome_finalized_at": now_iso,
+            "dispute_ruling": ruling,
+            "dispute_resolution_type": effective_refund_mode,
+            "dispute_resolution_note": payload.note.strip(),
+            "dispute_resolved_by": user.id,
+            "dispute_resolved_at": now_iso,
+            "updated_at": now_iso,
+        },
+        id=f"eq.{booking_id}",
+        status="eq.disputed",
     )
     if not resolved:
         raise HTTPException(409, "La incidencia ya fue resuelta")
-    if payload.outcome in {"attended", "attended_with_issues", "assumed_attended"}:
+    if payload.outcome in {"attended", "attended_with_issues", "assumed_attended"} and effective_refund_mode != "full":
         paid_rows = await db.select("payments", booking_id=f"eq.{booking_id}", status="in.(paid,partially_refunded)", limit="1")
         if not paid_rows and booking.get("package_id"):
             paid_rows = await db.select("payments", package_id=f"eq.{booking['package_id']}", status="in.(paid,partially_refunded)", limit="1")
@@ -4183,16 +4991,29 @@ async def admin_resolve_session_dispute(
         "action": "booking.dispute.resolved",
         "entity_type": "booking",
         "entity_id": booking_id,
-        "metadata": {"outcome": payload.outcome, "note": payload.note, "credit_restored": restore_credit and bool(credits), "refund_id": refund_id},
+        "metadata": {
+            "outcome": payload.outcome,
+            "ruling": ruling,
+            "refund_mode": effective_refund_mode,
+            "note": payload.note,
+            "sanction_id": sanction_created["id"] if sanction_created else None,
+            **financial,
+        },
     })
     await publish_event(
         "booking.dispute_resolved", "booking", booking_id,
         f"booking.dispute_resolved:{booking_id}:{now_iso}", actor_id=user.id,
         payload={"notify_operations": True},
     )
-    await process_communication_queue()
+    background.add_task(process_communication_queue)
     await advance_training_lifecycle()
-    return {**resolved[0], "credit_restored": restore_credit and bool(credits), "refund_id": refund_id}
+    return {
+        **resolved[0],
+        "credit_restored": financial["credit_restored"],
+        "refund_id": financial["refund_id"],
+        "refunded_cents": financial["refunded_cents"],
+        "sanction": sanction_created,
+    }
 
 
 @app.get("/api/v1/admin/bookings", tags=["admin"], include_in_schema=False)

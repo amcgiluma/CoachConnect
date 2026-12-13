@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
+  ArrowLeft,
   Award,
   BarChart3,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Star,
   Vote,
 } from 'lucide-react'
+import { DisputePanel } from './DisputePanel'
 import { api } from '../lib/api'
 import { prefetchMyReferralState } from '../lib/referrals'
 import { prefetchClientRewards } from './ClientRewards'
@@ -370,11 +372,29 @@ const SESSION_OUTCOME_LABELS: Record<string, string> = {
 }
 
 export function AccountIncidentsPanel({ userId }: { userId: string }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [data, setData] = useState<MyIncidentsResponse | null>(() =>
     incidentsCache?.userId === userId ? incidentsCache.data ?? null : null,
   )
   const [loading, setLoading] = useState(() => !(incidentsCache?.userId === userId && incidentsCache.data))
   const [error, setError] = useState('')
+  const [activeDisputeBookingId, setActiveDisputeBookingId] = useState<string | null>(
+    () => searchParams.get('dispute'),
+  )
+
+  useEffect(() => {
+    const requested = searchParams.get('dispute')
+    if (requested) setActiveDisputeBookingId(requested)
+  }, [searchParams])
+
+  const closeDisputeModal = () => {
+    setActiveDisputeBookingId(null)
+    if (searchParams.has('dispute')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('dispute')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   const load = useCallback(async (force = false) => {
     if (force) incidentsCache = undefined
@@ -393,6 +413,23 @@ export function AccountIncidentsPanel({ userId }: { userId: string }) {
   useEffect(() => {
     void load(false)
   }, [load])
+
+  if (activeDisputeBookingId) {
+    return (
+      <div className="account-records-stack">
+        <div className="dispute-view-nav">
+          <button type="button" className="back-link messages-back-btn" onClick={closeDisputeModal}>
+            <ArrowLeft aria-hidden="true" /> Volver a incidencias
+          </button>
+        </div>
+        <DisputePanel
+          bookingId={activeDisputeBookingId}
+          currentUserId={userId}
+          onResolved={() => void load(true)}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="account-records-stack">
@@ -488,11 +525,22 @@ export function AccountIncidentsPanel({ userId }: { userId: string }) {
                     {incident.created_at && (
                       <time dateTime={incident.created_at}>Registrada el {formatDate(incident.created_at, true)}</time>
                     )}
-                    {incident.booking_id && (
-                      <Link className="account-inline-link" to={`/reservas?booking=${incident.booking_id}`}>
-                        Ver sesión
-                      </Link>
-                    )}
+                    <div className="account-record-foot-links">
+                      {incident.booking_id && (
+                        <button
+                          type="button"
+                          className="account-inline-link account-inline-btn"
+                          onClick={() => setActiveDisputeBookingId(incident.booking_id ?? null)}
+                        >
+                          {isDisputed ? 'Abrir diálogo y acuerdo' : 'Ver versiones'}
+                        </button>
+                      )}
+                      {incident.booking_id && (
+                        <Link className="account-inline-link" to={`/reservas?booking=${incident.booking_id}`}>
+                          Ver sesión
+                        </Link>
+                      )}
+                    </div>
                   </footer>
                 </article>
               )

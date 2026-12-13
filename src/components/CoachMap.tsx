@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Circle, CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import * as maplibregl from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import { euroPrice, type Coach } from '../data'
-import 'leaflet/dist/leaflet.css'
+import { createGeoJsonCircle, ensureMapLibreWorker, getCartoVectorStyleUrl, supportsWebGL } from '../lib/mapConfig'
 
-const SPAIN_CENTER: [number, number] = [40.2, -3.7]
+const SPAIN_CENTER: [number, number] = [-3.7, 40.2]
 
 const spanishCityCoordinates: Record<string, [number, number]> = {
   madrid: [40.4168, -3.7038],
@@ -111,44 +112,44 @@ export function lookupCityCoordinates(city?: string | null): [number, number] | 
   return null
 }
 
-function MapViewport({ positions, radius }: { radius?: number; positions: [number, number][] }) {
-  const map = useMap()
-  useEffect(() => {
-    if (!positions.length) {
-      map.setView(SPAIN_CENTER, 6)
-      return
-    }
-    if (radius) {
-      const [lat, lng] = positions[0]
-      const dy = radius / 111
-      const dx = dy / Math.cos(lat * Math.PI / 180)
-      map.fitBounds([[lat - dy, lng - dx], [lat + dy, lng + dx]], { padding: [12, 12] })
-      return
-    }
-    if (positions.length === 1) {
-      map.setView(positions[0], 11)
-      return
-    }
-    const lats = positions.map(([lat]) => lat)
-    const lngs = positions.map(([, lng]) => lng)
-    const minLat = Math.min(...lats)
-    const maxLat = Math.max(...lats)
-    const minLng = Math.min(...lngs)
-    const maxLng = Math.max(...lngs)
-    if (Math.abs(maxLat - minLat) < 0.04 && Math.abs(maxLng - minLng) < 0.04) {
-      map.setView([(minLat + maxLat) / 2, (minLng + maxLng) / 2], 12)
-      return
-    }
-    map.fitBounds(
-      [[minLat, minLng], [maxLat, maxLng]],
-      { padding: [44, 44], maxZoom: 12 },
-    )
-  }, [map, positions, radius])
-  return null
+const SEARCH_RADIUS_SOURCE = 'cc-search-radius'
+const SEARCH_RADIUS_FILL = 'cc-search-radius-fill'
+const SEARCH_RADIUS_LINE = 'cc-search-radius-line'
+
+function updateSearchRadius(map: maplibregl.Map, near?: Coach['area'], radius?: number) {
+  if (!map.isStyleLoaded()) return
+  const data: GeoJSON.FeatureCollection =
+    near && radius && radius > 0
+      ? { type: 'FeatureCollection', features: [createGeoJsonCircle(near.latitude, near.longitude, radius)] }
+      : { type: 'FeatureCollection', features: [] }
+  const source = map.getSource(SEARCH_RADIUS_SOURCE) as maplibregl.GeoJSONSource | undefined
+  if (source) {
+    source.setData(data)
+    return
+  }
+  map.addSource(SEARCH_RADIUS_SOURCE, { type: 'geojson', data })
+  map.addLayer({
+    id: SEARCH_RADIUS_FILL,
+    type: 'fill',
+    source: SEARCH_RADIUS_SOURCE,
+    paint: { 'fill-color': '#22c55e', 'fill-opacity': 0.12 },
+  })
+  map.addLayer({
+    id: SEARCH_RADIUS_LINE,
+    type: 'line',
+    source: SEARCH_RADIUS_SOURCE,
+    paint: { 'line-color': '#15803d', 'line-width': 2 },
+  })
 }
 
 export function CoachMap({ coaches, near, radius, onCoach }: { radius?: number; near?: Coach['area']; coaches: Coach[]; onCoach: (coach: Coach) => void }) {
   const [geocoded, setGeocoded] = useState<Record<string, [number, number] | null>>({})
+  const [fallback, setFallback] = useState(false)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const mapRef = useRef<maplibregl.Map | null>(null)
+  const markersRef = useRef<maplibregl.Marker[]>([])
+  const onCoachRef = useRef(onCoach)
+  onCoachRef.current = onCoach
 
   const unknownCities = useMemo(() => {
     if (near) return []
@@ -220,44 +221,145 @@ export function CoachMap({ coaches, near, radius, onCoach }: { radius?: number; 
     if (near) points.unshift([near.latitude, near.longitude])
     return points
   }, [markers, near])
-  const initialCenter = positions[0] || SPAIN_CENTER
-  const initialZoom = positions.length === 1 ? 11 : 6
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    if (!supportsWebGL()) {
+      setFallback(true)
+      return
+    }
+
+    let map: maplibregl.Map
+    try {
+      ensureMapLibreWorker()
+      map = new maplibregl.Map({
+        container,
+        style: getCartoVectorStyleUrl(),
+        center: SPAIN_CENTER,
+        zoom: 5.5,
+        attributionControl: { compact: true },
+      })
+    } catch {
+      setFallback(true)
+      return
+    }
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    map.on('load', () => map.resize())
+    mapRef.current = map
+
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => map.resize())
+      : null
+    resizeObserver?.observe(container)
+
+    return () => {
+      resizeObserver?.disconnect()
+      for (const marker of markersRef.current) marker.remove()
+      markersRef.current = []
+      map.remove()
+      mapRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    const sync = () => {
+      updateSearchRadius(map, near, radius)
+
+      for (const marker of markersRef.current) marker.remove()
+      markersRef.current = []
+
+      if (near) {
+        const originEl = document.createElement('div')
+        originEl.className = 'cc-search-origin-dot'
+        originEl.title = 'Zona de búsqueda'
+        const originPopup = new maplibregl.Popup({ offset: 12 }).setText('Zona de búsqueda')
+        const originMarker = new maplibregl.Marker({ element: originEl, anchor: 'center' })
+          .setLngLat([near.longitude, near.latitude])
+          .setPopup(originPopup)
+          .addTo(map)
+        markersRef.current.push(originMarker)
+      }
+
+      for (const { coach, position } of markers) {
+        const markerEl = document.createElement('button')
+        markerEl.type = 'button'
+        markerEl.className = 'cc-coach-map-dot'
+        markerEl.setAttribute('aria-label', `${coach.training?.name || coach.specialty} · ${coach.name}`)
+
+        const popupContent = document.createElement('button')
+        popupContent.type = 'button'
+        popupContent.className = 'map-popup'
+        const strong = document.createElement('strong')
+        strong.textContent = coach.training?.name || coach.specialty
+        const span = document.createElement('span')
+        const pricePart = coach.training
+          ? ` · ${euroPrice.format(coach.training.price)} ${(coach.training.packageSize || 1) > 1 ? 'total' : 'por sesión'}`
+          : ''
+        span.textContent = `${coach.name}${coach.city && coach.city !== 'Online' ? ` · ${coach.city}` : ''}${pricePart}`
+        popupContent.append(strong, span)
+        popupContent.addEventListener('click', () => onCoachRef.current(coach))
+
+        const popup = new maplibregl.Popup({ offset: 14, closeButton: true }).setDOMContent(popupContent)
+        const marker = new maplibregl.Marker({ element: markerEl, anchor: 'center' })
+          .setLngLat([position[1], position[0]])
+          .setPopup(popup)
+          .addTo(map)
+        markersRef.current.push(marker)
+      }
+
+      if (!positions.length) {
+        map.jumpTo({ center: SPAIN_CENTER, zoom: 5.5 })
+        return
+      }
+      if (near && radius && radius > 0) {
+        const dy = radius / 111
+        const dx = dy / Math.max(0.2, Math.cos((near.latitude * Math.PI) / 180))
+        map.fitBounds(
+          [[near.longitude - dx, near.latitude - dy], [near.longitude + dx, near.latitude + dy]],
+          { padding: 24, duration: 350 },
+        )
+        return
+      }
+      if (positions.length === 1) {
+        map.easeTo({ center: [positions[0][1], positions[0][0]], zoom: 11.5, duration: 350 })
+        return
+      }
+      const lats = positions.map(([lat]) => lat)
+      const lngs = positions.map(([, lng]) => lng)
+      const minLat = Math.min(...lats)
+      const maxLat = Math.max(...lats)
+      const minLng = Math.min(...lngs)
+      const maxLng = Math.max(...lngs)
+      if (Math.abs(maxLat - minLat) < 0.04 && Math.abs(maxLng - minLng) < 0.04) {
+        map.easeTo({ center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2], zoom: 12, duration: 350 })
+        return
+      }
+      map.fitBounds(
+        [[minLng, minLat], [maxLng, maxLat]],
+        { padding: 44, maxZoom: 12, duration: 350 },
+      )
+    }
+
+    if (map.isStyleLoaded()) {
+      sync()
+    } else {
+      map.once('load', sync)
+    }
+  }, [markers, near, positions, radius])
 
   return (
     <aside className="map-panel real-map" aria-label="Mapa aproximado de entrenadores">
-      <MapContainer center={initialCenter} zoom={initialZoom} scrollWheelZoom className="leaflet-map">
-        <TileLayer
-          attribution='&copy; <a href="https://carto.com/attributions">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-          subdomains="abcd"
-          maxZoom={20}
-        />
-        <MapViewport positions={positions} radius={radius} />
-        {near && radius && (
-          <Circle
-            center={[near.latitude, near.longitude]}
-            radius={radius * 1000}
-            pathOptions={{ color: '#15803d', fillColor: '#22c55e', fillOpacity: 0.12, weight: 2 }}
-          />
-        )}
-        {near && <CircleMarker center={[near.latitude, near.longitude]} radius={9} pathOptions={{ color: 'var(--info-ink)', fillOpacity: 0.8 }}>
-          <Popup>Zona de búsqueda</Popup>
-        </CircleMarker>}
-        {markers.map(({ coach, position }) => (
-          <CircleMarker key={coach.id} center={position} radius={13} pathOptions={{ color: 'var(--on-acid)', fillColor: 'var(--acid)', fillOpacity: 1, weight: 3 }}>
-            <Popup>
-              <button className="map-popup" onClick={() => onCoach(coach)}>
-                <strong>{coach.training?.name || coach.specialty}</strong>
-                <span>
-                  {coach.name}
-                  {coach.city && coach.city !== 'Online' ? ` · ${coach.city}` : ''}
-                  {coach.training ? ` · ${euroPrice.format(coach.training.price)} ${(coach.training.packageSize || 1) > 1 ? 'total' : 'por sesión'}` : ''}
-                </span>
-              </button>
-            </Popup>
-          </CircleMarker>
-        ))}
-      </MapContainer>
+      {fallback ? (
+        <div className="leaflet-map cc-map-fallback" role="img" aria-label="Mapa de entrenadores">
+          <span>{markers.length ? `${markers.length} ubicaciones en el mapa` : 'Mapa de resultados'}</span>
+        </div>
+      ) : (
+        <div ref={containerRef} className="leaflet-map" />
+      )}
       <p className="privacy-map-note">
         {near && !markers.length ? 'Solo se muestra la zona de búsqueda. Los entrenadores no han indicado una zona concreta.' : markers.length
           ? 'Las zonas son aproximadas salvo que el entrenador publique su centro.'

@@ -1,6 +1,11 @@
 import { PlaceField, PlaceMap, type Point, type Venue } from './components/PlaceField'
 import { TrainingAttachment, TrainingPicker } from './components/TrainingAttachment'
-import { COACH_LANGUAGE_OPTIONS, languageCodes, OtherLanguage, SearchFilters } from './components/SearchFilters'
+import { COACH_LANGUAGE_OPTIONS, formatPriceRangeLabel, languageCodes, OtherLanguage, parsePriceBounds, SearchFilters } from './components/SearchFilters'
+import { CoachPaymentsPanel } from './components/CoachPaymentsPanel'
+import { CoachTrainingHistory } from './components/CoachTrainingHistory'
+import { CoachIncidentsPanel } from './components/CoachIncidentsPanel'
+import { AdminDisputesPanel } from './components/AdminDisputesPanel'
+import { PaginationBar } from './components/PaginationBar'
 import { ReportHistory, measurePeriod, reportLabels, sanctionLabels, type AdminReport, type ModerationSanction } from './components/ReportHistory'
 import { useLocationLookup, readArea, type LocationSuggestion } from './lib/locationLookup'
 import { MessageDelivery } from './components/MessageDelivery'
@@ -13,8 +18,8 @@ import { Toaster, toast } from 'sonner'
 import {
   AlertCircle, ArrowLeft, ArrowRight, Award, BadgeCheck, Ban, BarChart3, Bell, Briefcase, CalendarDays, Camera, Check, CheckCircle2, ChevronDown,
   ChevronLeft, ChevronRight, Clock3, CreditCard, Dumbbell, Eye, FileCheck2, Flag, Gift, Globe2, History, Images, Inbox, Languages,
-  LayoutGrid, LoaderCircle, Lock, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Plus, QrCode, Search, Send,
-  Settings, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, Unlock, Upload, UserRound, UserRoundX, Users, Video, X, XCircle, Zap,
+  LayoutGrid, LoaderCircle, Lock, LogOut, MapPin, MessageCircle, MessageSquareOff, Paperclip, Pencil, Percent, Plus, QrCode, Search, Send,
+  Settings, Share2, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Star, SunMoon, Ticket, TrendingUp, Unlock, Upload, UserRound, UserRoundX, Users, Video, Wallet, X, XCircle, Zap,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './auth'
 import { MfaSessionGate, MfaSettings } from './components/AccountMfa'
@@ -1340,7 +1345,7 @@ function Results() {
       : 'all'
   const category = search.get('category') || 'fitness'
   const payload = useMemo<SearchPayload>(() => {
-    const rawBudget = search.get('budget')
+    const priceBounds = parsePriceBounds(search)
     const city = search.get('city')
     const near = mode !== 'online' && area?.value === city ? area?.point : undefined
     const radius = Number(search.get('radius'))
@@ -1352,7 +1357,8 @@ function Results() {
       city: city?.startsWith('Cualquier') ? undefined : city,
       mode: mode === 'all' ? undefined : mode,
       format: formatFilter === 'all' ? undefined : formatFilter,
-      max_price: rawBudget?.startsWith('Hasta') ? Number(rawBudget.match(/\d+/)?.[0]) : undefined,
+      min_price: priceBounds.min,
+      max_price: priceBounds.max,
       languages: languageCodes(search.get('language')),
       search_session_id: searchSessionId,
     }
@@ -1482,8 +1488,14 @@ function Results() {
   const city = search.get('city')
   const rawBudget = search.get('budget')
   const rawLanguage = search.get('language')
+  const priceBounds = parsePriceBounds(search)
   const activeCity = city && !city.startsWith('Cualquier') && mode !== 'online' ? city : ''
-  const activeBudget = rawBudget && rawBudget.startsWith('Hasta') ? rawBudget : ''
+  const activeBudget =
+    priceBounds.min !== undefined || priceBounds.max !== undefined
+      ? formatPriceRangeLabel(priceBounds.min, priceBounds.max)
+      : rawBudget && rawBudget.startsWith('Hasta')
+        ? rawBudget
+        : ''
   const activeLanguage = rawLanguage && rawLanguage !== 'Me da igual' ? rawLanguage : ''
   const HeaderIcon = getTrainingIcon(discipline || label, category)
   const resultsParams = new URLSearchParams(search)
@@ -1873,6 +1885,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const workspace = useContext(AccountWorkspaceContext)
   const preview = profileSearch.get('preview') === '1' && user?.id === coachId
   const ownProfile = user?.id === coachId
   const origin = location.state as AppRouteState | null
@@ -1926,7 +1939,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   }, [wantsBooking, profileLoading, selectedService?.id])
   const slot = bookingDraft?.slot ?? ''
   const [busy, setBusy] = useState(false)
-  const [chatOpen, setChatOpen] = useState(false)
+  const [contactBusy, setContactBusy] = useState(false)
   const [availability, setAvailability] = useState<{ key: string; items: AvailableSlot[]; failed?: boolean } | null>(null)
   const [slotRetry, setSlotRetry] = useState(0)
   const [groupSessionsState, setGroupSessionsState] = useState<{
@@ -1981,7 +1994,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const recurringSlots = bookingDraft?.recurringSlots.filter((time) => slots.some((item) => item.starts_at === time)) ?? []
   const slotsLoading = Boolean(slotRequestKey && !currentAvailability)
   const [publicReviews, setPublicReviews] = useState<PublicReview[] | null>(() => {
-    if (!isRemoteCoach(coachId) || preview) return []
+    if (!isRemoteCoach(coachId)) return []
     return getCachedCoachReviews<{ items: PublicReview[] }>(coachId)?.items ?? null
   })
   const [showAllReviews, setShowAllReviews] = useState(false)
@@ -2034,12 +2047,12 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   }, [coachId, initial, preview])
   useEffect(() => {
     setShowAllReviews(false)
-    if (!isRemoteCoach(coachId) || preview) {
+    if (!isRemoteCoach(coachId)) {
       setPublicReviews([])
       return
     }
     const cached = getCachedCoachReviews<{ items: PublicReview[] }>(coachId)
-    if (cached) {
+    if (cached && !preview) {
       setPublicReviews(cached.items)
       return
     }
@@ -2047,7 +2060,14 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     setPublicReviews(null)
     fetchCoachReviewsCached<{ items: PublicReview[] }>(coachId)
       .then((data) => {
-        if (!cancelled) setPublicReviews(data.items)
+        if (cancelled) return
+        if (data.items.length > 0 || !preview) {
+          setPublicReviews(data.items)
+          return
+        }
+        return api<{ items: PublicReview[] }>('/api/v1/coach/reviews')
+          .then((own) => { if (!cancelled) setPublicReviews(own.items || []) })
+          .catch(() => { if (!cancelled) setPublicReviews(data.items) })
       })
       .catch(() => {
         if (!cancelled) setPublicReviews([])
@@ -2056,6 +2076,56 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       cancelled = true
     }
   }, [coachId, preview])
+  useEffect(() => {
+    if (!user) return
+    const releasePending = async () => {
+      const checkoutStatus = profileSearch.get('checkout')
+      const urlBookingId = checkoutStatus === 'cancelled' ? profileSearch.get('booking') : null
+      const urlPackageId = checkoutStatus === 'cancelled' ? profileSearch.get('package') : null
+      let stored: { kind: 'booking' | 'package'; id: string } | null = null
+      try {
+        const raw = sessionStorage.getItem('cc-pending-checkout')
+        if (raw) stored = JSON.parse(raw) as { kind: 'booking' | 'package'; id: string }
+      } catch {
+        stored = null
+      }
+      const target = urlBookingId
+        ? { kind: 'booking' as const, id: urlBookingId }
+        : urlPackageId
+          ? { kind: 'package' as const, id: urlPackageId }
+          : stored
+      if (!target?.id) return
+      try { sessionStorage.removeItem('cc-pending-checkout') } catch { /* ignore storage errors */ }
+      try {
+        const endpoint = target.kind === 'package'
+          ? `/api/v1/packages/${encodeURIComponent(target.id)}/abandon-checkout`
+          : `/api/v1/bookings/${encodeURIComponent(target.id)}/abandon-checkout`
+        const res = await api<{ released?: boolean }>(endpoint, { method: 'POST' })
+        if (res?.released) {
+          if (slotServiceId) invalidateCoachSlots(coachId, slotServiceId)
+          setSlotRetry((n) => n + 1)
+          setGroupRetry((n) => n + 1)
+          if (checkoutStatus === 'cancelled') {
+            toast.info('Pago cancelado. El horario vuelve a estar disponible.')
+          }
+        }
+      } catch {
+        // Ignore if already finalized or expired
+      }
+      if (checkoutStatus === 'cancelled') {
+        const cleaned = new URLSearchParams(profileSearch)
+        cleaned.delete('checkout')
+        cleaned.delete('booking')
+        cleaned.delete('package')
+        const qs = cleaned.toString()
+        navigate(`${location.pathname}${qs ? `?${qs}` : ''}`, { replace: true, state: location.state })
+      }
+    }
+    void releasePending()
+    const onPageShow = () => { void releasePending() }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [user, coachId, slotServiceId, profileSearch, location.pathname, location.state, navigate])
   useEffect(() => {
     if (!slotServiceId || !slotRequestKey) return
     if (slotRetry === 0) {
@@ -2133,10 +2203,12 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
     } })
   }
   const chooseService = (index: number) => {
-    if (index === service) return
-    setAvailability(null)
-    saveBookingDraft(index, '', [])
-    if (trainingId) requestAnimationFrame(() => bookingPanel.current?.focus())
+    if (index !== service) {
+      setAvailability(null)
+      saveBookingDraft(index, '', [])
+    }
+    const prefersReduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' })
   }
 
   const reserve = async () => {
@@ -2167,7 +2239,14 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             showcase_session: profileSearch.get('session') || undefined,
           } : {}),
         })
-        if (result.checkout_url) window.location.assign(result.checkout_url)
+        if (result.checkout_url) {
+          try {
+            if (result.booking_id) {
+              sessionStorage.setItem('cc-pending-checkout', JSON.stringify({ kind: 'booking', id: result.booking_id }))
+            }
+          } catch { /* ignore storage errors */ }
+          window.location.assign(result.checkout_url)
+        }
         else {
           toast.success('Plaza reservada. El pago queda pendiente.')
           setGroupRetry((count) => count + 1)
@@ -2217,7 +2296,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 starts_at: slot,
                 meeting_provider: coach.videoProvider || 'meet',
               }
-        const result = await api<{ checkout_url: string | null }>(endpoint, {
+        const result = await api<{ checkout_url: string | null; booking_id?: string; package_id?: string }>(endpoint, {
           method: 'POST',
           body: JSON.stringify({
             ...payload, credit_cents: useCredit ? availableCredit : 0,
@@ -2227,7 +2306,17 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           }),
         })
         invalidateCoachSlots(coach.id, selected.id)
-        if (result.checkout_url) window.location.assign(result.checkout_url)
+        if (result.checkout_url) {
+          try {
+            const pending = result.booking_id
+              ? { kind: 'booking', id: result.booking_id }
+              : result.package_id
+                ? { kind: 'package', id: result.package_id }
+                : null
+            if (pending) sessionStorage.setItem('cc-pending-checkout', JSON.stringify(pending))
+          } catch { /* ignore storage errors */ }
+          window.location.assign(result.checkout_url)
+        }
         else toast.success(selected.packageSize && selected.packageSize > 1 ? 'Bono creado. El pago queda pendiente.' : 'Reserva creada. El pago queda pendiente.')
       } else {
         const booking: LocalBooking = {
@@ -2251,11 +2340,39 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
       setBusy(false)
     }
   }
-  const contact = () => {
+  const contact = async () => {
     if (!user) return onAuth()
     if (ownProfile) return toast.error('Este es tu propio perfil profesional.')
     if (!isRemoteCoach(coach.id)) return toast.error('Este perfil es de demostración y no admite mensajes. Elige un entrenador publicado.')
-    setChatOpen(true)
+    if (contactBusy) return
+    setContactBusy(true)
+    try {
+      const conversation = await api<ConversationRecord>('/api/v1/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ coach_id: coach.id }),
+      })
+      if (workspace) {
+        workspace.setConversations((current) => {
+          const exists = current.some((item) => item.id === conversation.id)
+          return exists
+            ? current.map((item) => (item.id === conversation.id ? { ...item, ...conversation } : item))
+            : [conversation, ...current]
+        })
+        void workspace.loadMessages()
+      }
+      const returnTo = `${location.pathname}${location.search}`
+      const returnLabel = `Volver a ${coach.name}`
+      try {
+        sessionStorage.setItem('cc-messages-return', JSON.stringify({ returnTo, returnLabel }))
+      } catch { /* ignore storage errors */ }
+      navigate(`/mensajes?conversation=${encodeURIComponent(conversation.id)}`, {
+        state: { returnTo, returnLabel },
+      })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo abrir la conversación')
+    } finally {
+      setContactBusy(false)
+    }
   }
   const activeMode = selectedService?.mode || coach.mode
   const ActiveModeIcon = modeIcon(activeMode)
@@ -2267,6 +2384,12 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
   const hiddenReviewsCount = publicReviews && visibleReviews
     ? Math.max(0, publicReviews.length - visibleReviews.length)
     : 0
+  const effectiveReviewCount = Math.max(coach.reviews, publicReviews?.length ?? 0)
+  const effectiveRating = coach.rating > 0
+    ? coach.rating
+    : publicReviews && publicReviews.length > 0
+      ? Number((publicReviews.reduce((sum, item) => sum + item.rating, 0) / publicReviews.length).toFixed(1))
+      : 0
 
   return (
     <section className={`profile-screen ${preview ? 'is-preview' : ''}`}>
@@ -2311,8 +2434,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
             <div className="profile-rating">
               <a className="training-rating-link" href="#coach-reviews">
                 <Star fill="currentColor" aria-hidden="true" />
-                <strong>{coach.reviews >= 3 ? coach.rating.toLocaleString('es-ES') : 'Nuevo'}</strong>
-                <span>· {coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}</span>
+                <strong>{effectiveReviewCount >= 3 ? effectiveRating.toLocaleString('es-ES') : effectiveReviewCount > 0 ? effectiveRating.toLocaleString('es-ES') : 'Nuevo'}</strong>
+                <span>· {effectiveReviewCount} {effectiveReviewCount === 1 ? 'reseña' : 'reseñas'}</span>
               </a>
               {coach.verified && (
                 <span className="training-verification-badge">
@@ -2566,8 +2689,8 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
                 {preview ? 'Vista previa' : ownProfile ? 'Este es tu propio servicio' : coach.verified ? (packageId ? 'Reservar con mi bono' : isGroupService ? (selectedGroupSession?.my_booking_id ? 'Ver mi reserva' : 'Reservar plaza y pagar') : selectedService?.bookingMode === 'request' ? 'Solicitar y autorizar pago' : selectedService?.offerType === 'recurring_plan' ? 'Reservar plan y pagar' : selectedService?.offerType === 'flex_pack' ? `Comprar bono de ${selectedService.packageSize}` : 'Reservar clase y pagar') : 'Pendiente de verificación'}
                 {!busy && !preview && !ownProfile && coach.verified && <ArrowRight aria-hidden="true" />}
               </Button>
-              <button className="chat-cta" onClick={contact} disabled={profileLoading || preview || ownProfile}>
-                <MessageCircle aria-hidden="true" /> Preguntar antes de reservar
+              <button className="chat-cta" onClick={() => void contact()} disabled={profileLoading || preview || ownProfile || contactBusy}>
+                {contactBusy ? <LoaderCircle className="spin" aria-hidden="true" /> : <MessageCircle aria-hidden="true" />} Preguntar antes de reservar
               </button>
             </div>
             {!profileLoading && <p className="booking-note">
@@ -2579,21 +2702,21 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           <section className="profile-block public-reviews" id="coach-reviews">
             <div className="profile-section-head">
               <h2>Reseñas del entrenador</h2>
-              {coach.reviews >= 3 ? (
+              {effectiveReviewCount >= 3 ? (
                 <p className="reviews-summary-pill">
                   <Star fill="currentColor" aria-hidden="true" />
-                  <strong>{coach.rating.toLocaleString('es-ES')}</strong> de 5 en {coach.reviews} reseñas
+                  <strong>{effectiveRating.toLocaleString('es-ES')}</strong> de 5 en {effectiveReviewCount} reseñas
                 </p>
-              ) : coach.reviews > 0 ? (
+              ) : effectiveReviewCount > 0 ? (
                 <p className="reviews-summary-pill">
                   <Star fill="currentColor" aria-hidden="true" />
-                  {coach.reviews} {coach.reviews === 1 ? 'reseña' : 'reseñas'}
+                  <strong>{effectiveRating.toLocaleString('es-ES')}</strong> · {effectiveReviewCount} {effectiveReviewCount === 1 ? 'reseña' : 'reseñas'}
                 </p>
               ) : null}
             </div>
             {visibleReviews === null && <p className="reviews-status-card">Cargando reseñas…</p>}
             {visibleReviews?.length === 0 && (
-              <p className="reviews-status-card">{coach.reviews > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>
+              <p className="reviews-status-card">{effectiveReviewCount > 0 ? 'No hay comentarios públicos.' : 'Todavía no hay reseñas.'}</p>
             )}
             {visibleReviews && visibleReviews.length > 0 && (
               <div className="review-cards-list">
@@ -2787,100 +2910,7 @@ function CoachProfile({ onAuth }: { onAuth: () => void }) {
           )}
         </div>
       </div>
-      {chatOpen && <QuickChat coach={coach} onClose={() => setChatOpen(false)} />}
     </section>
-  )
-}
-
-function QuickChat({ coach, onClose }: { coach: Coach; onClose: () => void }) {
-  const { user } = useAuth()
-  const [body, setBody] = useState('')
-  const [sent, setSent] = useState<ChatMessage[]>([])
-  const [conversationId, setConversationId] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!conversationId) return
-    const channel = supabase.channel(`quick-chat:${conversationId}`)
-      .on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}`,
-      }, ({ new: row }) => {
-        setSent(items => items.some(item => item.id === row.id) ? mergeMessage(items, row as ChatMessage) : items)
-      }).subscribe()
-    return () => { void supabase.removeChannel(channel) }
-  }, [conversationId])
-
-  const send = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!body.trim() || !user) return
-    const message = body.trim()
-    const optimisticId = crypto.randomUUID()
-    const optimistic: ChatMessage = {
-      id: optimisticId,
-      conversation_id: conversationId || '',
-      sender_id: user.id,
-      body: message,
-      created_at: new Date().toISOString(),
-      delivery_status: 'sending',
-    }
-    setSent((items) => [...items, optimistic])
-    setBody('')
-    setBusy(true)
-    try {
-      if (!isRemoteCoach(coach.id)) throw new Error('Este perfil no puede recibir mensajes reales.')
-      let id = conversationId
-      if (!id) {
-        const conversation = await api<{ id: string }>('/api/v1/conversations', { method: 'POST', body: JSON.stringify({ coach_id: coach.id }) })
-        id = conversation.id
-        setConversationId(id)
-      }
-      const row = await api<ChatMessage>(`/api/v1/conversations/${id}/messages`, { method: 'POST', body: JSON.stringify({ body: message, client_id: optimisticId }) })
-      setSent(items => mergeMessage(items, row))
-    } catch (error) {
-      setSent((items) => items.filter((item) => item.id !== optimisticId))
-      setBody(message)
-      toast.error(error instanceof Error ? error.message : 'No se pudo enviar')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="modal-backdrop">
-      <section className="chat-sheet" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-        <header>
-          <CoachAvatar coach={coach} className="avatar" />
-          <h2 id="chat-title">{coach.name}</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Cerrar chat">
-            <X />
-          </button>
-        </header>
-        <div className="chat-messages">
-          {!sent.length && <p className="chat-empty">Escribe a {coach.name} antes de reservar.</p>}
-          {sent.map((item) => (
-            <div className={`message outgoing ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
-              {item.body}
-              <small className="message-meta">
-                <time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
-                <MessageDelivery message={item} />
-              </small>
-            </div>
-          ))}
-        </div>
-        {conversationId && (
-          <Link className="chat-open-link" to={`/mensajes?conversation=${conversationId}`} onClick={onClose}>
-            Abrir conversación completa <ArrowRight aria-hidden="true" />
-          </Link>
-        )}
-        <form className="chat-composer" onSubmit={send}>
-          <button type="button" aria-label="Adjuntar archivo" disabled>
-            <Paperclip />
-          </button>
-          <input aria-label="Mensaje" value={body} onChange={(event) => setBody(event.target.value)} placeholder="Escribe tu mensaje…" disabled={busy} />
-          <button type="submit" aria-label="Enviar" disabled={busy || !body.trim()}>
-            {busy ? <LoaderCircle className="spin" /> : <Send />}
-          </button>
-        </form>
-      </section>
-    </div>
   )
 }
 
@@ -3116,33 +3146,26 @@ function PublicVenue({ venue }: { venue: Venue }) {
   </div>
 }
 
-function OpenConversationNavigate({ path }: { path: string }) {
-  const navigate = useNavigate()
-  useEffect(() => {
-    navigate(path)
-  }, [navigate, path])
-  return null
-}
-
-function OpenConversationButton({
-  targetUserId,
-  targetRole,
-  label = 'Mensajes',
-  className = 'login-button',
-  ariaLabel,
-  onOpened,
-}: {
+type OpenConversationProps = {
   targetUserId?: string | null
   targetRole: 'consumer' | 'coach'
   label?: string
   className?: string
   ariaLabel?: string
   onOpened?: () => void
-}) {
-  const inRouter = useInRouterContext()
+}
+
+function OpenConversationButtonBody({
+  targetUserId,
+  targetRole,
+  label = 'Mensajes',
+  className = 'login-button',
+  ariaLabel,
+  onOpened,
+  goTo,
+}: OpenConversationProps & { goTo: (dest: string) => void }) {
   const workspace = useContext(AccountWorkspaceContext)
   const [busy, setBusy] = useState(false)
-  const [redirectTo, setRedirectTo] = useState<string | null>(null)
 
   if (!targetUserId) return null
 
@@ -3151,17 +3174,21 @@ function OpenConversationButton({
     setBusy(true)
     try {
       const payload = targetRole === 'consumer' ? { consumer_id: targetUserId } : { coach_id: targetUserId }
-      const conversation = await api<{ id: string }>('/api/v1/conversations', {
+      const conversation = await api<ConversationRecord>('/api/v1/conversations', {
         method: 'POST',
         body: JSON.stringify(payload),
       })
-      void workspace?.loadMessages()
-      const dest = `/mensajes?conversation=${encodeURIComponent(conversation.id)}`
-      if (inRouter) {
-        setRedirectTo(dest)
-      } else {
-        window.location.assign(dest)
+      if (workspace) {
+        workspace.setConversations((current) => {
+          const exists = current.some((item) => item.id === conversation.id)
+          return exists
+            ? current.map((item) => (item.id === conversation.id ? { ...item, ...conversation } : item))
+            : [conversation, ...current]
+        })
+        void workspace.loadMessages()
       }
+      const dest = `/mensajes?conversation=${encodeURIComponent(conversation.id)}`
+      goTo(dest)
       onOpened?.()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo abrir la conversación')
@@ -3171,20 +3198,50 @@ function OpenConversationButton({
   }
 
   return (
-    <>
-      <button
-        type="button"
-        className={className}
-        disabled={busy}
-        aria-label={ariaLabel || label}
-        onClick={() => void openChat()}
-      >
-        {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
-        {label && <span>{label}</span>}
-      </button>
-      {redirectTo && inRouter && <OpenConversationNavigate path={redirectTo} />}
-    </>
+    <button
+      type="button"
+      className={className}
+      disabled={busy}
+      aria-label={ariaLabel || label}
+      onClick={() => void openChat()}
+    >
+      {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
+      {label && <span>{label}</span>}
+    </button>
   )
+}
+
+function OpenConversationButtonInRouter(props: OpenConversationProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  return (
+    <OpenConversationButtonBody
+      {...props}
+      goTo={(dest) => {
+        const returnTo = `${location.pathname}${location.search}`
+        const returnLabel = location.pathname.startsWith('/profesional')
+          ? 'Volver al panel profesional'
+          : location.pathname.startsWith('/reservas')
+            ? 'Volver a mis sesiones'
+            : location.pathname.startsWith('/entrenadores/')
+              ? 'Volver al perfil'
+              : location.pathname.startsWith('/admin')
+                ? 'Volver a administración'
+                : 'Volver'
+        try {
+          sessionStorage.setItem('cc-messages-return', JSON.stringify({ returnTo, returnLabel }))
+        } catch { /* ignore storage errors */ }
+        navigate(dest, { state: { returnTo, returnLabel } })
+      }}
+    />
+  )
+}
+
+function OpenConversationButton(props: OpenConversationProps) {
+  const inRouter = useInRouterContext()
+  if (!props.targetUserId) return null
+  if (inRouter) return <OpenConversationButtonInRouter {...props} />
+  return <OpenConversationButtonBody {...props} goTo={(dest) => window.location.assign(dest)} />
 }
 
 function sessionStatusMeta(item: BookingRecord) {
@@ -3356,6 +3413,30 @@ export function BookingDetailsDialog({ booking, perspective, currentUserId, onCl
         <div><button type="button" className="text-button visible-text-button" onClick={() => setLocationOpen(false)}>Cerrar</button>
           <Button type="submit" disabled={busy}>Guardar lugar</Button></div>
       </form>}
+      {(booking.status === 'disputed' || Boolean(booking.session_reports?.some((report) => report.outcome !== 'attended'))) && (
+        <div className="booking-dispute-banner" role="status">
+          <div className="booking-dispute-banner-copy">
+            <AlertCircle aria-hidden="true" />
+            <span>
+              <strong>{booking.status === 'disputed' ? 'Sesión en disputa' : 'Incidencia registrada en esta sesión'}</strong>
+              <small>
+                {booking.status === 'disputed'
+                  ? 'Revisa ambas versiones, habla en el hilo de resolución y acuerda una salida definitiva.'
+                  : 'Consulta el estado de la incidencia y la respuesta de la otra parte.'}
+              </small>
+            </span>
+          </div>
+          <Link
+            className="button button-primary button-sm"
+            to={perspective === 'coach'
+              ? `/profesional?tab=incidents&dispute=${encodeURIComponent(booking.id)}`
+              : `/cuenta/incidencias?dispute=${encodeURIComponent(booking.id)}`}
+            onClick={onClose}
+          >
+            Ir a la disputa <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+      )}
       <footer>
         <div>{booking.video_url ? <a className="button button-primary button-md" href={booking.video_url} target="_blank" rel="noreferrer"><Video aria-hidden="true" /> Entrar a la videollamada</a> : booking.coach_services?.mode === 'online' ? <span><ShieldCheck aria-hidden="true" /> El enlace aparecerá aquí cuando esté preparado.</span> : null}</div>
         <div className="booking-detail-actions">
@@ -4441,6 +4522,11 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
   const profile = inShell ? workspace!.profile : localProfile
   const records = inShell ? workspace!.bookings : localRemote
   const checkout = accountSearch.get('checkout') === 'success'
+  useEffect(() => {
+    if (checkout) {
+      try { sessionStorage.removeItem('cc-pending-checkout') } catch { /* ignore storage errors */ }
+    }
+  }, [checkout])
   const returnId = checkout ? accountSearch.get('booking') : null
   const returnPackage = checkout ? accountSearch.get('package') : null
   const [verificationExpired, setVerificationExpired] = useState(false)
@@ -4857,7 +4943,27 @@ export function Trainings({ onAuth }: { onAuth: () => void }) {
 function Messages({ onAuth }: { onAuth: () => void }) {
   const { user, loading } = useAuth()
   const [search, setSearch] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
   const workspace = useContext(AccountWorkspaceContext)
+  const returnTarget = useMemo(() => {
+    const state = location.state as { returnTo?: string; returnLabel?: string } | null
+    if (state?.returnTo && state.returnTo !== '/mensajes') {
+      return { returnTo: state.returnTo, returnLabel: state.returnLabel || 'Volver' }
+    }
+    if (search.get('conversation')) {
+      try {
+        const raw = sessionStorage.getItem('cc-messages-return')
+        if (raw) {
+          const parsed = JSON.parse(raw) as { returnTo?: string; returnLabel?: string }
+          if (parsed?.returnTo && !parsed.returnTo.startsWith('/mensajes')) {
+            return { returnTo: parsed.returnTo, returnLabel: parsed.returnLabel || 'Volver' }
+          }
+        }
+      } catch { /* ignore storage errors */ }
+    }
+    return null
+  }, [location.state, search])
   const inShell = Boolean(workspace?.inShell)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [localConversations, setLocalConversations] = useState<ConversationRecord[]>([])
@@ -4921,10 +5027,23 @@ function Messages({ onAuth }: { onAuth: () => void }) {
       .finally(() => { if (current) setLocalConversationsLoading(false) })
     return () => { current = false }
   }, [userId, loadMessages])
+  const requestedConversationId = search.get('conversation')
+  const refreshedForMissingRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!requestedConversationId || conversationsLoading || !loadMessages) return
+    if (conversations.some((item) => item.id === requestedConversationId)) return
+    if (refreshedForMissingRef.current === requestedConversationId) return
+    refreshedForMissingRef.current = requestedConversationId
+    void loadMessages()
+  }, [requestedConversationId, conversations, conversationsLoading, loadMessages])
   useEffect(() => {
     const requested = search.get('conversation')
     if (requested && conversations.some((item) => item.id === requested)) {
       setActive((current) => (current === requested ? current : requested))
+      return
+    }
+    if (requested) {
+      setActive(requested)
       return
     }
     setActive((current) => {
@@ -5116,6 +5235,18 @@ function Messages({ onAuth }: { onAuth: () => void }) {
     <>
       <div className="account-section-bar">
         <div className="account-section-copy">
+          {returnTarget && (
+            <button
+              type="button"
+              className="back-link messages-back-btn"
+              onClick={() => {
+                try { sessionStorage.removeItem('cc-messages-return') } catch { /* ignore storage errors */ }
+                navigate(returnTarget.returnTo)
+              }}
+            >
+              <ArrowLeft aria-hidden="true" /> {returnTarget.returnLabel}
+            </button>
+          )}
           <h2>Tus conversaciones</h2>
         </div>
         <button className={`blocked-users-toggle ${showBlocked ? 'active' : ''}`} onClick={() => setShowBlocked((value) => !value)} aria-expanded={showBlocked}>
@@ -5188,19 +5319,47 @@ function Messages({ onAuth }: { onAuth: () => void }) {
                 <div className="chat-restriction-banner"><MessageSquareOff /><div><strong>Mensajería detenida</strong><span>{activeConversation?.blocked_by_me ? 'Has bloqueado a esta persona. Desbloquéala para volver a conversar.' : 'No es posible intercambiar mensajes con esta persona.'}</span></div></div>
               )}
               <div className="chat-messages" ref={chatPanel} role="log" aria-label="Mensajes de la conversación">
-                {messagesLoading ? <LoadingBlock label="Cargando mensajes" /> : messages.map((item) => (
-                  <div data-incoming={item.sender_id !== user.id && !item.read_at ? item.id : undefined} className={`message ${item.sender_id === user.id ? 'outgoing' : 'incoming'} ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
-                    {item.service_id && item.sender_id === activeConversation?.coach_id
-                      ? <TrainingAttachment item={item} own={user.id === item.sender_id} /> : item.body}
-                    {item.attachment_path && <button className="attachment-link" onClick={() => openAttachment(item.attachment_path || '')}><Paperclip /> Abrir archivo</button>}
-                    <small className="message-meta"><time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
-                      {item.sender_id === user.id && <MessageDelivery message={item} />}
-                    </small>
-                    {item.delivery_status === 'failed' && <button className="retry-message" disabled={messagingUnavailable} onClick={() => void deliver(item)}>Reintentar</button>}
-                    {item.sender_id !== user.id && <button className="message-report-button" onClick={() => setReportContext({ messageId: item.id })} aria-label="Denunciar este mensaje"><Flag /></button>}
-                  </div>
-                ))}
-                {!messagesLoading && !messages.length && <p className="chat-empty-state">Todavía no hay mensajes en esta conversación.</p>}
+                {messagesLoading ? <LoadingBlock label="Cargando mensajes" /> : messages.map((item) => {
+                  const disputeMatch = typeof item.body === 'string' ? item.body.match(/^\[\[dispute:([a-zA-Z0-9-]+)\]\]\s*(.*)$/s) : null
+                  if (disputeMatch) {
+                    const disputeBookingId = disputeMatch[1]
+                    const noticeText = disputeMatch[2] || 'Se ha abierto una incidencia sobre una sesión. Revisa las versiones y llega a un acuerdo.'
+                    const disputeHref = activeConversation?.coach_id === user.id
+                      ? `/profesional?tab=incidents&dispute=${encodeURIComponent(disputeBookingId)}`
+                      : `/cuenta/incidencias?dispute=${encodeURIComponent(disputeBookingId)}`
+                    return (
+                      <div className="message-dispute-card" key={item.id}>
+                        <div className="message-dispute-card-copy">
+                          <strong><ShieldAlert aria-hidden="true" /> Incidencia abierta</strong>
+                          <p>{noticeText}</p>
+                        </div>
+                        <div className="message-dispute-card-foot">
+                          <time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
+                          <Link className="button button-primary button-sm" to={disputeHref}>
+                            Ir a la disputa <ArrowRight aria-hidden="true" />
+                          </Link>
+                        </div>
+                      </div>
+                    )
+                  }
+                  return (
+                    <div data-incoming={item.sender_id !== user.id && !item.read_at ? item.id : undefined} className={`message ${item.sender_id === user.id ? 'outgoing' : 'incoming'} ${item.delivery_status === 'sending' ? 'sending' : ''}`} key={item.id}>
+                      {item.service_id && item.sender_id === activeConversation?.coach_id
+                        ? <TrainingAttachment item={item} own={user.id === item.sender_id} /> : item.body}
+                      {item.attachment_path && <button className="attachment-link" onClick={() => openAttachment(item.attachment_path || '')}><Paperclip /> Abrir archivo</button>}
+                      <small className="message-meta"><time dateTime={item.created_at}>{sessionTime(item.created_at)}</time>
+                        {item.sender_id === user.id && <MessageDelivery message={item} />}
+                      </small>
+                      {item.delivery_status === 'failed' && <button className="retry-message" disabled={messagingUnavailable} onClick={() => void deliver(item)}>Reintentar</button>}
+                      {item.sender_id !== user.id && <button className="message-report-button" onClick={() => setReportContext({ messageId: item.id })} aria-label="Denunciar este mensaje"><Flag /></button>}
+                    </div>
+                  )
+                })}
+                {!messagesLoading && !messages.length && (
+                  <p className="chat-empty-state">
+                    Todavía no hay mensajes{activeOther?.display_name ? ` con ${activeOther.display_name}` : ''}. Escribe el primer mensaje para empezar a coordinar el entrenamiento.
+                  </p>
+                )}
               </div>
               <form className={`chat-composer ${messagingUnavailable ? 'disabled' : ''}`} onSubmit={send}>
                 {activeConversation?.coach_id === user.id && !messagingUnavailable && <>
@@ -5455,6 +5614,7 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const [localProfile, setLocalProfile] = useState<Profile | null>(null)
   const [localOverviewData, setLocalOverviewData] = useState<ProfessionalOverviewData | null>(null)
   const [localLoadedUserId, setLocalLoadedUserId] = useState<string | null>(null)
+  const [selectedHistoryBooking, setSelectedHistoryBooking] = useState<BookingRecord | null>(null)
   const [portalSearch, setPortalSearch] = useSearchParams()
   const tab = (portalSearch.get('tab') || 'overview') as ProTabKey
   const profile = inShell ? workspace!.profile : localProfile
@@ -5519,43 +5679,130 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
   const pendingReviewsCount = proTabs.pendingCoachFeedback.length
   const servicesCount = overviewData?.services.length || 0
 
-  const navItems: Array<{
+  type ProSubNavItem = {
     key: ProTabKey
     label: string
     icon: typeof LayoutGrid
     badge?: number
     attention?: boolean
-  }> = [
-    { key: 'overview', label: 'Resumen', icon: LayoutGrid },
-    { key: 'requests', label: 'Solicitudes', icon: Inbox, badge: pendingRequestsCount || undefined, attention: pendingRequestsCount > 0 },
-    { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
-    { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
-    { key: 'referrals', label: 'Invitaciones', icon: Gift },
-    { key: 'promo', label: 'Promoción', icon: QrCode },
-    { key: 'stats', label: 'Estadísticas', icon: BarChart3 },
-    { key: 'profile', label: 'Perfil', icon: UserRound },
-    { key: 'availability', label: 'Agenda', icon: CalendarDays },
-    { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
-    { key: 'validation', label: 'Validación', icon: BadgeCheck },
-    { key: 'integrations', label: 'Pagos y vídeo', icon: CreditCard },
+  }
+  type ProNavGroup = {
+    id: 'summary' | 'trainings' | 'growth' | 'promo' | 'profile' | 'payments'
+    label: string
+    icon: typeof LayoutGrid
+    defaultTab: ProTabKey
+    items: ProSubNavItem[]
+  }
+
+  const allNavGroups: ProNavGroup[] = [
+    {
+      id: 'summary',
+      label: 'Resumen',
+      icon: LayoutGrid,
+      defaultTab: 'overview',
+      items: [
+        { key: 'overview', label: 'General', icon: LayoutGrid },
+        { key: 'stats', label: 'Estadísticas', icon: BarChart3 },
+      ],
+    },
+    {
+      id: 'trainings',
+      label: 'Entrenamientos',
+      icon: Dumbbell,
+      defaultTab: 'requests',
+      items: [
+        { key: 'requests', label: 'Solicitudes', icon: Inbox, badge: pendingRequestsCount || undefined, attention: pendingRequestsCount > 0 },
+        { key: 'availability', label: 'Agenda', icon: CalendarDays },
+        { key: 'history', label: 'Historial', icon: History },
+        { key: 'services', label: 'Servicios', icon: Briefcase, badge: servicesCount || undefined },
+      ],
+    },
+    {
+      id: 'growth',
+      label: 'Mi crecimiento',
+      icon: TrendingUp,
+      defaultTab: 'recognition',
+      items: [
+        { key: 'recognition', label: 'Reconocimiento', icon: Award, attention: Boolean(proTabs.recognitionData?.grace?.active) },
+        { key: 'reviews', label: 'Valoraciones', icon: Star, badge: pendingReviewsCount || undefined, attention: pendingReviewsCount > 0 },
+        { key: 'referrals', label: 'Invitaciones', icon: Gift },
+      ],
+    },
+    {
+      id: 'promo',
+      label: 'Estudio de promoción',
+      icon: QrCode,
+      defaultTab: 'promo',
+      items: [
+        { key: 'promo', label: 'Editor de material promocional', icon: QrCode },
+      ],
+    },
+    {
+      id: 'profile',
+      label: 'Mi perfil',
+      icon: UserRound,
+      defaultTab: 'profile',
+      items: [
+        { key: 'profile', label: 'Información', icon: UserRound },
+        { key: 'validation', label: 'Verificación', icon: BadgeCheck },
+        { key: 'video', label: 'Vídeo', icon: Video },
+        { key: 'socials', label: 'Redes sociales', icon: Share2 },
+        { key: 'incidents', label: 'Incidencias', icon: ShieldAlert },
+      ],
+    },
+    {
+      id: 'payments',
+      label: 'Pagos',
+      icon: CreditCard,
+      defaultTab: 'payments_income',
+      items: [
+        { key: 'payments_income', label: 'Ingresos', icon: Wallet },
+        { key: 'payments_commissions', label: 'Comisiones', icon: Percent },
+        { key: 'payments_credit', label: 'Crédito', icon: Gift },
+        { key: 'integrations', label: 'Cuenta de cobro', icon: CreditCard },
+      ],
+    },
   ]
 
-  const visibleNav = navItems.filter(item => {
-    if (!hasCoachProfile) return ['overview', 'profile'].includes(item.key)
-    if (!servicesCount && !overviewData?.bookings.length && overviewData?.coachProfile?.verification_status !== 'verified') {
-      return ['overview', 'profile', 'availability', 'services', 'validation', 'integrations'].includes(item.key)
-    }
-    return true
-  })
+  const isOnboardingStage =
+    hasCoachProfile &&
+    !servicesCount &&
+    !overviewData?.bookings.length &&
+    overviewData?.coachProfile?.verification_status !== 'verified'
+
+  const allowedKeys = new Set<ProTabKey>(
+    !hasCoachProfile
+      ? ['overview', 'profile']
+      : isOnboardingStage
+        ? ['overview', 'profile', 'validation', 'video', 'socials', 'availability', 'services', 'integrations']
+        : allNavGroups.flatMap((group) => group.items.map((item) => item.key)),
+  )
+
+  const visibleGroups = allNavGroups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => allowedKeys.has(item.key)),
+    }))
+    .filter((group) => group.items.length > 0)
+
+  const activeGroup = visibleGroups.find((group) => group.items.some((item) => item.key === tab)) || visibleGroups[0]
+
   const profilePrerequisites: Partial<Record<ProTabKey, string>> = {
+    history: 'Guarda tu perfil para consultar tu historial de entrenamientos.',
     requests: 'Guarda tu perfil para recibir solicitudes.',
     reviews: 'Guarda tu perfil para consultar tus valoraciones.',
-    integrations: 'Guarda tu perfil para configurar los pagos y las videollamadas.',
+    integrations: 'Guarda tu perfil para configurar tu cuenta de cobro.',
+    payments_income: 'Guarda tu perfil para consultar tus ingresos.',
+    payments_commissions: 'Guarda tu perfil para consultar tus comisiones.',
+    payments_credit: 'Guarda tu perfil para consultar tu crédito en comisiones.',
     recognition: 'Guarda tu perfil para consultar tus niveles e hitos.',
     referrals: 'Guarda tu perfil para consultar tu crédito en comisiones e invitaciones.',
     promo: 'Guarda tu perfil para crear materiales promocionales con tu código QR.',
     stats: 'Guarda tu perfil para consultar tus estadísticas orientativas de actividad.',
-    validation: 'Cuando guardes tu perfil, podrás enviar tu título y tu vídeo de presentación.',
+    validation: 'Cuando guardes tu perfil, podrás enviar tu título para validación.',
+    video: 'Cuando guardes tu perfil, podrás subir tu vídeo y conectar tus videollamadas.',
+    socials: 'Guarda tu perfil antes de añadir tus redes sociales.',
+    incidents: 'Guarda tu perfil para gestionar tus incidencias.',
     availability: 'Guarda tu perfil para configurar tu disponibilidad.',
     services: 'Guarda tu perfil para empezar a ofrecer servicios.',
   }
@@ -5581,24 +5828,29 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
           </div>
         </div>
         <nav className="pro-sidebar-nav" aria-label="Secciones del panel profesional">
-          {visibleNav.map((item) => {
-            const Icon = item.icon
-            const active = tab === item.key
+          {visibleGroups.map((group) => {
+            const GroupIcon = group.icon
+            const groupActive = activeGroup?.id === group.id
+            const groupBadge = group.items.reduce((sum, item) => sum + (item.attention && item.badge ? item.badge : 0), 0)
+            const hasAttention = group.items.some((item) => item.attention)
+            const targetTab = group.items.find((item) => item.key === group.defaultTab)?.key || group.items[0].key
             return (
               <button
+                key={group.id}
                 type="button"
-                className={active ? 'active' : ''}
-                aria-current={active ? 'page' : undefined}
-                onMouseEnter={() => prefetchTab(item.key)}
-                onFocus={() => prefetchTab(item.key)}
-                onClick={() => setTab(item.key)}
-                key={item.key}
+                className={`pro-nav-group-trigger ${groupActive ? 'active' : ''}`}
+                aria-current={groupActive ? 'page' : undefined}
+                onMouseEnter={() => prefetchTab(targetTab)}
+                onFocus={() => prefetchTab(targetTab)}
+                onClick={() => {
+                  if (!groupActive) setTab(targetTab)
+                }}
               >
-                <Icon aria-hidden="true" />
-                <span className="pro-sidebar-label">{item.label}</span>
-                {item.badge !== undefined && (
-                  <small className={`pro-sidebar-badge ${item.attention ? 'is-attention' : ''}`} aria-hidden="true">
-                    {item.badge}
+                <GroupIcon aria-hidden="true" />
+                <span className="pro-sidebar-label">{group.label}</span>
+                {groupBadge > 0 && (
+                  <small className={`pro-sidebar-badge ${hasAttention ? 'is-attention' : ''}`} aria-hidden="true">
+                    {groupBadge}
                   </small>
                 )}
               </button>
@@ -5626,6 +5878,33 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             {newBookings[0].body}</span>
           <ArrowRight aria-hidden="true" />
         </Link>}
+        {activeGroup && activeGroup.items.length > 1 && (
+          <nav className="pro-subtabs" aria-label={`Subsecciones de ${activeGroup.label}`}>
+            {activeGroup.items.map((item) => {
+              const SubIcon = item.icon
+              const active = tab === item.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`pro-subtab ${active ? 'active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  onMouseEnter={() => prefetchTab(item.key)}
+                  onFocus={() => prefetchTab(item.key)}
+                  onClick={() => setTab(item.key)}
+                >
+                  <SubIcon aria-hidden="true" />
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && (
+                    <small className={`pro-sidebar-badge ${item.attention ? 'is-attention' : ''}`} aria-hidden="true">
+                      {item.badge}
+                    </small>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+        )}
         <div className="pro-tab-stage" key={tab}>
           {tab === 'overview' && overviewData && (
             <ProOverview
@@ -5636,6 +5915,15 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
               pendingRequestsCount={pendingRequestsCount}
               pendingReviewsCount={pendingReviewsCount}
               recognition={proTabs.recognitionData}
+              onBookingUpdated={() => {
+                if (loadProOverview) void loadProOverview()
+              }}
+            />
+          )}
+          {tab === 'history' && overviewData && hasCoachProfile && (
+            <CoachTrainingHistory
+              bookings={overviewData.bookings}
+              onSelectBooking={(booking) => setSelectedHistoryBooking(booking)}
             />
           )}
           {tab === 'requests' && hasCoachProfile && (
@@ -5684,8 +5972,10 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
             />
           )}
           {tab === 'stats' && hasCoachProfile && <CoachStatsPanel userId={user.id} />}
-          {tab === 'profile' && (
+          {(tab === 'profile' || (tab === 'socials' && hasCoachProfile)) && (
             <CoachOnboarding
+              key={tab}
+              section={tab === 'socials' ? 'socials' : 'info'}
               accountProfile={profile}
               current={overviewData?.coachProfile || null}
               onSaved={(saved) => {
@@ -5727,10 +6017,45 @@ export function ProPortal({ onAuth }: { onAuth: () => void }) {
               store={proTabs}
             />
           )}
-          {tab === 'validation' && hasCoachProfile && <CredentialForm userId={user.id} store={proTabs} />}
-          {tab === 'integrations' && hasCoachProfile && <Integrations store={proTabs} />}
+          {tab === 'validation' && hasCoachProfile && <CredentialForm userId={user.id} store={proTabs} section="verification" />}
+          {tab === 'video' && hasCoachProfile && (
+            <div className="pro-video-stack">
+              <CredentialForm userId={user.id} store={proTabs} section="video" />
+              <Integrations store={proTabs} mode="video" />
+            </div>
+          )}
+          {tab === 'incidents' && hasCoachProfile && <CoachIncidentsPanel userId={user.id} />}
+          {(tab === 'payments_income' || tab === 'payments_commissions' || tab === 'payments_credit' || tab === 'integrations') && hasCoachProfile && (
+            <CoachPaymentsPanel
+              subtab={
+                tab === 'payments_income'
+                  ? 'income'
+                  : tab === 'payments_commissions'
+                    ? 'commissions'
+                    : tab === 'payments_credit'
+                      ? 'credit'
+                      : 'payout'
+              }
+              userId={user.id}
+              bookings={overviewData?.bookings || []}
+              store={proTabs}
+              onOpenTab={setTab}
+            />
+          )}
         </div>
       </div>
+      {selectedHistoryBooking && (
+        <BookingDetailsDialog
+          booking={selectedHistoryBooking}
+          perspective="coach"
+          currentUserId={user.id}
+          onClose={() => setSelectedHistoryBooking(null)}
+          onSaved={() => {
+            setSelectedHistoryBooking(null)
+            if (loadProOverview) void loadProOverview()
+          }}
+        />
+      )}
     </div>
   )
   return (
@@ -5757,6 +6082,7 @@ function ProOverview({
   pendingRequestsCount,
   pendingReviewsCount,
   recognition,
+  onBookingUpdated,
 }: {
   profile: Profile | null
   userId: string
@@ -5765,13 +6091,21 @@ function ProOverview({
   pendingRequestsCount: number
   pendingReviewsCount: number
   recognition: CoachRecognitionDashboard | null
+  onBookingUpdated?: () => void
 }) {
   const { coachProfile, services, bookings } = data
+  const [selectedOverviewBooking, setSelectedOverviewBooking] = useState<BookingRecord | null>(null)
   const now = Date.now()
   const upcoming = bookings
-    .filter((item) => new Date(item.starts_at).getTime() >= now && ['pending_payment', 'confirmed'].includes(item.status))
+    .filter((item) => new Date(item.ends_at).getTime() >= now && ['pending_payment', 'awaiting_coach', 'confirmed'].includes(item.status))
     .sort((a, b) => new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime())
+  const past = bookings
+    .filter((item) => !(item.status === 'pending_payment' && !item.request_expires_at && new Date(item.ends_at).getTime() < now))
+    .filter((item) => new Date(item.ends_at).getTime() < now || ['completed', 'cancelled', 'disputed', 'refunded', 'no_show'].includes(item.status))
+    .sort((a, b) => new Date(b.starts_at).getTime() - new Date(a.starts_at).getTime())
   const nextSession = upcoming[0] || null
+  const visibleUpcoming = upcoming.slice(0, 4)
+  const visiblePast = past.slice(0, 4)
   const netRevenue =
     bookings
       .filter((item) => ['confirmed', 'completed'].includes(item.status))
@@ -5914,6 +6248,109 @@ function ProOverview({
         </div>
       </div>}
 
+      {coachProfile && (
+        <section className="pro-sessions-glance" aria-label="Tus entrenamientos de un vistazo">
+          <div className="pro-sessions-glance-col">
+            <header className="pro-sessions-glance-head">
+              <div>
+                <h3><CalendarDays aria-hidden="true" /> Próximos entrenamientos</h3>
+                <span>{upcoming.length}</span>
+              </div>
+              <button type="button" className="text-button visible-text-button" onClick={() => onTab('availability')}>
+                Abrir agenda <ArrowRight aria-hidden="true" />
+              </button>
+            </header>
+            {!upcoming.length ? (
+              <p className="pro-sessions-glance-empty">No tienes sesiones programadas próximamente.</p>
+            ) : (
+              <div className="pro-sessions-glance-list">
+                {visibleUpcoming.map((item) => {
+                  const meta = sessionStatusMeta(item)
+                  const StatusIcon = meta.Icon
+                  const start = new Date(item.starts_at)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="pro-session-glance-row"
+                      onClick={() => setSelectedOverviewBooking(item)}
+                    >
+                      <div className="pro-session-glance-date">
+                        <strong>{start.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</strong>
+                        <span>{sessionTime(item.starts_at)}</span>
+                      </div>
+                      <div className="pro-session-glance-copy">
+                        <strong>{item.coach_services?.name || 'Entrenamiento'}</strong>
+                        <small>
+                          {item.profiles?.display_name || 'Cliente'}
+                          {item.coach_services?.mode === 'online' ? ' · Online' : item.private_location?.locality ? ` · ${item.private_location.locality}` : ''}
+                        </small>
+                      </div>
+                      <span className={`booking-state-pill tone-${meta.tone}`}>
+                        <StatusIcon aria-hidden="true" /> {meta.label}
+                      </span>
+                    </button>
+                  )
+                })}
+                {upcoming.length > 4 && (
+                  <button type="button" className="pro-glance-more" onClick={() => onTab('history')}>
+                    Ver todos en historial ({upcoming.length})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="pro-sessions-glance-col">
+            <header className="pro-sessions-glance-head">
+              <div>
+                <h3><History aria-hidden="true" /> Entrenamientos pasados</h3>
+                <span>{past.length}</span>
+              </div>
+              <button type="button" className="text-button visible-text-button" onClick={() => onTab('history')}>
+                Historial <ArrowRight aria-hidden="true" />
+              </button>
+            </header>
+            {!past.length ? (
+              <p className="pro-sessions-glance-empty">Cuando completes entrenamientos aparecerán aquí con su estado.</p>
+            ) : (
+              <div className="pro-sessions-glance-list">
+                {visiblePast.map((item) => {
+                  const meta = sessionStatusMeta(item)
+                  const StatusIcon = meta.Icon
+                  const start = new Date(item.starts_at)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="pro-session-glance-row is-past"
+                      onClick={() => setSelectedOverviewBooking(item)}
+                    >
+                      <div className="pro-session-glance-date">
+                        <strong>{start.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</strong>
+                        <span>{sessionTime(item.starts_at)}</span>
+                      </div>
+                      <div className="pro-session-glance-copy">
+                        <strong>{item.coach_services?.name || 'Entrenamiento'}</strong>
+                        <small>{item.profiles?.display_name || 'Cliente'}</small>
+                      </div>
+                      <span className={`booking-state-pill tone-${meta.tone}`}>
+                        <StatusIcon aria-hidden="true" /> {meta.label}
+                      </span>
+                    </button>
+                  )
+                })}
+                {past.length > 4 && (
+                  <button type="button" className="pro-glance-more" onClick={() => onTab('history')}>
+                    Abrir historial completo ({past.length})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       {coachProfile && recognition?.tier && (
         <section className="pro-recognition-summary" aria-label="Reconocimiento profesional">
           <div className="pro-recognition-summary-left">
@@ -5974,6 +6411,19 @@ function ProOverview({
           ))}
         </div>
       </section>
+      {selectedOverviewBooking && (
+        <BookingDetailsDialog
+          key={selectedOverviewBooking.id}
+          booking={bookings.find((item) => item.id === selectedOverviewBooking.id) ?? selectedOverviewBooking}
+          perspective="coach"
+          currentUserId={userId}
+          onClose={() => setSelectedOverviewBooking(null)}
+          onSaved={() => {
+            setSelectedOverviewBooking(null)
+            onBookingUpdated?.()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -5988,6 +6438,7 @@ function BookingRequestsPanel({
   const { user } = useAuth()
   const [filter, setFilter] = useState<'pending' | 'history' | 'all'>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [requestsPage, setRequestsPage] = useState(1)
   const [pendingDecision, setPendingDecision] = useState<{ item: any; decision: 'accept' | 'reject' } | null>(null)
   const [inspectingRequest, setInspectingRequest] = useState<any | null>(null)
   const [activeBookingDetails, setActiveBookingDetails] = useState<BookingRecord | null>(null)
@@ -6037,6 +6488,9 @@ function BookingRequestsPanel({
     )
     return haystack.includes(normalizedQuery)
   })
+  const REQUESTS_PAGE_SIZE = 5
+  const safeRequestsPage = Math.min(requestsPage, Math.max(1, Math.ceil(visibleItems.length / REQUESTS_PAGE_SIZE)))
+  const pagedRequestItems = visibleItems.slice((safeRequestsPage - 1) * REQUESTS_PAGE_SIZE, safeRequestsPage * REQUESTS_PAGE_SIZE)
 
   return (
     <section className="request-panel">
@@ -6054,13 +6508,13 @@ function BookingRequestsPanel({
       {items.length > 0 && (
         <div className="pro-toolbar">
           <div className="pro-filter-pills" role="group" aria-label="Filtrar solicitudes por estado">
-            <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+            <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => { setFilter('all'); setRequestsPage(1) }}>
               Todas <span>{items.length}</span>
             </button>
-            <button type="button" className={filter === 'pending' ? 'active' : ''} onClick={() => setFilter('pending')}>
+            <button type="button" className={filter === 'pending' ? 'active' : ''} onClick={() => { setFilter('pending'); setRequestsPage(1) }}>
               Pendientes <span>{pendingItems.length}</span>
             </button>
-            <button type="button" className={filter === 'history' ? 'active' : ''} onClick={() => setFilter('history')}>
+            <button type="button" className={filter === 'history' ? 'active' : ''} onClick={() => { setFilter('history'); setRequestsPage(1) }}>
               Historial <span>{historyItems.length}</span>
             </button>
           </div>
@@ -6070,11 +6524,11 @@ function BookingRequestsPanel({
               type="search"
               aria-label="Buscar solicitudes por cliente o servicio"
               value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              onChange={(event) => { setSearchQuery(event.target.value); setRequestsPage(1) }}
               placeholder="Buscar cliente o servicio…"
             />
             {searchQuery && (
-              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => { setSearchQuery(''); setRequestsPage(1) }}>
                 <X aria-hidden="true" />
               </button>
             )}
@@ -6083,7 +6537,7 @@ function BookingRequestsPanel({
       )}
 
       <div className="request-list">
-        {visibleItems.map((item) => {
+        {pagedRequestItems.map((item) => {
           const service = item.bookings?.coach_services || item.booking_packages?.coach_services
           const summary = item.client_reputation
           const statusText = REQUEST_STATUS_LABELS[item.status] || item.status.replaceAll('_', ' ')
@@ -6193,6 +6647,14 @@ function BookingRequestsPanel({
           />
         )}
       </div>
+      <PaginationBar
+        page={safeRequestsPage}
+        totalItems={visibleItems.length}
+        pageSize={REQUESTS_PAGE_SIZE}
+        onPageChange={setRequestsPage}
+        ariaLabel="Paginación de solicitudes"
+        itemLabel="solicitudes"
+      />
 
       {inspectingRequest && (
         <ClientOperationalProfileModal
@@ -6251,6 +6713,7 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
   const [activeReview, setActiveReview] = useState<BookingRecord | null>(null)
   const [filter, setFilter] = useState<'all' | 'unanswered' | 'replied'>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [reviewsPage, setReviewsPage] = useState(1)
   const [expandedPending, setExpandedPending] = useState(false)
   const [replyingId, setReplyingId] = useState<string | null>(null)
   const [replyBody, setReplyBody] = useState('')
@@ -6310,6 +6773,9 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
     )
     return haystack.includes(normalizedQuery)
   })
+  const REVIEWS_PAGE_SIZE = 5
+  const safeReviewsPage = Math.min(reviewsPage, Math.max(1, Math.ceil(visibleReviews.length / REVIEWS_PAGE_SIZE)))
+  const pagedReviews = visibleReviews.slice((safeReviewsPage - 1) * REVIEWS_PAGE_SIZE, safeReviewsPage * REVIEWS_PAGE_SIZE)
 
   return (
     <section className="coach-reviews-panel">
@@ -6382,13 +6848,13 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
       {data.items.length > 0 && (
         <div className="pro-toolbar">
           <div className="pro-filter-pills" role="group" aria-label="Filtrar valoraciones">
-            <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+            <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => { setFilter('all'); setReviewsPage(1) }}>
               Todas <span>{data.items.length}</span>
             </button>
-            <button type="button" className={filter === 'unanswered' ? 'active' : ''} onClick={() => setFilter('unanswered')}>
+            <button type="button" className={filter === 'unanswered' ? 'active' : ''} onClick={() => { setFilter('unanswered'); setReviewsPage(1) }}>
               Sin responder <span>{unansweredCount}</span>
             </button>
-            <button type="button" className={filter === 'replied' ? 'active' : ''} onClick={() => setFilter('replied')}>
+            <button type="button" className={filter === 'replied' ? 'active' : ''} onClick={() => { setFilter('replied'); setReviewsPage(1) }}>
               Respondidas <span>{repliedCount}</span>
             </button>
           </div>
@@ -6398,11 +6864,11 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
               type="search"
               aria-label="Buscar en valoraciones"
               value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              onChange={(event) => { setSearchQuery(event.target.value); setReviewsPage(1) }}
               placeholder="Buscar cliente o comentario…"
             />
             {searchQuery && (
-              <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+              <button type="button" aria-label="Limpiar búsqueda" onClick={() => { setSearchQuery(''); setReviewsPage(1) }}>
                 <X aria-hidden="true" />
               </button>
             )}
@@ -6411,7 +6877,7 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
       )}
 
       <div className="review-manager">
-        {visibleReviews.map((item) => {
+        {pagedReviews.map((item) => {
           const isReplying = replyingId === item.id
           return (
             <article key={item.id}>
@@ -6507,6 +6973,14 @@ function CoachReviewsPanel({ store }: { store: ProTabsStore }) {
           />
         )}
       </div>
+      <PaginationBar
+        page={safeReviewsPage}
+        totalItems={visibleReviews.length}
+        pageSize={REVIEWS_PAGE_SIZE}
+        onPageChange={setReviewsPage}
+        ariaLabel="Paginación de valoraciones"
+        itemLabel="valoraciones"
+      />
 
       {activeDetails && (
         <BookingDetailsDialog
@@ -6543,10 +7017,12 @@ function CoachOnboarding({
   accountProfile,
   current,
   onSaved,
+  section = 'info',
 }: {
   accountProfile: Profile | null
   current: ProfessionalOverviewData['coachProfile']
   onSaved: (profile: CoachProfileRecord) => void
+  section?: 'info' | 'socials'
 }) {
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<Mode>(current?.mode || 'hibrido')
@@ -6599,6 +7075,59 @@ function CoachOnboarding({
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const values = Object.fromEntries(form)
+    if (section === 'socials') {
+      const normalizedSocial: CoachSocialLinks = {}
+      const nextSocialErrors: Partial<Record<SocialPlatform, string>> = {}
+      for (const { key } of SOCIAL_PLATFORMS) {
+        try {
+          const value = normalizeSocialLink(key, socialLinks[key])
+          if (value) normalizedSocial[key] = value
+        } catch (error) {
+          nextSocialErrors[key] = error instanceof Error ? error.message : 'Enlace no válido.'
+        }
+      }
+      if (Object.keys(nextSocialErrors).length > 0) {
+        setSocialErrors(nextSocialErrors)
+        return toast.error('Revisa los enlaces marcados antes de guardar.')
+      }
+      setSocialErrors({})
+      setBusy(true)
+      const payload = {
+        display_name: current?.profiles?.display_name || accountProfile?.display_name || '',
+        headline: current?.headline || '',
+        bio: current?.bio || '',
+        city: current?.city || accountProfile?.city || '',
+        area: current?.latitude != null && current?.longitude != null
+          ? { latitude: current.latitude, longitude: current.longitude }
+          : null,
+        public_venue: current?.public_venue ?? null,
+        mode: current?.mode || 'hibrido',
+        years_experience: Number(current?.years_experience || 0),
+        languages: current?.languages?.length ? current.languages : ['es'],
+        social_links: normalizedSocial,
+      }
+      try {
+        const saved = await api<CoachProfileRecord>('/api/v1/coach/onboarding', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        setSocialLinks({
+          instagram: saved.social_links?.instagram || normalizedSocial.instagram || '',
+          tiktok: saved.social_links?.tiktok || normalizedSocial.tiktok || '',
+          youtube: saved.social_links?.youtube || normalizedSocial.youtube || '',
+          linkedin: saved.social_links?.linkedin || normalizedSocial.linkedin || '',
+          website: saved.social_links?.website || normalizedSocial.website || '',
+        })
+        clearPublicCache()
+        toast.success('Redes sociales guardadas')
+        onSaved(saved)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'No se pudo guardar')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     if (!String(values.city || '').trim()) {
       return toast.error('Selecciona una ciudad de la lista de coincidencias.')
     }
@@ -6659,6 +7188,65 @@ function CoachOnboarding({
     } finally {
       setBusy(false)
     }
+  }
+
+  if (section === 'socials') {
+    return (
+      <form className="coach-profile-form" onSubmit={submit}>
+        <header>
+          <h2 className="form-title">Redes sociales y web</h2>
+          <p className="form-intro">Añade tus perfiles públicos y tu página web para que los clientes puedan conocerte mejor.</p>
+        </header>
+        <section className="coach-profile-section">
+          <div className="coach-profile-grid social-links-grid">
+            {SOCIAL_PLATFORMS.map((platform) => {
+              const Icon = SOCIAL_PLATFORM_ICONS[platform.key]
+              const value = socialLinks[platform.key]
+              const error = socialErrors[platform.key]
+              return (
+                <label key={platform.key} className={`social-link-field${platform.key === 'website' ? ' wide' : ''}`}>
+                  <span className="social-link-label">
+                    <Icon size={16} stroke={1.8} aria-hidden="true" />
+                    <span>{platform.label}</span>
+                  </span>
+                  <div className="social-link-input-wrap">
+                    <input
+                      name={`social_${platform.key}`}
+                      type="text"
+                      inputMode="url"
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={value}
+                      aria-invalid={Boolean(error)}
+                      placeholder={platform.placeholder}
+                      onChange={(event) => updateSocialField(platform.key, event.target.value)}
+                      onBlur={(event) => validateSocialField(platform.key, event.target.value)}
+                    />
+                    {value && (
+                      <button
+                        type="button"
+                        className="social-link-clear"
+                        aria-label={`Quitar ${platform.label}`}
+                        onClick={() => updateSocialField(platform.key, '')}
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  {error && <small className="field-inline-error" role="alert">{error}</small>}
+                </label>
+              )
+            })}
+          </div>
+        </section>
+        <div className="coach-profile-footer">
+          <Button type="submit" disabled={busy}>
+            {busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar redes sociales
+          </Button>
+        </div>
+      </form>
+    )
   }
 
   return (
@@ -6806,53 +7394,6 @@ function CoachOnboarding({
         </fieldset>
       </section>
 
-      <section className="coach-profile-section">
-        <div className="coach-profile-section-head">
-          <h3>Redes sociales y web</h3>
-        </div>
-        <div className="coach-profile-grid social-links-grid">
-          {SOCIAL_PLATFORMS.map((platform) => {
-            const Icon = SOCIAL_PLATFORM_ICONS[platform.key]
-            const value = socialLinks[platform.key]
-            const error = socialErrors[platform.key]
-            return (
-              <label key={platform.key} className={`social-link-field${platform.key === 'website' ? ' wide' : ''}`}>
-                <span className="social-link-label">
-                  <Icon size={16} stroke={1.8} aria-hidden="true" />
-                  <span>{platform.label}</span>
-                </span>
-                <div className="social-link-input-wrap">
-                  <input
-                    name={`social_${platform.key}`}
-                    type="text"
-                    inputMode="url"
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    value={value}
-                    aria-invalid={Boolean(error)}
-                    placeholder={platform.placeholder}
-                    onChange={(event) => updateSocialField(platform.key, event.target.value)}
-                    onBlur={(event) => validateSocialField(platform.key, event.target.value)}
-                  />
-                  {value && (
-                    <button
-                      type="button"
-                      className="social-link-clear"
-                      aria-label={`Quitar ${platform.label}`}
-                      onClick={() => updateSocialField(platform.key, '')}
-                    >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                {error && <small className="field-inline-error" role="alert">{error}</small>}
-              </label>
-            )
-          })}
-        </div>
-      </section>
-
       <div className="coach-profile-footer">
         <Button type="submit" disabled={busy}>
           {busy && <LoaderCircle className="spin" aria-hidden="true" />} Guardar perfil
@@ -6912,11 +7453,13 @@ function ServicesForm({
     }
   }, [servicesSearch])
 
+  const [servicesPage, setServicesPage] = useState(1)
   const selectServicesSection = (next: 'individual' | 'group') => {
     setServicesSection(next)
     setModeFilter('all')
     setOfferFilter('all')
     setSearchQuery('')
+    setServicesPage(1)
     setEditing(null)
     setFormOpen(false)
     setServicesSearch(
@@ -7113,6 +7656,9 @@ function ServicesForm({
     )
     return haystack.includes(normalizedQuery)
   })
+  const SERVICES_PAGE_SIZE = 6
+  const safeServicesPage = Math.min(servicesPage, Math.max(1, Math.ceil(visibleServices.length / SERVICES_PAGE_SIZE)))
+  const pagedServices = visibleServices.slice((safeServicesPage - 1) * SERVICES_PAGE_SIZE, safeServicesPage * SERVICES_PAGE_SIZE)
 
   return (
     <section className="services-manager">
@@ -7195,7 +7741,7 @@ function ServicesForm({
                     type="button"
                     key={key}
                     className={modeFilter === key ? 'active' : ''}
-                    onClick={() => setModeFilter(key)}
+                    onClick={() => { setModeFilter(key); setServicesPage(1) }}
                   >
                     {label}
                   </button>
@@ -7205,7 +7751,7 @@ function ServicesForm({
                     aria-label="Filtrar por tipo de oferta"
                     className="pro-filter-select"
                     value={offerFilter}
-                    onChange={(event) => setOfferFilter(event.target.value as typeof offerFilter)}
+                    onChange={(event) => { setOfferFilter(event.target.value as typeof offerFilter); setServicesPage(1) }}
                   >
                     <option value="all">Todos los formatos</option>
                     <option value="single">Sesión individual</option>
@@ -7220,11 +7766,11 @@ function ServicesForm({
                   type="search"
                   aria-label="Buscar entre tus servicios"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => { setSearchQuery(event.target.value); setServicesPage(1) }}
                   placeholder={servicesSection === 'group' ? 'Buscar entrenamiento grupal…' : 'Buscar servicio o especialidad…'}
                 />
                 {searchQuery && (
-                  <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearchQuery('')}>
+                  <button type="button" aria-label="Limpiar búsqueda" onClick={() => { setSearchQuery(''); setServicesPage(1) }}>
                     <X aria-hidden="true" />
                   </button>
                 )}
@@ -7233,7 +7779,7 @@ function ServicesForm({
           )}
 
           <div className="service-manager-list">
-            {visibleServices.map((item) => {
+            {pagedServices.map((item) => {
               const spec = specialtyById.get(item.category_id)
               const specialtyBadge = spec
                 ? `${spec.parentName} / ${spec.name}`
@@ -7351,6 +7897,14 @@ function ServicesForm({
               />
             )}
           </div>
+          <PaginationBar
+            page={safeServicesPage}
+            totalItems={visibleServices.length}
+            pageSize={SERVICES_PAGE_SIZE}
+            onPageChange={setServicesPage}
+            ariaLabel="Paginación de servicios"
+            itemLabel="servicios"
+          />
         </>
       ) : (
         !formOpen && (
@@ -7587,7 +8141,15 @@ function AvailabilityForm({
   </section>
 }
 
-function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore }) {
+function CredentialForm({
+  userId,
+  store,
+  section = 'all',
+}: {
+  userId: string
+  store: ProTabsStore
+  section?: 'verification' | 'video' | 'all'
+}) {
   const [busy, setBusy] = useState(false)
   const [videoBusy, setVideoBusy] = useState(false)
   const status = store.credentials as CredentialStatus | null
@@ -7664,14 +8226,18 @@ function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore
     ?.replace(/^[0-9a-f-]{36}-/i, '')
   return (
     <section className="credential-panel">
-      <h2 className="form-title">Acredita lo que haces.</h2>
-      <p className="form-intro">Revisamos manualmente tu acreditación y el vídeo que quieras publicar. Los archivos son privados y solo el equipo de validación puede abrirlos.</p>
+      <h2 className="form-title">{section === 'video' ? 'Vídeo de presentación' : 'Verificación profesional'}</h2>
+      <p className="form-intro">
+        {section === 'video'
+          ? 'Sube un vídeo breve presentándote a tus clientes. Lo revisamos antes de publicarlo en tu perfil.'
+          : 'Revisamos manualmente tu acreditación profesional. El archivo es privado y solo el equipo de validación puede abrirlo.'}
+      </p>
       {loadError && (
         <p className="form-error" role="alert">
           {loadError}
         </p>
       )}
-      {status && (
+      {status && section !== 'video' && (
         <section className={`validation-progress status-${status.verification_status}`} aria-labelledby="validation-progress-title">
           <div className="validation-progress-head">
             <h3 id="validation-progress-title">{status.verification_status === 'verified' ? 'Validación completada' : status.verification_status === 'rejected' ? 'Necesitamos que hagas un cambio' : status.verification_status === 'suspended' ? 'Validación pausada' : waiting ? 'Estamos revisando tus archivos' : 'Prepara tu documentación'}</h3>
@@ -7708,41 +8274,45 @@ function CredentialForm({ userId, store }: { userId: string; store: ProTabsStore
         </section>
       )}
       <div className="credential-files">
-        <label className={`upload-box ${hasCredential ? 'has-file' : ''}`}>
-          {hasCredential ? <FileCheck2 aria-hidden="true" /> : <Upload aria-hidden="true" />}
-          <strong>{busy ? 'Subiendo…' : hasCredential ? 'Cambiar título o acreditación' : 'Subir título o acreditación'}</strong>
-          {hasCredential ? (
-            <span>
-              <b>{status?.credential?.title}</b>, {status?.credential?.status === 'pending' ? 'pendiente de revisión' : status?.credential?.status === 'approved' ? 'aprobada' : 'cambios solicitados'}
-            </span>
-          ) : (
-            <span>PDF, JPG o PNG, máximo 10 MB</span>
-          )}
-          <small>{hasCredential ? 'Al cambiarlo, volverá a revisión.' : 'Necesario para validar tu perfil.'}</small>
-          <input type="file" accept=".pdf,image/jpeg,image/png" onChange={upload} disabled={busy || status?.verification_status === 'suspended'} />
-        </label>
-        <label className={`upload-box video-upload ${hasVideo ? 'has-file' : ''}`}>
-          <Video aria-hidden="true" />
-          <strong>{videoBusy ? 'Subiendo vídeo…' : hasVideo ? 'Cambiar vídeo' : 'Añadir vídeo promocional'}</strong>
-          {hasVideo ? (
-            <span>
-              <b>{videoName || 'Vídeo enviado'}</b>, {status?.video_status === 'pending' ? 'pendiente de revisión' : status?.video_status === 'approved' ? 'aprobado' : 'cambios solicitados'}
-            </span>
-          ) : (
-            <span>MP4 o WebM, máximo 100 MB</span>
-          )}
-          <small>{hasVideo ? 'Al cambiarlo, volverá a revisión.' : 'Opcional; se revisará antes de publicarse.'}</small>
-          <input type="file" accept="video/mp4,video/webm" onChange={uploadVideo} disabled={videoBusy || status?.verification_status === 'suspended'} />
-        </label>
+        {section !== 'video' && (
+          <label className={`upload-box ${hasCredential ? 'has-file' : ''}`}>
+            {hasCredential ? <FileCheck2 aria-hidden="true" /> : <Upload aria-hidden="true" />}
+            <strong>{busy ? 'Subiendo…' : hasCredential ? 'Cambiar título o acreditación' : 'Subir título o acreditación'}</strong>
+            {hasCredential ? (
+              <span>
+                <b>{status?.credential?.title}</b>, {status?.credential?.status === 'pending' ? 'pendiente de revisión' : status?.credential?.status === 'approved' ? 'aprobada' : 'cambios solicitados'}
+              </span>
+            ) : (
+              <span>PDF, JPG o PNG, máximo 10 MB</span>
+            )}
+            <small>{hasCredential ? 'Al cambiarlo, volverá a revisión.' : 'Necesario para validar tu perfil.'}</small>
+            <input type="file" accept=".pdf,image/jpeg,image/png" onChange={upload} disabled={busy || status?.verification_status === 'suspended'} />
+          </label>
+        )}
+        {section !== 'verification' && (
+          <label className={`upload-box video-upload ${hasVideo ? 'has-file' : ''}`}>
+            <Video aria-hidden="true" />
+            <strong>{videoBusy ? 'Subiendo vídeo…' : hasVideo ? 'Cambiar vídeo' : 'Añadir vídeo promocional'}</strong>
+            {hasVideo ? (
+              <span>
+                <b>{videoName || 'Vídeo enviado'}</b>, {status?.video_status === 'pending' ? 'pendiente de revisión' : status?.video_status === 'approved' ? 'aprobado' : 'cambios solicitados'}
+              </span>
+            ) : (
+              <span>MP4 o WebM, máximo 100 MB</span>
+            )}
+            <small>{hasVideo ? 'Al cambiarlo, volverá a revisión.' : 'Opcional; se revisará antes de publicarse.'}</small>
+            <input type="file" accept="video/mp4,video/webm" onChange={uploadVideo} disabled={videoBusy || status?.verification_status === 'suspended'} />
+          </label>
+        )}
       </div>
-      {status?.video_status === 'rejected' && status.video_review_note && (
+      {section !== 'verification' && status?.video_status === 'rejected' && status.video_review_note && (
         <p className="form-error"><strong>Cambios solicitados en el vídeo.</strong> {status.video_review_note}</p>
       )}
     </section>
   )
 }
 
-function Integrations({ store }: { store: ProTabsStore }) {
+function Integrations({ store, mode = 'all' }: { store: ProTabsStore; mode?: 'all' | 'video' }) {
   const status = store.integrations
   useEffect(() => {
     void store.loadIntegrations()
@@ -7792,16 +8362,18 @@ function Integrations({ store }: { store: ProTabsStore }) {
   }
   return (
     <section>
-      <h2 className="form-title">Pagos y videollamadas</h2>
+      <h2 className="form-title">{mode === 'video' ? 'Videollamadas y calendario' : 'Pagos y videollamadas'}</h2>
       <div className="integration-grid">
-        <button onClick={stripeConnect}>
-          <CreditCard aria-hidden="true" />
-          <span>
-            <strong>Stripe Connect</strong>
-            <small>{stripeLabel}</small>
-          </span>
-          {status.stripe ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
-        </button>
+        {mode !== 'video' && (
+          <button onClick={stripeConnect}>
+            <CreditCard aria-hidden="true" />
+            <span>
+              <strong>Stripe Connect</strong>
+              <small>{stripeLabel}</small>
+            </span>
+            {status.stripe ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+          </button>
+        )}
         <button onClick={() => connect('google')}>
           <Globe2 aria-hidden="true" />
           <span>
@@ -8080,21 +8652,6 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
       toast.error(error instanceof Error ? error.message : 'No se pudo retirar la restricción')
     }
   }
-  const resolveSessionDispute = async (id: string, outcome: string) => {
-    try {
-      await api(`/api/v1/admin/session-disputes/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          outcome,
-          note: 'Resultado revisado por operaciones',
-        }),
-      })
-      setSessionDisputes((items) => items.filter((item) => item.id !== id))
-      toast.success('Resultado de la sesión resuelto')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'No se pudo resolver la incidencia')
-    }
-  }
   const activeSanctions = sanctions.filter((item) => !item.revoked_at && new Date(item.expires_at) > new Date())
   return (
     <AdminWorkspace section={tab}>
@@ -8360,33 +8917,15 @@ function Admin({ userId, profile }: { userId: string; profile: Profile }) {
         </div>
       )}
       {tab === 'sessions' && (
-        <div className="admin-list dispute-list">
-          {sessionDisputes.map((item) => (
-            <article key={item.id}>
-              <div>
-                <strong>
-                  {item.consumer?.display_name || 'Cliente'} / {item.coach?.display_name || 'Entrenador'}
-                </strong>
-                <span>
-                  {item.coach_services?.name || 'Entrenamiento'}, {new Date(item.starts_at).toLocaleString('es-ES')}
-                </span>
-                {(item.session_reports || []).map((report: any) => (
-                  <small key={report.id}>
-                    {report.author_id === item.coach_id ? 'Entrenador' : 'Cliente'}: {report.outcome}
-                    {report.note ? ` (${report.note})` : ''}
-                  </small>
-                ))}
-              </div>
-              <div className="dispute-actions">
-                <button onClick={() => resolveSessionDispute(item.id, 'attended')}>Realizado</button>
-                <button onClick={() => resolveSessionDispute(item.id, 'client_no_show')}>No vino cliente</button>
-                <button onClick={() => resolveSessionDispute(item.id, 'coach_no_show')}>No vino entrenador</button>
-                <button onClick={() => resolveSessionDispute(item.id, 'technical_failure')}>Fallo técnico</button>
-              </div>
-            </article>
-          ))}
-          {!sessionDisputes.length && <Empty title="Sin sesiones en disputa." copy="Las versiones contradictorias aparecerán aquí para revisión." />}
-        </div>
+        <AdminDisputesPanel
+          disputes={sessionDisputes}
+          onResolved={(bookingId, updated) => {
+            setSessionDisputes((items) =>
+              items.map((item) => (item.id === bookingId ? { ...item, ...updated } : item)),
+            )
+            void api<ModerationSanction[]>('/api/v1/admin/sanctions').then(setSanctions).catch(() => undefined)
+          }}
+        />
       )}
       {tab === 'catalog' && (catalog
         ? <AdminCatalog categories={catalog} onSaved={(item) => setCatalog((items) => items?.some((existing) => existing.id === item.id)

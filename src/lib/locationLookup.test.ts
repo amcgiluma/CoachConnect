@@ -34,3 +34,14 @@ it('stores different search results for different radii', () => {
   const payload = { category: 'fitness', near: { latitude: 36.7, longitude: -4.4 }, languages: ['es'] }
   expect(searchCacheKey({ ...payload, radius_km: 5 })).not.toEqual(searchCacheKey({ ...payload, radius_km: 20 }))
 })
+
+
+it('parses and formats custom min and max price ranges cleanly', async () => {
+  const { formatPriceRangeLabel, parsePriceBounds } = await import('../components/SearchFilters')
+  expect(parsePriceBounds(new URLSearchParams('min_price=20&max_price=45'))).toEqual({ min: 20, max: 45 })
+  expect(parsePriceBounds(new URLSearchParams('budget=Hasta+35+%E2%82%AC'))).toEqual({ min: undefined, max: 35 })
+  expect(formatPriceRangeLabel(20, 45)).toBe('20 € – 45 €')
+  expect(formatPriceRangeLabel(0, 35)).toBe('Hasta 35 €')
+  expect(formatPriceRangeLabel(30, 150)).toBe('Desde 30 €')
+  expect(formatPriceRangeLabel(0, 150)).toBe('Flexible')
+})

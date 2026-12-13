@@ -29,6 +29,7 @@ import {
   type MyReferralState,
 } from '../lib/referrals'
 import { getCatalogIcon } from './icons/iconCatalog'
+import { PaginationBar } from './PaginationBar'
 import { ReferralInvitationsList, ReferralMilestoneRail } from './ReferralProgramTrack'
 import './CoachRecognitionPanel.css'
 import './ClientRewards.css'
@@ -61,6 +62,7 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
   const [copiedLink, setCopiedLink] = useState(false)
   const [levelsExpanded, setLevelsExpanded] = useState(false)
   const [showAllCreditUses, setShowAllCreditUses] = useState(false)
+  const [creditUsesPage, setCreditUsesPage] = useState(1)
 
   useEffect(() => {
     let active = true
@@ -115,8 +117,12 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
   const allMilestonesReached = milestones.length > 0 && milestones.every((step) => step.reached)
   const NextMilestoneIcon = nextMilestone ? getCatalogIcon(nextMilestone.icon_key, Award) : Award
   const creditUses = coachProgram.recent_credit_uses
+  const CREDIT_USES_PAGE_SIZE = 5
   const creditUsesCompact = !showAllCreditUses && creditUses.length > 3
-  const visibleCreditUses = creditUsesCompact ? creditUses.slice(0, 3) : creditUses
+  const safeCreditUsesPage = Math.min(creditUsesPage, Math.max(1, Math.ceil(creditUses.length / CREDIT_USES_PAGE_SIZE)))
+  const visibleCreditUses = creditUsesCompact
+    ? creditUses.slice(0, 3)
+    : creditUses.slice((safeCreditUsesPage - 1) * CREDIT_USES_PAGE_SIZE, safeCreditUsesPage * CREDIT_USES_PAGE_SIZE)
 
   const LevelIcon = coachProgram.current_level
     ? getCatalogIcon(coachProgram.current_level.icon_key, Award)
@@ -479,7 +485,10 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
                   type="button"
                   className="ref-history-toggle"
                   aria-expanded={!creditUsesCompact}
-                  onClick={() => setShowAllCreditUses((prev) => !prev)}
+                  onClick={() => {
+                    setShowAllCreditUses((prev) => !prev)
+                    setCreditUsesPage(1)
+                  }}
                 >
                   {creditUsesCompact ? `Ver historial completo (${creditUses.length})` : 'Ver solo últimas 3'}
                 </button>
@@ -505,6 +514,16 @@ export function CoachReferralsPanel({ userId }: { userId: string }) {
                 </li>
               ))}
             </ul>
+            {!creditUsesCompact && (
+              <PaginationBar
+                page={safeCreditUsesPage}
+                totalItems={creditUses.length}
+                pageSize={CREDIT_USES_PAGE_SIZE}
+                onPageChange={setCreditUsesPage}
+                ariaLabel="Paginación de créditos aplicados"
+                itemLabel="movimientos"
+              />
+            )}
           </div>
         )}
       </div>

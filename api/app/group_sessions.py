@@ -728,7 +728,6 @@ async def reconcile_pending_booking_checkouts(
         select="id,booking_id,consumer_id,status,capture_method,stripe_checkout_session_id",
         booking_id=f"in.({','.join(unique_ids)})",
         status="eq.pending",
-        capture_method="eq.automatic",
         stripe_checkout_session_id="not.is.null",
     )
     if not pending_payments:
@@ -752,7 +751,7 @@ async def reconcile_pending_booking_checkouts(
         payment_status = checkout_session.get("payment_status")
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        if status == "complete" and payment_status in {"paid", "no_payment_required"}:
+        if status == "complete" and payment_status in {"paid", "no_payment_required"} and payment.get("capture_method") == "automatic":
             payment_intent = checkout_session.get("payment_intent")
             card_fp = await asyncio.to_thread(stripe_card_fingerprint, payment_intent) if payment_intent else None
             receipt_url = await asyncio.to_thread(stripe_receipt_url, payment_intent) if payment_intent else None
@@ -1822,7 +1821,7 @@ async def create_group_seat_checkout(
             },
         }],
         "success_url": f"{return_url}/reservas?checkout=success&booking={booking['id']}",
-        "cancel_url": f"{return_url}/entrenadores/{session['coach_id']}?training={service['id']}&group=1&session={group_session_id}&checkout=cancelled",
+        "cancel_url": f"{return_url}/entrenadores/{session['coach_id']}?training={service['id']}&group=1&session={group_session_id}&checkout=cancelled&booking={booking['id']}",
         "metadata": {
             "booking_id": booking["id"],
             "group_session_id": group_session_id,

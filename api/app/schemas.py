@@ -48,9 +48,16 @@ class MatchRequest(BaseModel):
     mode: ServiceMode | None = None
     format: ServiceFormat | None = None
     city: str | None = None
+    min_price: float | None = Field(default=None, ge=0)
     max_price: float | None = Field(default=None, gt=0)
     languages: list[str] = Field(default_factory=list)
     search_session_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+    @model_validator(mode="after")
+    def validate_price_bounds(self):
+        if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
+            raise ValueError("El precio mínimo no puede superar al máximo")
+        return self
 
 
 class MatchingSettings(BaseModel):
@@ -601,9 +608,32 @@ class ReviewReplyRequest(BaseModel):
     body: str = Field(min_length=1, max_length=1200)
 
 
+class DisputeMessageCreateRequest(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
+class DisputeAgreementCreateRequest(BaseModel):
+    agreement_type: Literal["free_makeup_session", "full_refund", "partial_refund_50", "keep_completed"]
+    note: str = Field(default="", max_length=800)
+
+
+class DisputeAgreementRespondRequest(BaseModel):
+    decision: Literal["accept", "reject"]
+
+
+class AdminDisputeSanctionPayload(BaseModel):
+    target_user_id: str
+    kind: Literal["messaging", "training", "account"]
+    duration_hours: int = Field(default=168, ge=1, le=2160)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class AdminOutcomeResolutionRequest(BaseModel):
     outcome: str
     note: str = Field(default="", max_length=1200)
+    ruling: Literal["client_favor", "coach_favor", "mutual", "technical_failure"] | None = None
+    refund_mode: Literal["auto", "none", "full", "partial_50", "free_makeup_session"] = "auto"
+    sanction: AdminDisputeSanctionPayload | None = None
 
     @model_validator(mode="after")
     def validate_resolution(self):

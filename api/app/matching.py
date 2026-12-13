@@ -122,9 +122,10 @@ def rank_coaches(
     requested_languages = {normalize_matching_language(item) for item in request.languages}
     use_radius = bool(request.radius_km and request.near and request.mode != ServiceMode.online)
     city_applies = bool((request.city or use_radius) and request.mode != ServiceMode.online)
+    price_applies = request.min_price is not None or request.max_price is not None
     criteria_count = (
         1 + bool(requested_subcategory) + bool(request.mode) + bool(request.format) + city_applies
-        + (request.max_price is not None) + bool(requested_languages)
+        + price_applies + bool(requested_languages)
     )
     for coach in items:
         reasons: list[str] = []
@@ -183,8 +184,10 @@ def rank_coaches(
             else:
                 failed_filters.add("zona")
 
-        if request.max_price is not None:
-            if coach.price_from <= request.max_price:
+        if price_applies:
+            min_ok = request.min_price is None or coach.price_from >= request.min_price
+            max_ok = request.max_price is None or coach.price_from <= request.max_price
+            if min_ok and max_ok:
                 reasons.append("Dentro de tu presupuesto")
             else:
                 failed_filters.add("presupuesto")

@@ -1531,3 +1531,282 @@ def test_coach_can_open_conversation_only_with_linked_client(monkeypatch):
         AuthUser(id="coach-1"),
     ))
     assert conv["id"] == "conv-1"
+
+
+def test_search_filters_custom_min_and_max_price():
+    from app.matching import rank_coaches
+    from app.schemas import CoachSummary, MatchRequest, ServiceMode
+
+    coaches = [
+        CoachSummary(
+            id="cheap", name="Ana", specialty="Fuerza", category="fitness",
+            mode=ServiceMode.online, city="Online", rating=4.8, reviews=5, price_from=15,
+            response_time="< 1 h", next_slot="Hoy", verified=True, responds_now=True,
+        ),
+        CoachSummary(
+            id="mid", name="Beto", specialty="Fuerza", category="fitness",
+            mode=ServiceMode.online, city="Online", rating=4.8, reviews=5, price_from=35,
+            response_time="< 1 h", next_slot="Hoy", verified=True, responds_now=True,
+        ),
+        CoachSummary(
+            id="high", name="Clara", specialty="Fuerza", category="fitness",
+            mode=ServiceMode.online, city="Online", rating=4.8, reviews=5, price_from=75,
+            response_time="< 1 h", next_slot="Hoy", verified=True, responds_now=True,
+        ),
+    ]
+    res = rank_coaches(coaches, MatchRequest(category="fitness", min_price=25, max_price=50))
+    assert [c.id for c in res.items] == ["mid"]
+    assert res.relaxed_filter is None
+
+
+def test_bilateral_dispute_visibility_thread_and_free_makeup_agreement(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from fastapi import BackgroundTasks
+    from app.schemas import DisputeAgreementCreateRequest, DisputeAgreementRespondRequest, DisputeMessageCreateRequest
+
+    future_deadline = (datetime.now(timezone.utc) + timedelta(hours=36)).isoformat()
+
+    class DisputeDB:
+        def __init__(self):
+            self.booking = {
+                "id": "book-1", "consumer_id": "client-1", "coach_id": "coach-1", "service_id": "svc-1",
+                "status": "completed", "outcome_status": None, "outcome_finalized_at": None,
+                "starts_at": "2026-12-10T10:00:00Z", "ends_at": "2026-12-10T11:00:00Z",
+                "amount_cents": 4000, "coach_services": {"name": "Fuerza"},
+                "dispute_deadline_at": None,
+            }
+            self.reports = [
+                {"id": "rep-1", "booking_id": "book-1", "author_id": "client-1", "outcome": "coach_no_show", "note": "No apareció", "created_at": "2026-12-10T12:00:00Z"},
+            ]
+            self.messages = []
+            self.agreements = []
+            self.packages = []
+            self.credits = []
+            self.audits = []
+            self.notifications = []
+
+        async def select(self, table, **filters):
+            if table == "bookings":
+                return [self.booking]
+            if table == "session_reports":
+                return list(self.reports)
+            if table == "dispute_messages":
+                return list(self.messages)
+            if table == "dispute_agreements":
+                return list(self.agreements)
+            if table == "profiles":
+                return [
+                    {"id": "client-1", "display_name": "Lucía", "role": "consumer"},
+                    {"id": "coach-1", "display_name": "Diego", "role": "coach"},
+                ]
+            if table in {"payments", "session_credits"}:
+                return []
+            return []
+
+        async def insert(self, table, data):
+            row = {"id": f"{table}-{len(self.messages) + len(self.agreements) + len(self.packages) + 1}", "created_at": "2026-12-10T13:00:00Z", **data}
+            if table == "dispute_messages":
+                self.messages.append(row)
+            elif table == "dispute_agreements":
+                self.agreements.append(row)
+            elif table == "booking_packages":
+                self.packages.append(row)
+            elif table == "session_credits":
+                self.credits.append(row)
+            elif table == "audit_logs":
+                self.audits.append(row)
+            elif table == "notifications":
+                self.notifications.append(row)
+            return row
+
+        async def update(self, table, data, **filters):
+            if table == "dispute_agreements":
+                for agr in self.agreements:
+                    if filters.get("id") == f"eq.{agr['id']}" or filters.get("status") == f"eq.{agr['status']}":
+                        agr.update(data)
+                return self.agreements
+            if table == "bookings":
+                self.booking.update(data)
+                return [self.booking]
+            return []
+
+    fake = DisputeDB()
+    monkeypatch.setattr(main_module, "db", fake)
+
+    # 1. Only client reported: coach cannot see client's statement yet
+    coach_view_early = asyncio.run(main_module.get_booking_dispute("book-1", AuthUser(id="coach-1")))
+    assert coach_view_early["both_reported"] is False
+    assert coach_view_early["awaiting_other_party"] is True
+    assert coach_view_early["reports"] == []
+
+    # 2. Both reported and booking enters disputed with 48h deadline: both see both statements
+    fake.reports.append({"id": "rep-2", "booking_id": "book-1", "author_id": "coach-1", "outcome": "attended", "note": "Estuve conectado", "created_at": "2026-12-10T12:30:00Z"})
+    fake.booking["status"] = "disputed"
+    fake.booking["dispute_deadline_at"] = future_deadline
+
+    client_view = asyncio.run(main_module.get_booking_dispute("book-1", AuthUser(id="client-1")))
+    assert client_view["both_reported"] is True
+    assert client_view["window_open"] is True
+    assert len(client_view["reports"]) == 2
+
+    # 3. Post message in 48h thread & propose free makeup session
+    msg = asyncio.run(main_module.post_dispute_message(
+        "book-1", DisputeMessageCreateRequest(body="¿La repetimos el jueves?"), AuthUser(id="coach-1"),
+    ))
+    assert msg["body"] == "¿La repetimos el jueves?"
+
+    proposal = asyncio.run(main_module.propose_dispute_agreement(
+        "book-1", DisputeAgreementCreateRequest(agreement_type="free_makeup_session", note="Jueves a las 18:00"), AuthUser(id="coach-1"),
+    ))
+    assert proposal["status"] == "pending"
+
+    # 4. Proposer cannot accept their own proposal
+    with pytest.raises(HTTPException) as self_accept:
+        asyncio.run(main_module.respond_dispute_agreement(
+            "book-1", proposal["id"], DisputeAgreementRespondRequest(decision="accept"), BackgroundTasks(), AuthUser(id="coach-1"),
+        ))
+    assert self_accept.value.status_code == 403
+
+    # 5. Client accepts -> grants free 1-session makeup credit and resolves booking
+    resolved = asyncio.run(main_module.respond_dispute_agreement(
+        "book-1", proposal["id"], DisputeAgreementRespondRequest(decision="accept"), BackgroundTasks(), AuthUser(id="client-1"),
+    ))
+    assert resolved["credit_restored"] is True
+    assert len(fake.packages) == 1
+    assert len(fake.credits) == 1
+    assert fake.booking["status"] == "completed"
+    assert fake.booking["dispute_resolution_type"] == "free_makeup_session"
+
+
+def test_admin_dispute_resolution_with_ruling_partial_refund_and_sanction(monkeypatch):
+    from fastapi import BackgroundTasks
+    from app.schemas import AdminDisputeSanctionPayload, AdminOutcomeResolutionRequest
+
+    class AdminDisputeDB:
+        ready = False
+
+        def __init__(self):
+            self.booking = {
+                "id": "book-admin-1", "consumer_id": "client-1", "coach_id": "coach-1", "service_id": "svc-1",
+                "status": "disputed", "amount_cents": 4000,
+            }
+            self.payment = {
+                "id": "pay-1", "booking_id": "book-admin-1", "status": "paid",
+                "amount_cents": 4000, "stripe_payment_intent_id": "pi_test_123",
+                "promo_credit_cents": 0, "coach_commission_credit_cents": 0,
+            }
+            self.sanctions = []
+            self.audits = []
+
+        async def select(self, table, **filters):
+            if table == "bookings":
+                return [self.booking]
+            if table == "payments":
+                return [self.payment]
+            if table in {"session_credits", "admin_permissions"}:
+                return []
+            return []
+
+        async def insert(self, table, data):
+            row = {"id": f"{table}-1", **data}
+            if table == "moderation_sanctions":
+                self.sanctions.append(row)
+            elif table == "audit_logs":
+                self.audits.append(row)
+            return row
+
+        async def update(self, table, data, **filters):
+            if table == "bookings":
+                self.booking.update(data)
+                return [self.booking]
+            if table == "payments":
+                self.payment.update(data)
+                return [self.payment]
+            return []
+
+    fake = AdminDisputeDB()
+    monkeypatch.setattr(main_module, "db", fake)
+
+    async def allow_admin(_uid):
+        return None
+
+    async def noop_publish(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(main_module, "assert_admin", allow_admin)
+    monkeypatch.setattr(main_module, "publish_event", noop_publish)
+    monkeypatch.setattr(
+        main_module,
+        "refund_destination_payment",
+        lambda pi, key, amount_cents=None: {"id": "re_partial", "status": "succeeded", "amount": amount_cents},
+    )
+
+    payload = AdminOutcomeResolutionRequest(
+        outcome="attended_with_issues",
+        ruling="client_favor",
+        refund_mode="partial_50",
+        note="Sesión incompleta, devolución del 50 % y advertencia.",
+        sanction=AdminDisputeSanctionPayload(
+            target_user_id="coach-1", kind="training", duration_hours=72, reason="Incumplimiento reiterado",
+        ),
+    )
+    result = asyncio.run(main_module.admin_resolve_session_dispute("book-admin-1", payload, BackgroundTasks(), AuthUser(id="admin-1")))
+    assert result["refund_id"] == "re_partial"
+    assert result["refunded_cents"] == 2000
+    assert fake.payment["status"] == "partially_refunded"
+    assert len(fake.sanctions) == 1
+    assert fake.sanctions[0]["user_id"] == "coach-1"
+    assert fake.booking["dispute_ruling"] == "client_favor"
+
+
+def test_abandon_booking_checkout_releases_unpaid_slot(monkeypatch) -> None:
+    from uuid import UUID
+    from fastapi import BackgroundTasks
+
+    booking_uuid = UUID("11111111-2222-3333-4444-555555555555")
+
+    class AbandonDb:
+        def __init__(self) -> None:
+            self.booking = {
+                "id": str(booking_uuid),
+                "consumer_id": "client-1",
+                "coach_id": "coach-1",
+                "status": "pending_payment",
+            }
+            self.payment = {
+                "id": "pay-1",
+                "booking_id": str(booking_uuid),
+                "status": "pending",
+                "stripe_checkout_session_id": None,
+            }
+            self.released_ids: list[str] = []
+
+        async def select(self, table: str, **params):
+            if table == "bookings":
+                return [self.booking]
+            if table == "payments":
+                return [self.payment] if self.payment["status"] == "pending" else []
+            return []
+
+        async def rpc(self, name: str, payload: dict):
+            if name == "release_checkout_hold":
+                self.released_ids.append(payload["p_payment_id"])
+                self.payment["status"] = "failed"
+                return {"released": True}
+            return {}
+
+        async def update(self, table: str, payload: dict, **params):
+            if table == "bookings" and self.booking["status"] == "pending_payment":
+                self.booking.update(payload)
+                return [self.booking]
+            return []
+
+    fake = AbandonDb()
+    monkeypatch.setattr(main_module, "db", fake)
+    res = asyncio.run(
+        main_module.abandon_booking_checkout(booking_uuid, BackgroundTasks(), AuthUser(id="client-1"))
+    )
+    assert res["released"] is True
+    assert res["status"] == "cancelled"
+    assert fake.booking["status"] == "cancelled"
+    assert fake.released_ids == ["pay-1"]

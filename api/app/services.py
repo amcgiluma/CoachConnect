@@ -197,10 +197,15 @@ def cancel_payment_intent(payment_intent_id: str, idempotency_key: str) -> dict[
         raise HTTPException(502, "Stripe no pudo liberar la autorización") from exc
 
 
-def refund_destination_payment(payment_intent_id: str, idempotency_key: str) -> dict[str, Any]:
+def refund_destination_payment(
+    payment_intent_id: str,
+    idempotency_key: str,
+    *,
+    amount_cents: int | None = None,
+) -> dict[str, Any]:
     if not settings.stripe_secret_key:
         if settings.demo_mode and settings.environment in {"development", "test", "testing"}:
-            return {"id": f"demo-refund-{payment_intent_id}", "status": "succeeded"}
+            return {"id": f"demo-refund-{payment_intent_id}", "status": "succeeded", "amount": amount_cents}
         raise HTTPException(503, "Stripe no está configurado")
     stripe.api_key = settings.stripe_secret_key
     try:
@@ -208,12 +213,15 @@ def refund_destination_payment(payment_intent_id: str, idempotency_key: str) -> 
         latest_charge = intent.get("latest_charge")
         if not latest_charge:
             raise HTTPException(409, "El pago todavía no tiene un cargo reembolsable")
-        return stripe.Refund.create(
-            charge=latest_charge,
-            reverse_transfer=True,
-            refund_application_fee=True,
-            idempotency_key=idempotency_key,
-        )
+        refund_kwargs: dict[str, Any] = {
+            "charge": latest_charge,
+            "reverse_transfer": True,
+            "refund_application_fee": amount_cents is None,
+            "idempotency_key": idempotency_key,
+        }
+        if amount_cents is not None and amount_cents > 0:
+            refund_kwargs["amount"] = amount_cents
+        return stripe.Refund.create(**refund_kwargs)
     except HTTPException:
         raise
     except stripe.StripeError as exc:
@@ -789,7 +797,7 @@ async def create_checkout(
             },
         }],
         "success_url": f"{return_url}/reservas?checkout=success&booking={booking['id']}",
-        "cancel_url": f"{return_url}/entrenadores/{service['coach_id']}?checkout=cancelled",
+        "cancel_url": f"{return_url}/entrenadores/{service['coach_id']}?training={service_id}&checkout=cancelled&booking={booking['id']}",
         "metadata": {"booking_id": booking["id"], **({"request_id": request_row["id"]} if request_row else {})},
         "expires_at": int(time.time()) + 1800,
     }
@@ -960,7 +968,7 @@ async def create_package_checkout(
                 },
             }],
             success_url=f"{return_url}/reservas?checkout=success&package={package['id']}",
-            cancel_url=f"{return_url}/entrenadores/{service['coach_id']}?checkout=cancelled",
+            cancel_url=f"{return_url}/entrenadores/{service['coach_id']}?training={service_id}&checkout=cancelled&package={package['id']}",
             metadata={"package_id": package["id"], **({"request_id": request_row["id"]} if request_row else {})},
             expires_at=int(time.time()) + 1800,
             **({"payment_method_types": ["card"]} if request_row else {}),

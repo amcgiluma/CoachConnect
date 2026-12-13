@@ -1,122 +1,213 @@
-import { useEffect, useMemo, useRef } from 'react'
-import L from 'leaflet'
-import { Circle, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
+import { useEffect, useRef, useState } from 'react'
+import * as maplibregl from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Point } from './PlaceField'
-import 'leaflet/dist/leaflet.css'
+import { createGeoJsonCircle, ensureMapLibreWorker, getCartoVectorStyleUrl, supportsWebGL } from '../lib/mapConfig'
 
 type MapProps = { point: Point; onChange?: (point: Point) => void; radius?: number }
 
-const TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-const TILE_ATTRIBUTION = '&copy; <a href="https://carto.com/attributions">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+const RADIUS_SOURCE = 'cc-location-radius'
+const RADIUS_FILL_LAYER = 'cc-location-radius-fill'
+const RADIUS_LINE_LAYER = 'cc-location-radius-line'
 
-const PIN_ICON = L.divIcon({
-  className: 'cc-map-pin-wrap',
-  html: '<span class="cc-map-pin" aria-hidden="true"></span>',
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-})
+function emptyFeatureCollection(): GeoJSON.FeatureCollection {
+  return { type: 'FeatureCollection', features: [] }
+}
 
-function MapController({
-  point,
-  radius,
-  onChange,
-  internalPickRef,
-}: MapProps & { internalPickRef: React.MutableRefObject<string | null> }) {
-  const prevRadiusRef = useRef<number | undefined>(undefined)
-  const mountedRef = useRef(false)
-  const map = useMapEvents({
-    click({ latlng }) {
-      if (!onChange) return
-      const next = {
-        latitude: Number(latlng.lat.toFixed(6)),
-        longitude: Number(latlng.lng.toFixed(6)),
-      }
-      internalPickRef.current = `${next.latitude},${next.longitude}`
-      onChange(next)
+function updateRadiusLayer(map: maplibregl.Map, point: Point, radius?: number) {
+  if (!map.isStyleLoaded()) return
+  const data: GeoJSON.FeatureCollection =
+    radius && radius > 0
+      ? { type: 'FeatureCollection', features: [createGeoJsonCircle(point.latitude, point.longitude, radius)] }
+      : emptyFeatureCollection()
+  const existing = map.getSource(RADIUS_SOURCE) as maplibregl.GeoJSONSource | undefined
+  if (existing) {
+    existing.setData(data)
+    return
+  }
+  map.addSource(RADIUS_SOURCE, { type: 'geojson', data })
+  map.addLayer({
+    id: RADIUS_FILL_LAYER,
+    type: 'fill',
+    source: RADIUS_SOURCE,
+    paint: {
+      'fill-color': '#22c55e',
+      'fill-opacity': 0.14,
     },
   })
-  const { latitude, longitude } = point
+  map.addLayer({
+    id: RADIUS_LINE_LAYER,
+    type: 'line',
+    source: RADIUS_SOURCE,
+    paint: {
+      'line-color': '#15803d',
+      'line-width': 2,
+    },
+  })
+}
+
+export default function LocationMap({ point, radius, onChange }: MapProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const mapRef = useRef<maplibregl.Map | null>(null)
+  const markerRef = useRef<maplibregl.Marker | null>(null)
+  const onChangeRef = useRef(onChange)
+  const pointRef = useRef(point)
+  const radiusRef = useRef(radius)
+  const internalPickRef = useRef<string | null>(null)
+  const prevRadiusRef = useRef<number | undefined>(radius)
+  const [fallback, setFallback] = useState(false)
+
+  onChangeRef.current = onChange
+  pointRef.current = point
+  radiusRef.current = radius
 
   useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    if (!supportsWebGL()) {
+      setFallback(true)
+      return
+    }
+
+    let map: maplibregl.Map
+    try {
+      ensureMapLibreWorker()
+      map = new maplibregl.Map({
+        container,
+        style: getCartoVectorStyleUrl(),
+        center: [pointRef.current.longitude, pointRef.current.latitude],
+        zoom: 15,
+        attributionControl: { compact: true },
+        cooperativeGestures: false,
+      })
+    } catch {
+      setFallback(true)
+      return
+    }
+
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    mapRef.current = map
+
+    const el = document.createElement('div')
+    el.className = 'cc-map-pin-wrap'
+    el.innerHTML = '<span class="cc-map-pin" aria-hidden="true"></span>'
+
+    const marker = new maplibregl.Marker({
+      element: el,
+      draggable: Boolean(onChangeRef.current),
+      anchor: 'center',
+    })
+      .setLngLat([pointRef.current.longitude, pointRef.current.latitude])
+      .addTo(map)
+    markerRef.current = marker
+
+    marker.on('dragend', () => {
+      if (!onChangeRef.current) return
+      const lngLat = marker.getLngLat()
+      const next: Point = {
+        latitude: Number(lngLat.lat.toFixed(6)),
+        longitude: Number(lngLat.lng.toFixed(6)),
+      }
+      internalPickRef.current = `${next.latitude},${next.longitude}`
+      updateRadiusLayer(map, next, radiusRef.current)
+      onChangeRef.current(next)
+    })
+
+    map.on('click', (event: maplibregl.MapMouseEvent) => {
+      if (!onChangeRef.current) return
+      const next: Point = {
+        latitude: Number(event.lngLat.lat.toFixed(6)),
+        longitude: Number(event.lngLat.lng.toFixed(6)),
+      }
+      internalPickRef.current = `${next.latitude},${next.longitude}`
+      marker.setLngLat([next.longitude, next.latitude])
+      updateRadiusLayer(map, next, radiusRef.current)
+      onChangeRef.current(next)
+    })
+
+    map.on('load', () => {
+      map.resize()
+      updateRadiusLayer(map, pointRef.current, radiusRef.current)
+      const r = radiusRef.current
+      if (r && r > 0) {
+        const { latitude, longitude } = pointRef.current
+        const dy = r / 111
+        const dx = dy / Math.max(0.2, Math.cos((latitude * Math.PI) / 180))
+        map.fitBounds(
+          [[longitude - dx, latitude - dy], [longitude + dx, latitude + dy]],
+          { padding: 28, duration: 0 },
+        )
+      }
+    })
+
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => map.resize())
+      : null
+    resizeObserver?.observe(container)
+
+    return () => {
+      resizeObserver?.disconnect()
+      marker.remove()
+      map.remove()
+      markerRef.current = null
+      mapRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const marker = markerRef.current
+    if (marker) {
+      marker.setDraggable(Boolean(onChange))
+    }
+  }, [onChange])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const marker = markerRef.current
+    if (!map || !marker) return
+
+    const { latitude, longitude } = point
     const key = `${latitude},${longitude}`
     const radiusChanged = prevRadiusRef.current !== radius
     prevRadiusRef.current = radius
 
-    if (radius && (radiusChanged || !mountedRef.current || internalPickRef.current !== key)) {
+    marker.setLngLat([longitude, latitude])
+    updateRadiusLayer(map, point, radius)
+
+    if (internalPickRef.current === key && !radiusChanged) {
+      // User clicked or dragged directly on the map: preserve exact zoom and viewport.
+      internalPickRef.current = null
+      return
+    }
+    internalPickRef.current = null
+
+    if (radius && radius > 0) {
       const dy = radius / 111
       const dx = dy / Math.max(0.2, Math.cos((latitude * Math.PI) / 180))
       map.fitBounds(
-        [[latitude - dy, longitude - dx], [latitude + dy, longitude + dx]],
-        { padding: [24, 24], animate: mountedRef.current },
+        [[longitude - dx, latitude - dy], [longitude + dx, latitude + dy]],
+        { padding: 28, duration: 350 },
       )
-      mountedRef.current = true
-      internalPickRef.current = null
       return
     }
 
-    if (internalPickRef.current === key) {
-      // User clicked or dragged directly on the map: keep their exact zoom level.
-      internalPickRef.current = null
-      mountedRef.current = true
-      return
-    }
-
-    const targetZoom = mountedRef.current ? Math.max(map.getZoom(), 15) : 15
-    map.setView([latitude, longitude], targetZoom, { animate: mountedRef.current })
-    mountedRef.current = true
-  }, [latitude, longitude, radius, map, internalPickRef])
-
-  return null
-}
-
-export default function LocationMap({ point, radius, onChange }: MapProps) {
-  const internalPickRef = useRef<string | null>(null)
-  const center: [number, number] = [point.latitude, point.longitude]
-
-  const markerHandlers = useMemo(
-    () =>
-      onChange
-        ? {
-            dragend(event: L.DragEndEvent) {
-              const marker = event.target as L.Marker
-              const { lat, lng } = marker.getLatLng()
-              const next = {
-                latitude: Number(lat.toFixed(6)),
-                longitude: Number(lng.toFixed(6)),
-              }
-              internalPickRef.current = `${next.latitude},${next.longitude}`
-              onChange(next)
-            },
-          }
-        : undefined,
-    [onChange],
-  )
+    map.easeTo({
+      center: [longitude, latitude],
+      zoom: Math.max(map.getZoom(), 15),
+      duration: 350,
+    })
+  }, [point.latitude, point.longitude, radius])
 
   return (
     <div className="place-map">
-      <MapContainer center={center} zoom={15} scrollWheelZoom={false} className="cc-clean-map">
-        <TileLayer attribution={TILE_ATTRIBUTION} url={TILE_URL} subdomains="abcd" maxZoom={20} />
-        {radius && radius > 0 && (
-          <Circle
-            center={center}
-            radius={radius * 1000}
-            pathOptions={{
-              color: '#15803d',
-              fillColor: '#22c55e',
-              fillOpacity: 0.14,
-              weight: 2,
-            }}
-          />
-        )}
-        <Marker
-          position={center}
-          icon={PIN_ICON}
-          draggable={Boolean(onChange)}
-          eventHandlers={markerHandlers}
-        />
-        <MapController point={point} onChange={onChange} radius={radius} internalPickRef={internalPickRef} />
-      </MapContainer>
-      {onChange && <small>Pulsa en el mapa o arrastra el marcador para ajustar el punto.</small>}
+      {fallback ? (
+        <div className="cc-clean-map cc-map-fallback" role="img" aria-label={`Ubicación ${point.latitude.toFixed(4)}, ${point.longitude.toFixed(4)}`}>
+          <span>Mapa vectorial en {point.latitude.toFixed(4)}, {point.longitude.toFixed(4)}</span>
+        </div>
+      ) : (
+        <div ref={containerRef} className="cc-clean-map" />
+      )}
+      {onChange && <small>Pulsa en el mapa o arrastra el marcador para ajustar el punto exacto.</small>}
     </div>
   )
 }

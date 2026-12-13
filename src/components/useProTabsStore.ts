@@ -44,6 +44,7 @@ export type ProCredentialStatus = {
 
 export type ProTabKey =
   | 'overview'
+  | 'history'
   | 'requests'
   | 'reviews'
   | 'recognition'
@@ -51,10 +52,16 @@ export type ProTabKey =
   | 'promo'
   | 'stats'
   | 'profile'
+  | 'socials'
+  | 'incidents'
   | 'services'
   | 'availability'
   | 'validation'
+  | 'video'
   | 'integrations'
+  | 'payments_income'
+  | 'payments_commissions'
+  | 'payments_credit'
 
 export type ProTabsStore = {
   requests: any[]
@@ -491,8 +498,15 @@ export function useProTabsStore(userId: string | null): ProTabsStore {
         void loadAvailability()
         const week = currentWeekRange()
         void loadCalendarRange(week.key, week.fromISO, week.toISO).catch(() => undefined)
-      } else if (tab === 'validation') void loadCredentials()
-      else if (tab === 'integrations') void loadIntegrations()
+      } else if (tab === 'validation' || tab === 'video') {
+        void loadCredentials()
+        if (tab === 'video') void loadIntegrations()
+      } else if (tab === 'integrations' || tab === 'payments_income' || tab === 'payments_commissions' || tab === 'payments_credit') {
+        void loadIntegrations()
+        if (tab === 'payments_credit' || tab === 'payments_commissions') {
+          void prefetchMyReferralState(userId).catch(() => undefined)
+        }
+      }
     },
     [
       userId,
